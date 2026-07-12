@@ -1,0 +1,62 @@
+# Alertmanager config (Phase F8.13 + F8.14).
+# Routes incoming alerts to the configured webhook (Discord by default).
+# All alerts go to a single #alerts channel; severity=critical alerts
+# also page the on-call via a secondary route (TBD per environment).
+
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: 'discord-default'
+  group_by: ['alertname', 'cluster']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    # Critical alerts get a separate receiver so they can be styled
+    # differently in Discord (red color) and paged via the on-call
+    # rotation once that's wired.
+    - match:
+        severity: critical
+      receiver: 'discord-critical'
+      repeat_interval: 1h
+
+receivers:
+  # The receiver URL points at the alert-webhook sidecar (Phase F8.14),
+  # which translates the Prometheus alert payload into Discord-compatible
+  # embeds and forwards to the real ALERT_WEBHOOK_URL (configured in the
+  # alert-webhook container's environment).
+  - name: 'discord-default'
+    webhook_configs:
+      - url: 'http://alert-webhook:9099/alert'
+        send_resolved: true
+
+  - name: 'discord-critical'
+    webhook_configs:
+      - url: 'http://alert-webhook:9099/alert'
+        send_resolved: true
+
+# Suppress alerts that are downstream symptoms of a primary outage.
+# E.g. backend-down also causes backend-high-error-rate; suppress the
+# secondary so we don't get a wall of red in the channel.
+inhibit_rules:
+  - source_match:
+      severity: critical
+    target_match:
+      severity: warning
+    equal: ['alertname', 'cluster']
+  - source_match:
+      alertname: 'BackendDown'
+    target_match_re:
+      alertname: 'Backend(HighErrorRate|HighLatency)'
+    equal: ['cluster']
+  - source_match:
+      alertname: 'PostgresDown'
+    target_match_re:
+      alertname: 'Postgres.*'
+    equal: ['cluster']
+  - source_match:
+      alertname: 'RedisDown'
+    target_match_re:
+      alertname: 'Redis.*'
+    equal: ['cluster']

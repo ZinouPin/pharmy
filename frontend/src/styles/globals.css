@@ -1,0 +1,148 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Pharmy design tokens.
+ * Colors are expressed in HSL channels (e.g. "199 89 48") so Tailwind can
+ * apply opacity modifiers: bg-primary/10. Each token has a light + dark value.
+ */
+@layer base {
+  :root {
+    /* surfaces */
+    --background: 210 40% 98%;
+    --foreground: 222 47% 11%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+
+    --muted: 210 40% 94%;
+    --muted-foreground: 215 16% 47%;
+
+    --neutral: 215 28% 17%;
+    --neutral-foreground: 210 40% 98%;
+
+    /* primary — teal/medical green */
+    --primary: 199 89 48;
+    --primary-foreground: 0 0% 100%;
+    --primary-50: 204 100% 97%;
+    --primary-100: 200 95% 93%;
+    --primary-600: 199 89 42%;
+    --primary-700: 199 85 35%;
+
+    /* secondary — slate */
+    --secondary: 215 25% 27%;
+    --secondary-foreground: 210 40% 98%;
+
+    /* semantic */
+    --success: 142 71% 45%;
+    --success-foreground: 0 0% 100%;
+
+    --warning: 38 92% 50%;
+    --warning-foreground: 28 100% 12%;
+
+    --danger: 0 72% 51%;
+    --danger-foreground: 0 0% 100%;
+
+    /* lines & focus */
+    --border: 214 32% 91%;
+    --input: 214 32% 91%;
+    --ring: 199 89 48%;
+
+    --radius: 0.625rem;
+  }
+
+  .dark {
+    --background: 222 47% 9%;
+    --foreground: 210 40% 96%;
+
+    --card: 222 47% 12%;
+    --card-foreground: 210 40% 96%;
+
+    --popover: 222 47% 12%;
+    --popover-foreground: 210 40% 96%;
+
+    --muted: 217 33% 18%;
+    --muted-foreground: 215 20% 65%;
+
+    --neutral: 210 40% 96%;
+    --neutral-foreground: 222 47% 11%;
+
+    --primary: 199 89 55%;
+    --primary-foreground: 222 47% 11%;
+    --primary-50: 199 60% 15%;
+    --primary-100: 199 50% 20%;
+    --primary-600: 199 89 48%;
+    --primary-700: 199 89 42%;
+
+    --secondary: 215 25% 35%;
+    --secondary-foreground: 210 40% 98%;
+
+    --success: 142 64% 42%;
+    --success-foreground: 0 0% 100%;
+
+    --warning: 38 92% 55%;
+    --warning-foreground: 28 100% 12%;
+
+    --danger: 0 70% 55%;
+    --danger-foreground: 0 0% 100%;
+
+    --border: 217 33% 22%;
+    --input: 217 33% 22%;
+    --ring: 199 89 55%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Visible focus everywhere — WCAG 2.4.7 */
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+
+  /* Respect reduced motion — WCAG 1.4.10 / 2.3.3 */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
+  /* Skip-link — WCAG 2.4.1 */
+  .skip-link {
+    @apply sr-only;
+  }
+  .skip-link:focus {
+    @apply not-sr-only fixed left-4 top-4 z-[100] rounded-md bg-primary px-4 py-2 text-primary-foreground;
+  }
+}
+
+@layer utilities {
+  /* Hide scrollbar but keep scrolling (used by horizontal nav rails) */
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}

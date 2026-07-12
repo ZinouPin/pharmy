@@ -1,0 +1,19 @@
+# Runtime dependencies — pinned for reproducible builds (Phase 12 O9).
+# Upgrade deliberately via a pull-request that updates these pins and re-runs
+# the test + security workflows.
+fastapi==0.133.1
+uvicorn[standard]==0.41.0
+pydantic==2.13.4
+pydantic-settings==2.14.2
+SQLAlchemy==2.0.51
+psycopg[binary]==3.3.4
+alembic==1.18.4
+passlib[bcrypt]==1.7.4
+bcrypt==4.0.1
+python-jose[cryptography]==3.5.0
+email-validator==2.3.0
+python-multipart==0.0.31
+APScheduler==3.11.2
+prometheus-client==0.25.0
+sentry-sdk[fastapi]==2.25.1
+redis==8.0.1

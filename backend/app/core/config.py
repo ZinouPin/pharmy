@@ -1,0 +1,342 @@
+import re
+from urllib.parse import urlparse
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class SettingsError(RuntimeError):
+    """Raised at startup when a configuration value is unsafe for production."""
+
+
+# Secrets/placeholders that must never reach a running server.
+_INSECURE_JWT_SECRETS = {"", "change_me", "changeme", "secret", "your-secret-key"}
+
+
+class Settings(BaseSettings):
+    DATABASE_URL: str
+    JWT_SECRET_KEY: str
+    JWT_ALGORITHM: str
+    ACCESS_TOKEN_EXPIRE_MINUTES: int
+    UPLOAD_DIR: str
+    FRONTEND_URL: str
+    # Maintenance endpoints are disabled by default (empty secret => 403).
+    # Set MAINTENANCE_SECRET in dev/staging to allow manual triggers.
+    MAINTENANCE_SECRET: str = ""
+
+    # --- Brute-force protection (Objective 2) ---
+    # Per-IP failed-login limit within LOGIN_WINDOW_SECONDS.
+    LOGIN_MAX_IP_FAILURES: int = 10
+    # Per-email failed-login limit within LOGIN_WINDOW_SECONDS.
+    LOGIN_MAX_EMAIL_FAILURES: int = 5
+    # Sliding window length (seconds) for the above limits.
+    LOGIN_WINDOW_SECONDS: int = 300
+    # How long an account stays locked after the email limit is hit (seconds).
+    LOGIN_LOCKOUT_SECONDS: int = 600
+
+    # --- Upload abuse protection (Objective 4) ---
+    # Maximum simultaneously-active requests one patient may have open.
+    MAX_ACTIVE_REQUESTS_PER_PATIENT: int = 5
+    # Maximum request-creation uploads one patient may make per window.
+    UPLOAD_RATE_LIMIT: int = 20
+    UPLOAD_RATE_WINDOW_SECONDS: int = 3600
+    # Abort uploads if free disk on the upload volume drops below this (bytes).
+    MIN_FREE_DISK_BYTES: int = 512 * 1024 * 1024  # 512 MB
+
+    # --- Upload rate limiting (F7.1 Part 3) ---
+    # Per-(hashed-IP) and per-identifier sliding-window limits for the
+    # pharmacist-registration document upload (anonymous endpoint). Independent
+    # counters so one shared IP doesn't lock out a genuine new registration.
+    PHARMACIST_REG_UPLOAD_RATE_LIMIT: int = 5
+    PHARMACIST_REG_UPLOAD_WINDOW_SECONDS: int = 3600
+    # Purge upload_attempts rows older than this (seconds). 0 disables.
+    UPLOAD_ATTEMPT_RETENTION_SECONDS: int = 24 * 3600  # 24 hours
+
+    # --- Scheduler (Objective 7) ---
+    # Run the request-expiration job every N seconds. Set to 0 to disable.
+    SCHEDULER_EXPIRE_INTERVAL_SECONDS: int = 300
+
+    # --- SSE revalidation (F7.1) ---
+    # While a notification stream is open, re-check the user's auth status
+    # (token_version, suspended, etc.) at most every N seconds so a suspend /
+    # logout-all takes effect on an already-open connection. Must be > 0.
+    SSE_REVALIDATE_INTERVAL_SECONDS: int = 45
+
+    # --- Trusted hosts (ENG-003) ---
+    # Comma-separated allowed Host header values:
+    #   - In production this MUST be set (startup fails otherwise).
+    #   - In development, when empty, defaults to localhost/127.0.0.1/::1.
+    #   - Set to "*" to bypass host validation (use only in dev/test).
+    TRUSTED_HOSTS: str = ""
+
+    # --- Database resilience (Phase 12 O3) ---
+    # pool_pre_ping is always on (see session._build_engine). These tune the
+    # pool sizing/recycle. pool_recycle in seconds (1800 = 30 min).
+    DATABASE_POOL_SIZE: int = 5
+    DATABASE_MAX_OVERFLOW: int = 10
+    DATABASE_POOL_RECYCLE_SECONDS: int = 1800
+
+    # --- Data lifecycle (Phase 12 O11) ---
+    # Purge login_attempts older than this (seconds). 0 disables.
+    LOGIN_ATTEMPT_RETENTION_SECONDS: int = 30 * 24 * 3600  # 30 days
+    # Purge read notifications older than this (seconds). 0 disables.
+    NOTIFICATION_RETENTION_SECONDS: int = 90 * 24 * 3600  # 90 days
+    # Run the data-retention cleanup job every N seconds. 0 disables.
+    SCHEDULER_CLEANUP_INTERVAL_SECONDS: int = 86400  # daily
+
+    # --- Deployment environment (ENG-003) ---
+    # "development" (default) auto-allows localhost/127.0.0.1/::1 when
+    # TRUSTED_HOSTS is empty.  "production" requires TRUSTED_HOSTS to be set.
+    ENVIRONMENT: str = "development"
+
+    # --- Proxy header trust (ENG-004) ---
+    # When True, the app trusts that uvicorn's --proxy-headers +
+    # --forwarded-allow-ips have already validated X-Forwarded-For and
+    # replaced request.client.host with the real client IP.
+    # Set True in production (behind nginx); keep False in development.
+    TRUST_PROXY_HEADERS: bool = False
+
+    # --- Error monitoring (ENG-004) ---
+    # Sentry DSN. Empty = Sentry disabled, app behaves exactly as before.
+    SENTRY_DSN: str = ""
+    SENTRY_ENVIRONMENT: str = "development"
+    SENTRY_TRACES_SAMPLE_RATE: float = 0.05
+
+    # --- Redis cache (ENG-013) ---
+    # Redis connection string. Empty = cache disabled, app works without Redis.
+    REDIS_URL: str = ""
+    # Master switch; when False no cache operations are attempted.
+    CACHE_ENABLED: bool = True
+    # Default TTL for cached items in seconds (5 minutes).
+    CACHE_DEFAULT_TTL: int = 300
+
+    # --- Thread pool (ENG-012) ---
+    # Number of worker threads for synchronous FastAPI endpoints. FastAPI runs
+    # sync ``def`` handlers via AnyIO's thread pool.  Increase this when the
+    # application handles blocking I/O (DB queries, file uploads) under
+    # concurrent load.  Recommended values:
+    #   Small deployment:   20
+    #   Medium deployment:  50
+    #   Large deployment:  100
+    # Must be between 4 and 500.
+    THREADPOOL_SIZE: int = 50
+
+    # --- Logging (Phase 12 O5) ---
+    # "json" emits structured JSON logs; "text" emits human-readable lines.
+    LOG_FORMAT: str = "json"
+    LOG_LEVEL: str = "INFO"
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    @field_validator("THREADPOOL_SIZE")
+    @classmethod
+    def _validate_threadpool(cls, v: int) -> int:
+        """Reject out-of-range thread pool sizes at config load time."""
+        if v < 4:
+            raise ValueError(
+                f"THREADPOOL_SIZE={v} is too low. Minimum allowed value is 4."
+            )
+        if v > 500:
+            raise ValueError(
+                f"THREADPOOL_SIZE={v} is too high. Maximum allowed value is 500."
+            )
+        return v
+
+
+settings = Settings()
+
+# Minimum cryptographic strength for the JWT signing key, measured as the raw
+# character length. 32 random URL-safe characters comfortably exceed 128 bits
+# of entropy; we require >= 32 chars as a conservative strength floor.
+_JWT_MIN_SECRET_LENGTH = 32
+
+
+def validate_jwt_secret(secret: str) -> None:
+    """Raise SettingsError unless `secret` is safe to sign tokens with.
+
+    Blocks the well-known placeholder values, empty strings, and any key
+    shorter than 32 characters. Called at application startup so an insecure
+    configuration can never serve a single request.
+    """
+    if secret is None:
+        raise SettingsError("JWT_SECRET_KEY is not set.")
+    if secret in _INSECURE_JWT_SECRETS:
+        raise SettingsError(
+            "JWT_SECRET_KEY is set to a known insecure placeholder "
+            f"({secret!r}). Generate a strong random secret, e.g. "
+            "`python -c \"import secrets; print(secrets.token_urlsafe(48))\"`."
+        )
+    if len(secret) < _JWT_MIN_SECRET_LENGTH:
+        raise SettingsError(
+            "JWT_SECRET_KEY must be at least "
+            f"{_JWT_MIN_SECRET_LENGTH} characters (got {len(secret)}). "
+            "Use a strong random secret of >= 48 chars."
+        )
+
+
+def validate_threadpool_size(value: int) -> int:
+    """Validate THREADPOOL_SIZE is in the acceptable range [4, 500].
+
+    Returns the value unchanged on success. Raises SettingsError on failure.
+    """
+    if value < 4:
+        raise SettingsError(
+            f"THREADPOOL_SIZE={value} is too low. "
+            "Minimum allowed value is 4."
+        )
+    if value > 500:
+        raise SettingsError(
+            f"THREADPOOL_SIZE={value} is too high. "
+            "Maximum allowed value is 500."
+        )
+    return value
+
+
+def validate_trusted_hosts() -> list[str]:
+    """Validate TRUSTED_HOSTS based on ENVIRONMENT. Returns the allowed hosts list.
+
+    Production:
+        Fails startup if TRUSTED_HOSTS is empty or unset.
+    Development:
+        Defaults to ``["localhost", "127.0.0.1", "::1"]`` when empty.
+    Any environment:
+        ``"*"`` in the list bypasses host validation (dev/test only).
+    """
+    hosts = [h.strip() for h in settings.TRUSTED_HOSTS.split(",") if h.strip()]
+
+    if "*" in hosts:
+        return ["*"]
+
+    env = settings.ENVIRONMENT.strip().lower()
+    if env == "production":
+        if not hosts:
+            raise SettingsError(
+                "TRUSTED_HOSTS is required in production. "
+                "Set it to a comma-separated list of allowed Host header "
+                "values, e.g. 'api.example.com,www.example.com'."
+            )
+        return hosts
+
+    # Development / test: use safe defaults when nothing explicitly set.
+    if not hosts:
+        return ["localhost", "127.0.0.1", "::1"]
+    return hosts
+
+
+def _validate_single_origin(raw: str) -> str:
+    """Validate and normalise a single CORS origin string.
+
+    Accepts only true web origins of the form ``scheme://host[:port]`` with
+    NO path, query, fragment, or params. Returns the origin with a single
+    trailing slash (e.g. ``https://example.com/``) so callers compare against
+    a canonical form.
+    """
+    text = raw.strip()
+    if not text:
+        raise SettingsError("Empty origin in FRONTEND_URL.")
+    parsed = urlparse(text)
+    if parsed.scheme not in ("http", "https"):
+        raise SettingsError(
+            f"Invalid CORS origin {raw!r}: scheme must be 'http' or 'https'."
+        )
+    if not parsed.hostname:
+        raise SettingsError(
+            f"Invalid CORS origin {raw!r}: missing hostname."
+        )
+    # Reject any netloc that isn't a clean host[:port] (e.g. ``example.com;p``
+    # parses with the ``;p`` folded into netloc). A CORS origin is only ever
+    # host + optional port, so guard the netloc charset directly.
+    if not re.match(r"^[A-Za-z0-9._:\-]+$", parsed.netloc):
+        raise SettingsError(
+            f"Invalid CORS origin {raw!r}: the host contains illegal characters."
+        )
+    # Reject anything beyond scheme://host[:port]. A bare origin carries no
+    # path/query/fragment; allowing them would let a misconfigured origin
+    # silently scope credentials to a sub-path or leak via a crafted URL.
+    if parsed.path not in ("", "/"):
+        raise SettingsError(
+            f"Invalid CORS origin {raw!r}: must not contain a path "
+            f"(got {parsed.path!r})."
+        )
+    if parsed.query:
+        raise SettingsError(
+            f"Invalid CORS origin {raw!r}: must not contain a query string."
+        )
+    if parsed.fragment:
+        raise SettingsError(
+            f"Invalid CORS origin {raw!r}: must not contain a fragment."
+        )
+    if parsed.params:
+        raise SettingsError(
+            f"Invalid CORS origin {raw!r}: must not contain URL params."
+        )
+    # Normalise to scheme://netloc/ (netloc already includes port if given).
+    return f"{parsed.scheme}://{parsed.netloc}/"
+
+
+def validate_cors_origins() -> list[str]:
+    """Validate FRONTEND_URL as one or more CORS origins.
+
+    FRONTEND_URL is a comma-separated list of allowed origins, each of the
+    form ``http(s)://host[:port]``. Empty, malformed, scheme-less, or
+    path/query/fragment-bearing values fail startup with a clear message
+    (they are misconfigurations that either break CORS or weaken security
+    when ``allow_credentials=True``).
+
+    Returns the deduped, normalised list of origins.
+    """
+    raw = settings.FRONTEND_URL or ""
+    entries = [e for e in (s.strip() for s in raw.split(",")) if e]
+    if not entries:
+        raise SettingsError(
+            "FRONTEND_URL is required. Set it to a comma-separated list of "
+            "allowed origins, e.g. 'https://app.example.com'."
+        )
+    normalised: list[str] = []
+    seen: set[str] = set()
+    for entry in entries:
+        origin = _validate_single_origin(entry)
+        if origin not in seen:
+            seen.add(origin)
+            normalised.append(origin)
+    return normalised
+
+
+def validate_security_config() -> None:
+    """Fail fast at startup if any security-critical setting is missing or unsafe.
+
+    Centralises the boot-time checks so an insecure configuration can never
+    serve a single request. Called from the application lifespan BEFORE any
+    other initialisation. Each failure raises :class:`SettingsError` with a
+    message that points at the offending setting.
+    """
+    # JWT signing key: present + strong (delegates to the existing validator).
+    validate_jwt_secret(settings.JWT_SECRET_KEY)
+
+    # Database URL: must be present (pydantic-settings already enforces the
+    # type, but an empty string could slip through an env override).
+    if not settings.DATABASE_URL:
+        raise SettingsError("DATABASE_URL is not set.")
+
+    # FRONTEND_URL: must parse as valid CORS origins.
+    validate_cors_origins()
+
+    # Token lifetime: a non-positive expiry would mint already-expired tokens.
+    if settings.ACCESS_TOKEN_EXPIRE_MINUTES <= 0:
+        raise SettingsError(
+            f"ACCESS_TOKEN_EXPIRE_MINUTES must be > 0 "
+            f"(got {settings.ACCESS_TOKEN_EXPIRE_MINUTES})."
+        )
+
+    # Upload directory: must exist or be creatable so the first upload does
+    # not crash with an opaque OSError. Best-effort: a permission failure on a
+    # parent we cannot create surfaces here instead of mid-request.
+    try:
+        from pathlib import Path
+
+        Path(settings.UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise SettingsError(
+            f"UPLOAD_DIR {settings.UPLOAD_DIR!r} does not exist and could not "
+            f"be created: {exc}."
+        ) from exc

@@ -1,0 +1,41 @@
+# Root-level ignores for DawaFinder monorepo
+
+# Secrets — MUST NOT be committed
+.env
+.env.*
+!.env.example
+# Docker secret files written by infra/scripts/init-secrets.sh
+infra/secrets/
+# TLS certificates issued by certbot
+infra/certs/
+infra/certbot/
+# Backup volume contents
+backups/
+infra/backup_storage/
+
+# Python backend
+backend/__pycache__/
+backend/*.py[cod]
+backend/venv/
+backend/.venv/
+backend/.pytest_cache/
+backend/.ruff_cache/
+backend/.mypy_cache/
+backend/.coverage
+backend/htmlcov/
+backend/uploads/
+backend/*.db
+backend/*.sqlite3
+backend/backups/
+
+# Node frontend
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store

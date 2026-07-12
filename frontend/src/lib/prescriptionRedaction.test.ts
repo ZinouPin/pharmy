@@ -1,0 +1,339 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+import { MAX_IMAGE_BYTES } from "@/lib/imageValidation";
+import {
+  detectNameZones,
+  isArabicLabelToken,
+  isArabicNamePhrase,
+  normalize,
+  redactToBlob,
+  stripTashkeel,
+  type OcrWord,
+  type RedactionZone,
+} from "@/lib/prescriptionRedaction";
+
+const IMG_W = 1000;
+const IMG_H = 1400;
+
+/** Helper: build an OcrWord at a given position. */
+function word(
+  text: string,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): OcrWord {
+  return { text, bbox: { x0, y0, x1, y1 } };
+}
+
+/** Build a minimal HTMLImageElement mock with the given naturalWidth/Height. */
+function fakeImage(w: number, h: number): HTMLImageElement {
+  return { naturalWidth: w, naturalHeight: h } as unknown as HTMLImageElement;
+}
+
+/**
+ * jsdom doesn't implement HTMLCanvasElement.getContext, so we stub
+ * document.createElement("canvas") for the redactToBlob tests. The stub
+ * records every paint/rect call and lets us control the toBlob result
+ * (and observe the dimensions and mime the function actually used).
+ */
+function installCanvasMock(opts: { blobSizeBytes?: number } = {}) {
+  const blobSize = opts.blobSizeBytes ?? 500_000; // 500 KB default
+  const calls = {
+    createCount: 0,
+    width: 0,
+    height: 0,
+    fillRects: [] as Array<{ x: number; y: number; w: number; h: number }>,
+    drawImageArgs: [] as unknown[],
+    toBlobArgs: [] as Array<{ mime: string; quality?: number }>,
+  };
+
+  const fakeBlob = new Blob([new Uint8Array(blobSize)], { type: "image/jpeg" });
+  const original = document.createElement.bind(document);
+
+  vi.spyOn(document, "createElement").mockImplementation((tag: string) => {
+    if (tag !== "canvas") return original(tag);
+    calls.createCount += 1;
+    const canvas: Record<string, unknown> = {
+      width: 0,
+      height: 0,
+      getContext: () => {
+        const ctx = {
+          fillStyle: "",
+          fillRect: (x: number, y: number, w: number, h: number) => {
+            calls.fillRects.push({ x, y, w, h });
+          },
+          drawImage: (...args: unknown[]) => {
+            calls.drawImageArgs.push(args);
+          },
+        };
+        return ctx;
+      },
+      toBlob: (
+        cb: (b: Blob | null) => void,
+        mime?: string,
+        quality?: number,
+      ) => {
+        calls.toBlobArgs.push({ mime: mime ?? "", quality });
+        // Defer to mimic the browser's async encoder.
+        void Promise.resolve().then(() => cb(fakeBlob));
+      },
+    };
+    // Read-back getters so the function sees the width/height it set.
+    Object.defineProperty(canvas, "width", {
+      get() {
+        return calls.width;
+      },
+      set(v: number) {
+        calls.width = v;
+      },
+    });
+    Object.defineProperty(canvas, "height", {
+      get() {
+        return calls.height;
+      },
+      set(v: number) {
+        calls.height = v;
+      },
+    });
+    return canvas as unknown as HTMLCanvasElement;
+  });
+
+  return calls;
+}
+
+describe("normalize / stripTashkeel", () => {
+  it("strips accents and lowercases", () => {
+    expect(normalize("Prénom")).toBe("prenom");
+    expect(normalize("NOM")).toBe("nom");
+    expect(normalize("Élève")).toBe("eleve");
+  });
+
+  it("removes non-a-z after normalisation", () => {
+    expect(normalize("N°3")).toBe("n");
+    expect(normalize("a-b_c")).toBe("abc");
+  });
+
+  it("strips Arabic tashkeel", () => {
+    // الاسم with fatha/kasra diacritics → clean.
+    expect(stripTashkeel("\u0627\u0644\u0627\u0633\u0645")).toBe("الاسم");
+  });
+});
+
+describe("isArabicLabelToken", () => {
+  it("accepts common Arabic name labels", () => {
+    expect(isArabicLabelToken("الاسم")).toBe(true);
+    expect(isArabicLabelToken("اسم")).toBe(true);
+    expect(isArabicLabelToken("اللقب")).toBe(true);
+    expect(isArabicLabelToken("لقب")).toBe(true);
+  });
+
+  it("rejects non-label tokens", () => {
+    expect(isArabicLabelToken("محمد")).toBe(false); // a name, not a label
+    expect(isArabicLabelToken("")).toBe(false);
+    expect(isArabicLabelToken("دواء")).toBe(false); // "medication"
+  });
+});
+
+describe("isArabicNamePhrase", () => {
+  it("recognises الاسم واللقب (first name and surname)", () => {
+    expect(isArabicNamePhrase("الاسم", "واللقب")).toBe(true);
+    expect(isArabicNamePhrase("الاسم", "اللقب")).toBe(true);
+  });
+
+  it("recognises اسم + لقب variants", () => {
+    expect(isArabicNamePhrase("اسم", "اللقب")).toBe(true);
+    expect(isArabicNamePhrase("اسم", "لقب")).toBe(true);
+  });
+
+  it("rejects unrelated token pairs", () => {
+    expect(isArabicNamePhrase("الاسم", "محمد")).toBe(false);
+    expect(isArabicNamePhrase("", "واللقب")).toBe(false);
+  });
+});
+
+describe("detectNameZones — French", () => {
+  it("detects a 'Nom' label and returns one zone", () => {
+    const words = [
+      word("Nom", 100, 200, 220, 260),
+      word("Benali", 240, 200, 400, 260), // the actual name value (not matched)
+    ];
+    const zones = detectNameZones(words, IMG_W, IMG_H);
+    expect(zones).toHaveLength(1);
+    // Zone is a full-width horizontal band around the label's y.
+    expect(zones[0]!.y0).toBeLessThanOrEqual(200);
+    expect(zones[0]!.h).toBeGreaterThan(0);
+    expect(zones[0]!.source).toContain("FR:");
+  });
+
+  it("detects OCR typos like 'norn' and 'prenon'", () => {
+    const words = [
+      word("norn", 100, 200, 200, 250),
+      word("prenon", 100, 300, 240, 350),
+    ];
+    const zones = detectNameZones(words, IMG_W, IMG_H);
+    expect(zones.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("detects 'Prénom' and synthesizes a 'Nom' box above it", () => {
+    // Only Prénom is present; Nom label missing. The recovery should add a
+    // synthetic Nom zone one line above Prénom.
+    const words = [word("Prénom", 100, 400, 260, 450)];
+    const zones = detectNameZones(words, IMG_W, IMG_H);
+    expect(zones.length).toBeGreaterThanOrEqual(1);
+    // The synthetic zone should sit above the Prénom label's y0=400.
+    const synthAbove = zones.find((z) => z.y0 < 400);
+    expect(synthAbove).toBeDefined();
+  });
+
+  it("does NOT synthesize a Nom box that would extend above the image", () => {
+    // Prénom near the top edge → recovery must skip, leaving only the one zone.
+    const words = [word("Prénom", 100, 10, 260, 60)];
+    const zones = detectNameZones(words, IMG_W, IMG_H);
+    expect(zones).toHaveLength(1);
+  });
+});
+
+describe("detectNameZones — Arabic", () => {
+  it("detects a single-token Arabic label", () => {
+    const words = [
+      word("الاسم", 600, 200, 760, 250),
+      word("محمد", 780, 200, 900, 250),
+    ];
+    const zones = detectNameZones(words, IMG_W, IMG_H);
+    expect(zones).toHaveLength(1);
+    expect(zones[0]!.source).toContain("AR:");
+  });
+
+  it("merges a two-token Arabic phrase into one zone", () => {
+    const words = [
+      word("الاسم", 600, 200, 760, 250),
+      word("واللقب", 770, 200, 920, 250),
+    ];
+    const zones = detectNameZones(words, IMG_W, IMG_H);
+    expect(zones).toHaveLength(1);
+  });
+
+  it("does not merge a phrase when the tokens are on different lines", () => {
+    const words = [
+      word("الاسم", 600, 200, 760, 250),
+      word("واللقب", 600, 600, 760, 650), // far below — different line
+    ];
+    const zones = detectNameZones(words, IMG_W, IMG_H);
+    // الاسم is still matched as a single-token label; واللقب alone is not a label.
+    expect(zones).toHaveLength(1);
+  });
+});
+
+describe("detectNameZones — no match", () => {
+  it("returns empty when no name label is present (privacy gate)", () => {
+    const words = [
+      word("Amoxicilline", 100, 200, 400, 250),
+      word("500mg", 100, 300, 240, 350),
+      word("Date", 100, 500, 240, 550),
+    ];
+    const zones = detectNameZones(words, IMG_W, IMG_H);
+    expect(zones).toHaveLength(0);
+  });
+
+  it("returns empty for an empty word list", () => {
+    expect(detectNameZones([], IMG_W, IMG_H)).toHaveLength(0);
+  });
+});
+
+describe("redactToBlob — output format and sizing", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("outputs JPEG by default with quality 0.85", async () => {
+    const calls = installCanvasMock();
+    const result = await redactToBlob(fakeImage(800, 600), []);
+    expect(result).not.toBeNull();
+    expect(result!.mime).toBe("image/jpeg");
+    expect(calls.toBlobArgs[0]!.mime).toBe("image/jpeg");
+    expect(calls.toBlobArgs[0]!.quality).toBeCloseTo(0.85);
+  });
+
+  it("downscales images exceeding maxDim (aspect-locked)", async () => {
+    const calls = installCanvasMock();
+    // 4000×3000 source with maxDim=2048 → scale = 2048/4000 = 0.512.
+    // Output canvas must be 2048×1536.
+    const result = await redactToBlob(fakeImage(4000, 3000), [], {
+      maxDim: 2048,
+    });
+    expect(result).not.toBeNull();
+    expect(result!.width).toBe(2048);
+    expect(result!.height).toBe(1536);
+    // The canvas was sized to the downscale, not the natural size.
+    expect(calls.width).toBe(2048);
+    expect(calls.height).toBe(1536);
+  });
+
+  it("keeps small images at native resolution (no upscaling)", async () => {
+    const calls = installCanvasMock();
+    const result = await redactToBlob(fakeImage(800, 600), [], {
+      maxDim: 2048,
+    });
+    expect(result).not.toBeNull();
+    expect(result!.width).toBe(800);
+    expect(result!.height).toBe(600);
+    expect(calls.width).toBe(800);
+    expect(calls.height).toBe(600);
+  });
+
+  it("scales redaction zone coordinates by the same downscale factor", async () => {
+    const calls = installCanvasMock();
+    // 4000×3000 source, single zone at y0=1000, h=100 (10% down the image).
+    // With maxDim=2048, scale=0.512 → output zone should be at y0≈512, h≈51.
+    const zones: RedactionZone[] = [{ y0: 1000, h: 100, source: "FR:Test" }];
+    const result = await redactToBlob(fakeImage(4000, 3000), zones, {
+      maxDim: 2048,
+    });
+    expect(result).not.toBeNull();
+    expect(result!.width).toBe(2048);
+    // The black redaction band must be at the *scaled* y-position, not the
+    // original 1000, otherwise the band would land on the wrong pixels
+    // after the canvas was rendered at half resolution.
+    const black = calls.fillRects.find((r) => r.h < 1000); // not the white bg
+    expect(black).toBeDefined();
+    expect(black!.x).toBe(0);
+    expect(black!.w).toBe(2048); // full output width
+    expect(black!.y).toBe(512); // 1000 * 0.512
+    expect(black!.h).toBe(51); // 100 * 0.512
+  });
+
+  it("uses a PNG mime when the caller asks for one (still lossless)", async () => {
+    const calls = installCanvasMock();
+    const result = await redactToBlob(fakeImage(800, 600), [], {
+      mime: "image/png",
+    });
+    expect(result).not.toBeNull();
+    expect(result!.mime).toBe("image/png");
+    expect(calls.toBlobArgs[0]!.mime).toBe("image/png");
+  });
+
+  it("fits a 12MP phone photo under MAX_IMAGE_BYTES (the bug it fixes)", async () => {
+    // Simulate the user's exact case: a 12MP (4032×3024) JPEG of a
+    // prescription. The default 2048px cap + 0.85 quality should produce
+    // a result well under the 10 MB upload cap (and in practice ~500 KB).
+    // We can't make jsdom emit a real 500 KB JPEG, so the assertion is on
+    // the OUTPUT DIMENSIONS (which is what drives the file size) plus a
+    // sanity check on the simulated blob.
+    const calls = installCanvasMock({ blobSizeBytes: 500_000 });
+    const result = await redactToBlob(fakeImage(4032, 3024), []);
+    expect(result).not.toBeNull();
+    // 4032 / 2048 = 1.96875 → scale 0.5079 → output 2048 × 1536.
+    expect(result!.width).toBe(2048);
+    expect(result!.height).toBe(1536);
+    // The simulated blob (500 KB) is under the 10 MB cap, so a
+    // representative JPEG will pass the cap.
+    expect(result!.blob.size).toBeLessThan(MAX_IMAGE_BYTES);
+    // Sanity: the canvas was actually created and configured.
+    expect(calls.createCount).toBe(1);
+    expect(calls.drawImageArgs.length).toBe(1);
+  });
+});

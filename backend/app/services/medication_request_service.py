@@ -1,0 +1,1515 @@
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from fastapi import HTTPException, UploadFile, status
+from sqlalchemy.orm import Session
+
+from app.core.algeria import (
+    codes_to_csv,
+    csv_to_codes,
+    has_intersection,
+    normalise_wilaya_codes,
+)
+from app.core.config import settings
+from app.core.timeutil import to_aware_utc, utcnow
+from app.models.medication_request import MedicationRequest
+from app.models.user import User
+from app.repositories.medication_request_repository import MedicationRequestRepository
+from app.repositories.pharmacy_response_repository import PharmacyResponseRepository
+from app.repositories.user_repository import UserRepository
+from app.schemas.medication_request import (
+    MedicationRequestFeedItem,
+    MedicationRequestPublicItem,
+    PaginatedMedicationRequests,
+)
+
+from app.repositories.pharmacist_profile_repository import PharmacistProfileRepository
+from app.schemas.user import UserPublic, UserWithPhoneRead
+
+
+def _patient_payload(patient, *, perk_on: bool) -> UserPublic | UserWithPhoneRead:
+    """Build the patient payload an approved pharmacist is allowed to see.
+
+    The patient's name is NEVER included — the pharmacist identifies the
+    request by request_id and the prescription image, not by who posted.
+    Phone is INCLUDED only when ``perk_on`` is True (the pharmacist's profile
+    has ``phone_perk_granted=True``, read from the live session — not any
+    cache — so a recent grant/revoke takes effect on this very response).
+    """
+    if perk_on:
+        return UserWithPhoneRead(id=patient.id, phone=patient.phone)
+    return UserPublic(id=patient.id)
+
+
+def _patient_for_pharmacist(
+    db: Session,
+    pharmacist: User,
+    patient_id,
+) -> UserPublic | UserWithPhoneRead:
+    """Build the patient payload an approved pharmacist is allowed to see.
+
+    Single-patient convenience wrapper around :func:`_patient_payload`: reads
+    the pharmacist's perk flag and the patient row from the live session.
+    Used by one-off paths (history detail); the batched listing path uses
+    :func:`_to_public_items` instead to avoid an N+1.
+    """
+    patient = UserRepository(db).get_by_id(patient_id)
+    if patient is None:
+        # Patient row went away between the request listing and this render —
+        # never block the request listing on a phantom patient.
+        return UserPublic(id=patient_id)
+    profile = PharmacistProfileRepository(db).get_by_user_id(pharmacist.id)
+    perk_on = bool(profile is not None and profile.phone_perk_granted)
+    return _patient_payload(patient, perk_on=perk_on)
+
+
+def _to_public_items(
+    db: Session,
+    pharmacist: User,
+    rows: list[MedicationRequest],
+) -> list[MedicationRequestPublicItem]:
+    """Privacy-safe ORM → response shape for /requests/active & /requests/search.
+
+    Each row is paired with its patient payload (with-phone iff the
+    pharmacist holds the phone perk). The serializer selection is the privacy
+    boundary — never inline the phone into a non-perked payload via mutations
+    or ``model_validate`` overrides.
+
+    Performance: the pharmacist's perk flag is resolved ONCE (not per row),
+    and the distinct patients across the page are loaded in a SINGLE query
+    (``get_many_by_id``) so a 100-row page costs 2 DB round-trips total
+    instead of up to 200.
+    """
+    if not rows:
+        return []
+    # Resolve the perk flag once for the whole page.
+    profile = PharmacistProfileRepository(db).get_by_user_id(pharmacist.id)
+    perk_on = bool(profile is not None and profile.phone_perk_granted)
+
+    # Batch-load every distinct patient on the page in one query.
+    patient_ids = {r.patient_id for r in rows}
+    patients_by_id = {
+        str(p.id): p for p in UserRepository(db).get_many_by_id(patient_ids)
+    }
+
+    items: list[MedicationRequestPublicItem] = []
+    for r in rows:
+        patient = patients_by_id.get(str(r.patient_id))
+        if patient is None:
+            # Patient row went away between the request listing and this
+            # render — never block the listing on a phantom patient.
+            patient_payload: UserPublic | UserWithPhoneRead = UserPublic(
+                id=r.patient_id
+            )
+        else:
+            patient_payload = _patient_payload(patient, perk_on=perk_on)
+        # Build from the ORM column values (trusted) then attach the patient
+        # payload; ``model_construct`` skips validation so the missing ORM
+        # ``patient`` attribute is not an issue.
+        col_values = {c.name: getattr(r, c.name) for c in r.__table__.columns}
+        col_values["wilaya_codes"] = csv_to_codes(col_values.get("wilaya_codes"))
+        item = MedicationRequestPublicItem.model_construct(
+            **col_values,
+            patient=patient_payload,
+        )
+        items.append(item)
+    return items
+
+
+
+from app.services.audit_log_service import (
+    ENTITY_MEDICATION_REQUEST,
+    AuditLogService,
+)
+from app.services.notification_service import (
+    TYPE_ACCEPTANCE_CANCELLED,
+    TYPE_ACCEPTANCE_PENDING,
+    TYPE_FULFILLMENT_CONFIRMED,
+    TYPE_FULFILLMENT_REVERSED,
+    TYPE_NEW_REQUEST,
+    TYPE_REQUEST_EXPIRED,
+    TYPE_REQUEST_FULFILLED,
+    NotificationService,
+)
+
+# Notification copy for the fulfilment-reversed flow. Sent to the party
+# that did NOT click undo so they're alerted the request is open again.
+FULFILLMENT_REVERSED_TITLE = "Request reopened"
+FULFILLMENT_REVERSED_PATIENT_MESSAGE = (
+    "The pharmacy reversed the fulfilment. Your request is open again."
+)
+FULFILLMENT_REVERSED_PHARMACIST_MESSAGE = (
+    "The patient reversed the fulfilment. The request is open again."
+)
+
+# Notification copy for unattended operations (scheduler/CLI).
+FULFILLED_TITLE = "Request Fulfilled"
+FULFILLED_MESSAGE = "Your medication request has been fulfilled."
+EXPIRED_TITLE = "Request Expired"
+EXPIRED_MESSAGE = "Your medication request has expired."
+
+# New-request fan-out copy (sent to every approved pharmacist).
+NEW_REQUEST_TITLE = "New Medication Request"
+NEW_REQUEST_MESSAGE = "A patient just posted a new prescription request. Check the feed to respond."
+
+# Phase 17 — two-step fulfilment copy. Kept here so it's easy to tweak in one
+# place and so the strings are obvious in audit / notification snapshots.
+ACCEPTANCE_PENDING_TITLE = "Response accepted"
+ACCEPTANCE_PENDING_PATIENT_MESSAGE = (
+    "You accepted a pharmacy. They'll confirm fulfilment shortly."
+)
+ACCEPTANCE_PENDING_PHARMACIST_MESSAGE = (
+    "The patient accepted your response. Confirm fulfilment once the "
+    "prescription is ready."
+)
+FULFILLMENT_CONFIRMED_TITLE = "Request fulfilled"
+FULFILLMENT_CONFIRMED_PATIENT_MESSAGE = (
+    "The pharmacy confirmed your prescription is fulfilled."
+)
+FULFILLMENT_CONFIRMED_PHARMACIST_MESSAGE = (
+    "You marked the request as fulfilled."
+)
+ACCEPTANCE_CANCELLED_TITLE = "Acceptance cancelled"
+ACCEPTANCE_CANCELLED_PHARMACIST_MESSAGE = (
+    "The patient cancelled their acceptance. The request is open again."
+)
+
+# Business rules
+ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+ALLOWED_IMAGE_EXTS = {"jpg", "jpeg", "png", "webp"}
+MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
+REQUEST_TTL_HOURS = 24
+UPLOAD_SUBDIR = "medication_requests"
+MAX_PAGE_SIZE = 100
+
+
+def _resolve_within_upload_dir(relative_path: str) -> Path:
+    """Resolve ``relative_path`` under ``UPLOAD_DIR`` and reject path traversal.
+
+    Defends against persisted ``image_path`` values that — while server-generated
+    at write time — are treated as untrusted here. Resolves symlinks/``..``/
+    ``.`` sequences with :func:`Path.resolve` and verifies the resolved path
+    stays INSIDE ``UPLOAD_DIR``. Any escape (``../``, ``..\\``, absolute paths,
+    symlink escapes) yields a 404 so no on-disk layout information leaks.
+    """
+    base = Path(settings.UPLOAD_DIR).resolve()
+    candidate = (base / relative_path).resolve()
+    try:
+        candidate.relative_to(base)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Image file not found.",
+        )
+    return candidate
+
+
+class MedicationRequestService:
+    """Orchestrates medication request creation and retrieval."""
+
+    def __init__(self, db: Session) -> None:
+        self.db = db
+        self.repo = MedicationRequestRepository(db)
+        self.audit = AuditLogService(db)
+
+    # --- creation ---
+
+    def create_request(
+        self,
+        patient: User,
+        image: UploadFile,
+        description: str | None = None,
+        with_chifa: bool = False,
+        prescription_mode: str | None = None,
+        wilaya_codes: list[str] | tuple[str, ...] | None = None,
+    ) -> MedicationRequest:
+        # --- validate + normalise the wilaya target set --------------------
+        # The patient must pick at least one wilaya; the request is invisible
+        # to pharmacists who don't share a wilaya with the request. Codes
+        # are validated against the canonical Algeria list and stored as a
+        # comma-separated string for SQLite portability.
+        if not wilaya_codes:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="At least one wilaya is required.",
+            )
+        try:
+            request_wilaya_codes = normalise_wilaya_codes(list(wilaya_codes))
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
+        wilaya_csv = codes_to_csv(request_wilaya_codes)
+
+        # Objective 4 — upload abuse protection. Fail BEFORE touching the file
+        # so a rate-limited/capped patient cannot burn disk or inflate counts.
+        self._enforce_upload_limits(patient)
+
+        image_path = self._save_image(image)
+        now = datetime.now(timezone.utc)
+        request = MedicationRequest(
+            patient_id=patient.id,
+            image_path=image_path,
+            description=description,
+            status="active",
+            expires_at=now + timedelta(hours=REQUEST_TTL_HOURS),
+            extension_count=0,
+        )
+        request.created_at = utcnow()
+        request.with_chifa = with_chifa
+        request.prescription_mode = prescription_mode
+        request.wilaya_codes = wilaya_csv
+        created = self.repo.create(request)
+        # Audit (best-effort; never breaks request creation).
+        self.audit.log_action(
+            action="request_created",
+            entity_type=ENTITY_MEDICATION_REQUEST,
+            actor_user_id=patient.id,
+            entity_id=created.id,
+            details="Patient created a medication request.",
+        )
+        # New-request fan-out: only notify approved pharmacists whose
+        # wilaya_codes INTERSECT the new request's wilaya_codes. This
+        # matches the visibility rules of the /requests/active feed and is
+        # a big perf win (far fewer notifications per request).
+        #
+        # The pharmacist + profile are fetched in a single joined query (not a
+        # per-pharmacist lookup) so this is O(1) DB round-trips regardless of
+        # how many pharmacists are approved. Legacy pharmacists
+        # (wilaya_codes NULL/empty) naturally have an empty code set, so
+        # has_intersection is False and they're skipped — they must re-save
+        # their profile to start receiving requests, by design (fail-closed;
+        # see AGENTS.md).
+        notifier = NotificationService(self.db)
+        for pharm, profile in PharmacistProfileRepository(
+            self.db
+        ).list_approved_with_profiles():
+            pharm_codes = csv_to_codes(profile.wilaya_codes)
+            if not has_intersection(request_wilaya_codes, pharm_codes):
+                continue
+            notifier.notify_user(
+                user_id=pharm.id,
+                type_=TYPE_NEW_REQUEST,
+                title=NEW_REQUEST_TITLE,
+                message=NEW_REQUEST_MESSAGE,
+            )
+        # Single commit of the request + audit + notifications (repos are
+        # transaction-neutral; they flush only). The audit is savepoint-protected,
+        # so its failure is swallowed and cannot block this commit.
+        #
+        # F7: if the commit fails, the file we already wrote would otherwise
+        # orphan on disk (the DB row never lands, but the bytes are real).
+        # Clean up best-effort on commit failure; an OSError here is logged
+        # but never raised — the caller already gets the commit error.
+        try:
+            self.db.commit()
+        except Exception:
+            self._safe_unlink_relative(image_path)
+            raise
+        return created
+
+    @staticmethod
+    def _safe_unlink_relative(rel_path: str) -> None:
+        """Best-effort unlink for a file we just wrote.
+
+        Used to avoid leaving orphan bytes on disk when the DB commit fails
+        AFTER the file was persisted. The path is treated as untrusted
+        (defence in depth) and a missing file is fine.
+        """
+        try:
+            abs_path = _resolve_within_upload_dir(rel_path)
+            if abs_path.is_file():
+                abs_path.unlink()
+        except (OSError, HTTPException):
+            # Never raise from cleanup — the caller is already handling the
+            # real failure. Logged via the global unhandled-exception handler
+            # if it ever matters.
+            pass
+
+    # --- Objective 4: upload abuse protection ---
+
+    def _enforce_upload_limits(self, patient: User) -> None:
+        """Reject if the patient exceeds the active-request cap, the upload-rate
+        window, or free disk drops below the safety floor.
+
+        All three are checked up-front so none of them silently allows a flood.
+        Each failure is a clear, distinct HTTP error.
+        """
+        now = datetime.now(timezone.utc)
+
+        # 1. Per-patient active-request cap.
+        active = self.repo.count_active_unexpired(str(patient.id), now)
+        if active >= settings.MAX_ACTIVE_REQUESTS_PER_PATIENT:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "You have too many active medication requests. "
+                    "Fulfill, cancel, or let one expire before creating another."
+                ),
+            )
+
+        # 2. Per-patient upload-rate window.
+        since = now - timedelta(seconds=settings.UPLOAD_RATE_WINDOW_SECONDS)
+        recent = self.repo.count_recent_creates_by_patient(
+            str(patient.id), since
+        )
+        if recent >= settings.UPLOAD_RATE_LIMIT:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=(
+                    "You have created too many medication requests recently. "
+                    "Please try again later."
+                ),
+            )
+
+        # 3. Disk-space safety net on the upload volume.
+        from app.core.uploadutil import check_free_disk
+
+        check_free_disk()
+
+    def _save_image(self, image: UploadFile) -> str:
+        # Validate content type
+        ctype = (image.content_type or "").lower()
+        if ctype not in ALLOWED_IMAGE_TYPES:
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail=f"Unsupported image type '{ctype}'. Allowed: jpg, jpeg, png, webp.",
+            )
+
+        # Validate extension as a secondary defense
+        ext = Path(image.filename or "").suffix.lower().lstrip(".")
+        if ext not in ALLOWED_IMAGE_EXTS:
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail="Image must be jpg, jpeg, png, or webp.",
+            )
+
+        # Read and size-check (single read into memory; 10 MB cap is safe)
+        data = image.file.read()
+        if len(data) > MAX_IMAGE_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="Image exceeds the 10 MB size limit.",
+            )
+
+        # Phase 16 (M4): sniff the ACTUAL bytes — reject renamed executables,
+        # polyglots, and any file whose content doesn't match its declared type.
+        from app.core.filevalidation import content_matches_declared
+
+        if not content_matches_declared(ctype, data):
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail="Image content does not match its declared type.",
+            )
+
+        # Persist with a generated UUID filename
+        upload_root = Path(settings.UPLOAD_DIR) / UPLOAD_SUBDIR
+        upload_root.mkdir(parents=True, exist_ok=True)
+        filename = f"{uuid.uuid4().hex}.{ext}"
+        dest = upload_root / filename
+        dest.write_bytes(data)
+
+        # Return a relative path (portable across machines / deployments)
+        return f"{UPLOAD_SUBDIR}/{filename}"
+
+    # --- retrieval ---
+
+    def list_for_patient(
+        self, patient: User, skip: int = 0, limit: int = 100
+    ) -> list[MedicationRequest]:
+        return self.repo.list_by_patient(patient.id, skip=skip, limit=limit)
+
+    def get_for_patient(self, request_id: str, patient: User) -> MedicationRequest:
+        request = self.repo.get_by_id(request_id)
+        if request is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Medication request not found.",
+            )
+        if str(request.patient_id) != str(patient.id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not own this medication request.",
+            )
+        return request
+
+    def list_active(
+        self, viewer: User | None = None, skip: int = 0, limit: int = 100
+    ) -> list[MedicationRequest] | list[MedicationRequestPublicItem]:
+        """Active, non-expired requests.
+
+        When ``viewer`` is None (e.g. internal call from the scheduler) returns
+        raw ORM rows. When a pharmacist viewer is passed it returns the
+        privacy-safe ``MedicationRequestPublicItem`` list with the appropriate
+        patient variant (with-phone iff the viewer holds the phone perk).
+        Bias toward the patient-facing service callers by leaving the default
+        off the patient path.
+
+        The pharmacist's ``wilaya_codes`` (from their profile) scope the
+        returned rows to requests that share at least one code. A legacy
+        pharmacist with no wilaya_codes set (NULL in the DB) sees nothing
+        here (fail-closed) — they must re-save their profile to opt in.
+        """
+        pharmacist_codes = self._viewer_wilaya_codes(viewer)
+        rows = self.repo.list_active(
+            datetime.now(timezone.utc),
+            skip=skip,
+            limit=limit,
+            pharmacist_wilaya_codes=pharmacist_codes,
+        )
+        if viewer is None or viewer.role != "pharmacist":
+            return rows
+        return _to_public_items(self.db, viewer, rows)
+
+    # --- history ---
+
+    def get_patient_history(
+        self, patient: User, skip: int = 0, limit: int = 100
+    ) -> list[MedicationRequest]:
+        """Requests owned by the patient that are no longer active (fulfilled/
+        expired/cancelled), newest first."""
+        return self.repo.list_history_for_patient(
+            str(patient.id), skip=skip, limit=limit
+        )
+
+    def get_pharmacist_history(
+        self, pharmacist: User, skip: int = 0, limit: int = 100
+    ) -> list[MedicationRequest]:
+        """Distinct requests the pharmacist has responded to, regardless of status."""
+        return self.repo.list_history_for_pharmacist(
+            str(pharmacist.id), skip=skip, limit=limit
+        )
+
+    # --- pharmacist feed (paginated) ---
+
+    def list_active_requests(
+        self, page: int = 1, page_size: int = 20
+    ) -> PaginatedMedicationRequests:
+        """Active, non-expired requests as a paginated, public-facing feed.
+
+        No patient information or raw image_path is exposed — only an image_url
+        that resolves through the authenticated image endpoint.
+        """
+        # Validate pagination
+        page = max(page, 1)
+        page_size = max(page_size, 1)
+        page_size = min(page_size, MAX_PAGE_SIZE)
+        skip = (page - 1) * page_size
+
+        rows = self.repo.get_active_requests(skip=skip, limit=page_size)
+        total = self.repo.count_active_requests()
+
+        items = [
+            MedicationRequestFeedItem(
+                id=r.id,
+                description=r.description,
+                image_url=f"/requests/{r.id}/image",
+                created_at=r.created_at,
+                expires_at=r.expires_at,
+                with_chifa=r.with_chifa,
+                prescription_mode=r.prescription_mode,
+                wilaya_codes=csv_to_codes(r.wilaya_codes),
+            )
+            for r in rows
+        ]
+        return PaginatedMedicationRequests(
+            items=items,
+            total=total,
+            page=page,
+            page_size=page_size,
+        )
+
+    # --- wilaya scope helper ---
+
+    def _viewer_wilaya_codes(self, viewer: User | None) -> list[str] | None:
+        """Return the pharmacist viewer's wilaya_codes list, or ``None`` if
+        the caller isn't a pharmacist or hasn't opted in yet.
+
+        Used by :meth:`list_active` and :meth:`search_requests` to scope
+        the result set to requests that share a wilaya with the viewer.
+        Returning ``None`` instead of ``[]`` is intentional — the
+        repository treats ``None`` as "no filter" (used by the scheduler
+        and the patient-facing paths). The pharmacist path always
+        resolves to either the actual codes (filter applied) or ``[]``
+        (no overlap possible — fail-closed).
+        """
+        if viewer is None or viewer.role != "pharmacist":
+            return None
+        profile = PharmacistProfileRepository(self.db).get_by_user_id(
+            str(viewer.id)
+        )
+        if profile is None or not profile.wilaya_codes:
+            return []
+        return csv_to_codes(profile.wilaya_codes)
+
+    # --- image serving ---
+
+    def get_request_image_path(self, request_id: str, user: User) -> Path:
+        """Resolve the absolute image path for a request, enforcing authorization.
+
+        Allowed callers:
+          * the request's owner (patient), OR
+          * an approved pharmacist who is permitted to SEE this request — i.e.
+            either they have a ``pharmacy_responses`` row on it (they engaged
+            with it, so it appears in their history), or the request is in a
+            feed-visible state (``active`` / ``pending_fulfillment``) AND the
+            pharmacist's wilaya targeting set overlaps the request's wilayas.
+
+        This matches the scope enforced by ``/requests/active`` and
+        ``/requests/search``: an approved pharmacist must never be able to
+        fetch the prescription image of a request that would never appear in
+        their feed (another wilaya, or a historical request they didn't
+        respond to). Existence is hidden behind a 404 to avoid leaking
+        request state to an out-of-scope caller.
+        """
+        # 1. Request must exist
+        request = self.repo.get_by_id(request_id)
+        if request is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Medication request not found.",
+            )
+
+        # 2. Authorization by role
+        if user.role == "patient":
+            # Owner check
+            if str(request.patient_id) != str(user.id):
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Medication request not found.",
+                )
+        elif user.role == "pharmacist":
+            # Approval check
+            if user.status != "approved":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Pharmacist account not approved.",
+                )
+            # Scope check: the pharmacist may only view images of requests they
+            # are permitted to see (feed-visible + wilaya-overlapping, OR a
+            # request they have responded to). This closes the cross-tenant
+            # image-read gap where any approved pharmacist could fetch any
+            # request's image by guessing/enumerating the UUID.
+            if not self._pharmacist_may_view_request(user, request):
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Medication request not found.",
+                )
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You are not authorized to view this image.",
+            )
+
+        # 3. Resolve absolute path. image_path is server-generated at write time
+        #    but is treated as untrusted input (defence in depth): the resolved
+        #    path is verified to stay INSIDE UPLOAD_DIR so traversal sequences
+        #    (../, ..\, absolute paths, symlink escapes) cannot reach other files.
+        abs_path = _resolve_within_upload_dir(request.image_path)
+
+        # 4. File must exist on disk
+        if not abs_path.is_file():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Image file not found.",
+            )
+
+        return abs_path
+
+    def _pharmacist_may_view_request(
+        self, pharmacist: User, request: MedicationRequest
+    ) -> bool:
+        """True iff an approved pharmacist may view a request's image.
+
+        Two legitimate paths:
+          1. The pharmacist has a ``pharmacy_responses`` row on the request
+             (they responded to it; it shows up in their history regardless of
+             the request's current status or wilaya).
+          2. The request is feed-visible (``active`` or ``pending_fulfillment``)
+             AND the pharmacist's wilaya targeting set overlaps the request's
+             wilaya codes — i.e. the request would appear in their feed/search.
+        """
+        # Path 1: the pharmacist engaged with this request.
+        responded = (
+            PharmacyResponseRepository(self.db)
+            .get_by_request_and_pharmacist(request.id, pharmacist.id)
+            is not None
+        )
+        if responded:
+            return True
+        # Path 2: feed-visible + wilaya overlap.
+        if request.status not in ("active", "pending_fulfillment"):
+            return False
+        pharmacist_codes = self._viewer_wilaya_codes(pharmacist)
+        if not pharmacist_codes:
+            # Legacy pharmacist with no wilaya targeting set — fail-closed.
+            return False
+        request_codes = csv_to_codes(request.wilaya_codes)
+        return has_intersection(pharmacist_codes, request_codes)
+
+    # --- extension ---
+
+    def extend_request(
+        self,
+        request_id: str,
+        patient: User,
+    ) -> MedicationRequest:
+        # 1. Request must exist
+        request = self.repo.get_by_id(request_id)
+        if request is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Medication request not found.",
+            )
+
+        # 2. Patient must own the request
+        if str(request.patient_id) != str(patient.id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not own this medication request.",
+            )
+
+        # 3. Request must not be fulfilled
+        if request.status == "fulfilled":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot extend a fulfilled request.",
+            )
+
+        # 4. Request must not be cancelled
+        if request.status == "cancelled":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot extend a cancelled request.",
+            )
+
+        # 4b. Phase 17 — a request in pending_fulfilment is already on its way
+        # to fulfilment; extending would silently bump the deadline the
+        # pharmacist is racing against. The patient must cancel acceptance
+        # first, then extend.
+        if request.status == "pending_fulfillment":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Cannot extend a request waiting on pharmacist "
+                    "confirmation. Cancel the acceptance first."
+                ),
+            )
+
+        # 5. extension_count must be < 1 (one extension allowed)
+        if request.extension_count >= 1:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Request has already been extended the maximum number of times.",
+            )
+
+        # 6. Extend: revive (status=active covers expired-but-not-closed), add 24h, increment
+        request.status = "active"
+        request.expires_at = request.expires_at + timedelta(hours=REQUEST_TTL_HOURS)
+        request.extension_count = request.extension_count + 1
+        updated = self.repo.update(request)
+        # Audit (best-effort; never breaks the extension).
+        self.audit.log_action(
+            action="request_extended",
+            entity_type=ENTITY_MEDICATION_REQUEST,
+            actor_user_id=patient.id,
+            entity_id=updated.id,
+            details=(
+                f"Medication request extended to {updated.extension_count} "
+                f"time(s)."
+            ),
+        )
+        # Single commit of the extension + audit (repos are transaction-neutral).
+        self.db.commit()
+        return updated
+
+    # --- deletion ---
+
+    def delete_request(self, request_id: str, patient: User) -> None:
+        """Permanently delete a patient's own medication request.
+
+        Guards mirror fulfill_request/extend_request:
+          1. Existence (404)
+          2. Ownership (403)
+          3. Fulfilled requests are locked — they have an accepted pharmacy,
+             i.e. a completed transaction (409). Active + expired are deletable.
+
+        The DB's ON DELETE CASCADE (migration b4c5d6e7f8a9) removes every
+        pharmacy_response on this request; the on-disk image is deleted
+        best-effort; an audit row is written (savepoint-protected) so the
+        deletion remains traceable after the cascade.
+        """
+        # 1. Request must exist.
+        request = self.repo.get_by_id(request_id)
+        if request is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Medication request not found.",
+            )
+
+        # 2. Patient must own the request.
+        if str(request.patient_id) != str(patient.id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not own this medication request.",
+            )
+
+        # 3. Fulfilled requests are not deletable (terminal transaction state).
+        if request.status == "fulfilled":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A fulfilled request cannot be deleted.",
+            )
+
+        # 3b. Phase 17 — pending_fulfilment has an accepted pharmacist waiting
+        # on confirmation. The patient must cancel acceptance (which moves the
+        # request back to active) before they can delete it. Otherwise the
+        # deletion would leave the pharmacist's "your response was chosen"
+        # notification dangling.
+        if request.status == "pending_fulfillment":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Cancel the pending acceptance before deleting this request."
+                ),
+            )
+
+        # 4. Best-effort image deletion. Never block the record delete on a
+        #    filesystem error (the row + audit must still be removed). The path
+        #    is treated as untrusted (defence in depth) exactly like image
+        #    serving: _resolve_within_upload_dir rejects traversal escapes.
+        try:
+            abs_path = _resolve_within_upload_dir(request.image_path)
+            if abs_path.is_file():
+                abs_path.unlink()
+        except HTTPException:
+            # 404 from the resolver means the file is already gone — fine.
+            pass
+        except OSError:
+            # Permission / IO error — log via the audit below and proceed.
+            pass
+
+        # 5. Audit the deletion BEFORE the row is removed, savepoint-protected
+        #    so an audit failure cannot block the delete. The audit row lives
+        #    on after the request is cascaded out.
+        self.audit.log_action(
+            action="request_deleted",
+            entity_type=ENTITY_MEDICATION_REQUEST,
+            actor_user_id=patient.id,
+            entity_id=request.id,
+            details="Patient deleted a medication request.",
+        )
+
+        # 6. Remove the responses then the request row (flush only) + single
+        #    commit. Explicit response deletion is defence-in-depth: prod
+        #    Postgres would cascade it anyway (migration b4c5d6e7f8a9), but the
+        #    policy isn't in the model, so this guarantees correctness on every
+        #    backend.
+        PharmacyResponseRepository(self.db).delete_for_request(request.id)
+        self.repo.delete(request)
+        self.db.commit()
+
+    # --- acceptance + fulfilment (Phase 17 two-step flow) ---
+
+    def accept_response(
+        self,
+        request_id: str,
+        response_id: str,
+        patient: User,
+    ) -> MedicationRequest:
+        """Patient accepts a pharmacy response.
+
+        Phase 17 — sets ``status='pending_fulfillment'`` (NOT fulfilled). The
+        responding pharmacist must call :meth:`confirm_fulfillment` to flip
+        the request to ``fulfilled``. The patient can roll the acceptance
+        back with :meth:`cancel_acceptance`.
+
+        Transactional: the conditional UPDATE either commits both the status
+        flip and the ``accepted_response_id`` write or commits neither.
+        """
+        # 1. Request must exist.
+        request = self.repo.get_by_id(request_id)
+        if request is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Medication request not found.",
+            )
+
+        # 2. Patient must own the request.
+        if str(request.patient_id) != str(patient.id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not own this medication request.",
+            )
+
+        # 3. Already-fulfilled is the most specific 409 (the request is
+        #    terminal; nothing more to accept).
+        if request.status == "fulfilled":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Medication request has already been fulfilled.",
+            )
+
+        # 4. Already pending — the patient can only have one acceptance at a
+        #    time. They must cancel before accepting another response.
+        if request.status == "pending_fulfillment":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "You already accepted a response for this request. "
+                    "Cancel that acceptance before accepting another."
+                ),
+            )
+
+        # 5. Reject if cancelled/expired.
+        if request.status not in ("active",):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Medication request is no longer active.",
+            )
+
+        # 6. Response must exist and belong to this request.
+        response_repo = PharmacyResponseRepository(self.db)
+        response = response_repo.get_by_id(response_id)
+        if response is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Pharmacy response not found.",
+            )
+        if str(response.request_id) != str(request.id):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Pharmacy response does not belong to this medication request.",
+            )
+
+        # 7. Reject if expired (technically still 'active' but past deadline).
+        if to_aware_utc(request.expires_at) <= utcnow():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Medication request has expired.",
+            )
+
+        # 8. ATOMIC conditional UPDATE — guard by status='active' so concurrent
+        #    accepters and the scheduler can't both win.
+        updated = self.repo.mark_pending_fulfillment_atomic(
+            request.id, str(response.id)
+        )
+        if updated == 0:
+            self.db.flush()
+            fresh = self.repo.get_by_id(str(request.id))
+            if fresh is not None and fresh.status == "fulfilled":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Medication request has already been fulfilled.",
+                )
+            if fresh is not None and fresh.status == "pending_fulfillment":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        "You already accepted a response for this request. "
+                        "Cancel that acceptance before accepting another."
+                    ),
+                )
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Medication request is no longer active.",
+            )
+
+        # 9. Refresh so the returned object reflects pending_fulfillment.
+        self.db.flush()
+        accepted = self.repo.get_by_id(str(request.id))
+
+        # 10. Side-effects (best-effort, savepoint-protected).
+        notifier = NotificationService(self.db)
+        # Notify the accepted pharmacist — they need to confirm fulfilment.
+        notifier.notify_user(
+            user_id=response.pharmacist_id,
+            type_=TYPE_ACCEPTANCE_PENDING,
+            title=ACCEPTANCE_PENDING_TITLE,
+            message=ACCEPTANCE_PENDING_PHARMACIST_MESSAGE,
+        )
+        # Notify the patient — confirm the acceptance and what happens next.
+        notifier.notify_user(
+            user_id=patient.id,
+            type_=TYPE_ACCEPTANCE_PENDING,
+            title=ACCEPTANCE_PENDING_TITLE,
+            message=ACCEPTANCE_PENDING_PATIENT_MESSAGE,
+        )
+
+        # 11. Audit (best-effort).
+        self.audit.log_action(
+            action="response_accepted",
+            entity_type=ENTITY_MEDICATION_REQUEST,
+            actor_user_id=patient.id,
+            entity_id=accepted.id,
+            details=(
+                f"Patient accepted pharmacy response {response.id}; "
+                "waiting on pharmacist confirmation."
+            ),
+        )
+
+        # 12. Single commit of the transition + notifications + audit.
+        self.db.commit()
+        return accepted
+
+    def confirm_fulfillment(
+        self,
+        request_id: str,
+        actor: User,
+    ) -> MedicationRequest:
+        """Confirm the request is fulfilled (either party).
+
+        Phase 17 (extended) — either the responding pharmacist OR the
+        patient who owns the request can call this. Transitions
+        ``pending_fulfillment`` to ``fulfilled``, stamps ``fulfilled_at`` /
+        ``fulfilled_by_response_id``, and bumps ``fulfillment_cycles``.
+        Capped at 2 confirm cycles — the 3rd attempt returns 409.
+        """
+        # 1. Request must exist.
+        request = self.repo.get_by_id(request_id)
+        if request is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Medication request not found.",
+            )
+
+        # 2. Caller authorisation. We check this BEFORE the status check
+        #    so an unauthorized caller never sees a 409 ("already
+        #    fulfilled") reveal. The owner-or-accepted-pharmacist rule
+        #    is independent of the request's lifecycle state — the 403
+        #    fires before we know whether the request is in
+        #    pending_fulfillment, active, or already fulfilled. This is
+        #    intentional: the existence of the accepted_response_id and
+        #    the response are the only things we need to authorize.
+        if request.accepted_response_id is not None:
+            # The request has an accepted response — resolve it and check
+            # the caller against the (pharmacist_id, patient_id) tuple.
+            response = (
+                PharmacyResponseRepository(self.db)
+                .get_by_id(str(request.accepted_response_id))
+            )
+            if response is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Accepted response not found.",
+                )
+            is_accepted_pharmacist = str(response.pharmacist_id) == str(actor.id)
+            is_owning_patient = str(request.patient_id) == str(actor.id)
+            if not (is_accepted_pharmacist or is_owning_patient):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=(
+                        "Only the pharmacy whose response was accepted, or "
+                        "the patient who owns the request, can confirm "
+                        "fulfilment."
+                    ),
+                )
+            actor_role = "pharmacist" if is_accepted_pharmacist else "patient"
+        else:
+            # No accepted response — the request is still active (or
+            # was never accepted). Only the owning patient can be a
+            # legitimate caller here; anyone else (including a
+            # pharmacist who responded but wasn't accepted) gets 403.
+            if str(request.patient_id) != str(actor.id):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=(
+                        "Only the patient who owns the request can confirm "
+                        "fulfilment."
+                    ),
+                )
+            # Patient owns the request but no accepted response yet.
+            # Fall through to the status check below; it will produce the
+            # 409 ("patient has not accepted a response yet") — the
+            # correct, helpful message for the owner.
+            response = None
+            actor_role = "patient"
+
+        # 3. Request must be in pending_fulfillment — anything else is a
+        #    409 with a specific message so the client can correct its
+        #    state.
+        if request.status != "pending_fulfillment":
+            if request.status == "fulfilled":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Medication request has already been fulfilled.",
+                )
+            if request.status == "active":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        "The patient has not accepted a response yet; nothing "
+                        "to confirm."
+                    ),
+                )
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Medication request is no longer pending fulfilment.",
+            )
+
+        # Defence in depth — at this point accepted_response_id must be
+        # non-null (pending_fulfillment only happens after accept).
+        assert response is not None and request.accepted_response_id is not None
+
+        # 4. ATOMIC conditional UPDATE — guarded by status, the accepted id,
+        #    AND fulfillment_cycles < 2. Bumps the cycle counter so the 3rd
+        #    confirm attempt returns 0 rows and we surface a 409.
+        updated = self.repo.mark_confirmed_fulfillment_atomic(
+            request.id, str(response.id)
+        )
+        if updated == 0:
+            self.db.flush()
+            fresh = self.repo.get_by_id(str(request.id))
+            # The cycle cap is the most specific reason for a 0-row update
+            # on a request that's still in pending_fulfillment. Check it
+            # FIRST so the client gets a useful error message.
+            if fresh is not None and fresh.fulfillment_cycles >= 2:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        "This request has reached the maximum of 2 "
+                        "confirmation cycles."
+                    ),
+                )
+            if fresh is not None and fresh.status == "fulfilled":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Medication request has already been fulfilled.",
+                )
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "The patient cancelled their acceptance before the "
+                    "confirmation could be applied. The request is open again."
+                ),
+            )
+
+        # 5. Refresh so the returned object reflects fulfilled. Expire the
+        #    cached row first so the next get_by_id() actually re-queries
+        #    (otherwise the ORM returns the in-memory object with the
+        #    pre-UPDATE fulfillment_cycles value, which would also leak
+        #    into the audit log and the response payload).
+        self.db.expire(request)
+        self.db.flush()
+        fulfilled = self.repo.get_by_id(str(request.id))
+
+        # 6. Side-effects (best-effort).
+        notifier = NotificationService(self.db)
+        # Patient learns their prescription is fulfilled.
+        notifier.notify_user(
+            user_id=fulfilled.patient_id,
+            type_=TYPE_FULFILLMENT_CONFIRMED,
+            title=FULFILLMENT_CONFIRMED_TITLE,
+            message=FULFILLMENT_CONFIRMED_PATIENT_MESSAGE,
+        )
+        # Responding pharmacist always gets a confirmation of fulfilment —
+        # when the patient confirmed, this is the notification the
+        # pharmacist needs to know the request is closed.
+        notifier.notify_user(
+            user_id=response.pharmacist_id,
+            type_=TYPE_FULFILLMENT_CONFIRMED,
+            title=FULFILLMENT_CONFIRMED_TITLE,
+            message=FULFILLMENT_CONFIRMED_PHARMACIST_MESSAGE,
+        )
+
+        # 7. Audit (best-effort). The actor_role is recorded so analytics
+        #    can segment pharmacist- vs patient-confirmed fulfilments.
+        self.audit.log_action(
+            action="request_fulfilled",
+            entity_type=ENTITY_MEDICATION_REQUEST,
+            actor_user_id=actor.id,
+            entity_id=fulfilled.id,
+            details=(
+                f"{actor_role.capitalize()} confirmed fulfilment via "
+                f"response {response.id}. "
+                f"fulfillment_cycles={fulfilled.fulfillment_cycles}."
+            ),
+        )
+
+        # 8. Single commit.
+        self.db.commit()
+        return fulfilled
+
+    def undo_fulfillment(
+        self,
+        request_id: str,
+        actor: User,
+    ) -> MedicationRequest:
+        """Re-open a fulfilled request (either party).
+
+        The other party (the one who did NOT click undo) is notified that
+        the fulfilment was reversed. Cycle count is preserved — a request
+        that has been confirmed twice can no longer be re-confirmed even
+        after an undo.
+        """
+        # 1. Request must exist.
+        request = self.repo.get_by_id(request_id)
+        if request is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Medication request not found.",
+            )
+
+        # 2. Caller authorisation — either the accepted pharmacist or the
+        #    patient who owns the request. Everyone else gets 403.
+        #
+        #    Auth runs BEFORE the status check (mirroring confirm_fulfillment)
+        #    so an unauthorized caller never sees a 409 reveal the request's
+        #    lifecycle state ("active" / "pending_fulfillment" / "cancelled").
+        #    Both the patient_id and accepted_response_id are available as soon
+        #    as the request row is loaded, so the check needs no status info.
+        accepted_response_id = (
+            str(request.accepted_response_id)
+            if request.accepted_response_id is not None
+            else None
+        )
+        is_owning_patient = str(request.patient_id) == str(actor.id)
+        response = None
+        is_accepted_pharmacist = False
+        if accepted_response_id is not None:
+            response = (
+                PharmacyResponseRepository(self.db)
+                .get_by_id(accepted_response_id)
+            )
+            if response is None:
+                # The accepted response row is gone. For an authorized caller
+                # (owning patient) this is a genuine 404; for anyone else we
+                # still fall through to the 403 below so existence isn't leaked.
+                if is_owning_patient:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Accepted response not found.",
+                    )
+            else:
+                is_accepted_pharmacist = str(response.pharmacist_id) == str(actor.id)
+        if not (is_accepted_pharmacist or is_owning_patient):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "Only the pharmacy whose response was accepted, or the "
+                    "patient who owns the request, can undo fulfilment."
+                ),
+            )
+        actor_role = "pharmacist" if is_accepted_pharmacist else "patient"
+
+        # 3. Request must be in fulfilled — anything else is a 409. Runs after
+        #    auth so only an authorized caller learns the status.
+        if request.status != "fulfilled":
+            if request.status == "active":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        "This request is open; nothing to undo. The pharmacy "
+                        "hasn't confirmed fulfilment yet."
+                    ),
+                )
+            if request.status == "pending_fulfillment":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        "This request is waiting on the pharmacy to confirm; "
+                        "cancel your acceptance instead of undoing."
+                    ),
+                )
+            if request.status == "cancelled":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This request was cancelled.",
+                )
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This request is no longer fulfilled.",
+            )
+
+        # Defence in depth — we're in fulfilled, so an accepted response must
+        # exist and have been resolved above.
+        assert response is not None and request.accepted_response_id is not None
+
+        # 4. ATOMIC rollback. Guard by status='fulfilled' so a concurrent
+        #    undo from the other party, or a future cancel path, can't be
+        #    silently overwritten.
+        updated = self.repo.clear_fulfillment_atomic(request.id)
+        if updated == 0:
+            self.db.flush()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "This request is no longer fulfilled (the other party "
+                    "may have already undone it)."
+                ),
+            )
+
+        # 5. Refresh so the returned object reflects the new state. Expire
+        #    the cached row so the next get_by_id() re-queries the DB
+        #    rather than returning the pre-UPDATE in-memory object.
+        self.db.expire(request)
+        self.db.flush()
+        reopened = self.repo.get_by_id(str(request.id))
+
+        # 6. Side-effects (best-effort). The OTHER party gets a
+        #    "fulfillment_reversed" notification so they're not left
+        #    wondering why a fulfilled request re-opened. The actor does
+        #    NOT get a notification (they just clicked the button).
+        notifier = NotificationService(self.db)
+        if actor_role == "patient":
+            # Actor was the patient — notify the responding pharmacist.
+            notifier.notify_user(
+                user_id=response.pharmacist_id,
+                type_=TYPE_FULFILLMENT_REVERSED,
+                title=FULFILLMENT_REVERSED_TITLE,
+                message=FULFILLMENT_REVERSED_PHARMACIST_MESSAGE,
+            )
+        else:
+            # Actor was the responding pharmacist — notify the patient.
+            notifier.notify_user(
+                user_id=request.patient_id,
+                type_=TYPE_FULFILLMENT_REVERSED,
+                title=FULFILLMENT_REVERSED_TITLE,
+                message=FULFILLMENT_REVERSED_PATIENT_MESSAGE,
+            )
+
+        # 7. Audit (best-effort).
+        self.audit.log_action(
+            action="request_fulfillment_reversed",
+            entity_type=ENTITY_MEDICATION_REQUEST,
+            actor_user_id=actor.id,
+            entity_id=reopened.id,
+            details=(
+                f"{actor_role.capitalize()} reversed fulfilment. "
+                f"Request re-opened to active."
+            ),
+        )
+
+        # 8. Single commit.
+        self.db.commit()
+        return reopened
+
+    def cancel_acceptance(
+        self,
+        request_id: str,
+        patient: User,
+    ) -> MedicationRequest:
+        """Patient rolls back their acceptance.
+
+        Phase 17 — moves the request from ``pending_fulfillment`` back to
+        ``active`` and clears ``accepted_response_id``. The previously-accepted
+        pharmacist is notified so they're not left hanging.
+        """
+        # 1. Request must exist.
+        request = self.repo.get_by_id(request_id)
+        if request is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Medication request not found.",
+            )
+
+        # 2. Patient must own the request.
+        if str(request.patient_id) != str(patient.id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not own this medication request.",
+            )
+
+        # 3. Request must be in pending_fulfillment.
+        if request.status != "pending_fulfillment":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Cancellation is only valid while the request is waiting "
+                    "on pharmacist confirmation."
+                ),
+            )
+
+        # 4. Capture the pharmacist id BEFORE the rollback so we can notify
+        #    them after the transition commits.
+        previously_accepted_response_id = (
+            str(request.accepted_response_id)
+            if request.accepted_response_id is not None
+            else None
+        )
+        previously_accepted_pharmacist_id: str | None = None
+        if previously_accepted_response_id is not None:
+            response = (
+                PharmacyResponseRepository(self.db)
+                .get_by_id(previously_accepted_response_id)
+            )
+            if response is not None:
+                previously_accepted_pharmacist_id = str(response.pharmacist_id)
+
+        # 5. ATOMIC conditional UPDATE — guard by status='pending_fulfillment'
+        #    so a concurrent confirm-fulfilment from the pharmacist cannot be
+        #    silently overwritten.
+        updated = self.repo.clear_acceptance_atomic(request.id)
+        if updated == 0:
+            self.db.flush()
+            fresh = self.repo.get_by_id(str(request.id))
+            if fresh is not None and fresh.status == "fulfilled":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        "The pharmacy already confirmed fulfilment. The "
+                        "request is fulfilled."
+                    ),
+                )
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Cancellation is only valid while the request is waiting "
+                    "on pharmacist confirmation."
+                ),
+            )
+
+        # 6. Refresh.
+        self.db.flush()
+        cancelled = self.repo.get_by_id(str(request.id))
+
+        # 7. Side-effects (best-effort).
+        if previously_accepted_pharmacist_id is not None:
+            NotificationService(self.db).notify_user(
+                user_id=previously_accepted_pharmacist_id,
+                type_=TYPE_ACCEPTANCE_CANCELLED,
+                title=ACCEPTANCE_CANCELLED_TITLE,
+                message=ACCEPTANCE_CANCELLED_PHARMACIST_MESSAGE,
+            )
+
+        # 8. Audit (best-effort).
+        self.audit.log_action(
+            action="acceptance_cancelled",
+            entity_type=ENTITY_MEDICATION_REQUEST,
+            actor_user_id=patient.id,
+            entity_id=cancelled.id,
+            details=(
+                f"Patient cancelled acceptance of response "
+                f"{previously_accepted_response_id}."
+            ),
+        )
+
+        # 9. Single commit.
+        self.db.commit()
+        return cancelled
+
+    # --- search & filter ---
+
+    VALID_SEARCH_STATUSES = {
+        "active",
+        "pending_fulfillment",
+        "fulfilled",
+        "expired",
+        "cancelled",
+    }
+
+    def search_requests(
+        self,
+        *,
+        viewer: User | None = None,
+        search: str | None = None,
+        status_filter: str | None = None,
+        created_after: datetime | None = None,
+        created_before: datetime | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[MedicationRequest] | list[MedicationRequestPublicItem]:
+        """Search and filter medication requests.
+
+        Validates ``status_filter`` against the allowed lifecycle values, then
+        delegates to the repository. Returns ORM objects when ``viewer`` is
+        None; when a pharmacist viewer is passed it returns the privacy-safe
+        ``MedicationRequestPublicItem`` list with the phone-perk-aware patient
+        variant.
+
+        The pharmacist's ``wilaya_codes`` (from their profile) scope the
+        returned rows to requests that share at least one code. A legacy
+        pharmacist with no wilaya_codes set (NULL in the DB) sees nothing
+        here (fail-closed) — they must re-save their profile to opt in.
+
+        Note: the parameter is named ``status_filter`` (not ``status``) to
+        avoid shadowing the ``fastapi.status`` module used for HTTP status
+        codes elsewhere in this file.
+        """
+        if status_filter is not None and status_filter not in self.VALID_SEARCH_STATUSES:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"Invalid status '{status_filter}'. "
+                    f"Valid: {sorted(self.VALID_SEARCH_STATUSES)}."
+                ),
+            )
+        pharmacist_codes = self._viewer_wilaya_codes(viewer)
+        rows = self.repo.search_requests(
+            search=search,
+            status=status_filter,
+            created_after=created_after,
+            created_before=created_before,
+            limit=limit,
+            offset=offset,
+            pharmacist_wilaya_codes=pharmacist_codes,
+        )
+        if viewer is None or viewer.role != "pharmacist":
+            return rows
+        return _to_public_items(self.db, viewer, rows)
+
+    # --- expiration scheduler ---
+
+    def expire_requests(self) -> int:
+        """Expire all active requests whose expiry has passed, in one batch.
+
+        Single-transaction design (Phase 8 — one operation = one transaction):
+
+          1. DB-filtered candidate set (id + patient_id only).
+          2. Single atomic bulk UPDATE to status='expired', guarded by current
+             DB state (status='active' AND expires_at < now at UPDATE time).
+          3. Best-effort per-patient notifications — each flushed inside its own
+             SAVEPOINT and swallowed on failure, so a notification problem can
+             neither abort the expiration nor leak as an orphan commit.
+          4. One batch audit record (also savepoint-protected / best-effort).
+          5. Exactly ONE commit of the whole transaction.
+
+        No actor — this runs unattended (scheduler/CLI), so actor_user_id=None.
+        Returns the number of requests expired.
+        """
+        now = datetime.now(timezone.utc)
+
+        # 1. Candidates (DB-filtered; loads only id + patient_id).
+        candidates = self.repo.get_expired_active_requests(now)
+        if not candidates:
+            return 0
+
+        request_ids = [str(r.id) for r in candidates]
+
+        try:
+            # 2. Single atomic bulk UPDATE (flush only — no commit here).
+            count = self.repo.bulk_expire_requests(request_ids, now)
+
+            # 3. Best-effort notifications. Each notify_user opens its own
+            #    SAVEPOINT and swallows any failure, so these cannot raise into
+            #    this transaction or roll it back.
+            notifier = NotificationService(self.db)
+            for request in candidates:
+                notifier.notify_user(
+                    user_id=request.patient_id,
+                    type_=TYPE_REQUEST_EXPIRED,
+                    title=EXPIRED_TITLE,
+                    message=EXPIRED_MESSAGE,
+                )
+
+            # 4. One batch audit record (best-effort; savepoint-protected).
+            self.audit.log_action(
+                action="requests_expired_batch",
+                entity_type=ENTITY_MEDICATION_REQUEST,
+                actor_user_id=None,
+                entity_id=None,
+                details=f"Expired {count} requests",
+            )
+
+            # 5. Single commit of the expiration + notifications + audit.
+            self.db.commit()
+        except Exception:
+            # Only a bulk-UPDATE DB failure reaches here (notifications/audit
+            # failures are swallowed inside their savepoints). Roll back the
+            # whole transaction so nothing partially persists.
+            self.db.rollback()
+            raise
+
+        return count

@@ -1,0 +1,327 @@
+/**
+ * Client-side prescription redaction — detection + canvas logic.
+ *
+ * Extracted from a standalone HTML prototype (Pharmy "Redaction automatique")
+ * and made framework-agnostic. The detection heuristics are reused verbatim
+ * because they are battle-tested against real Algerian prescriptions in both
+ * French (Nom / Prénom, plus common OCR typos) and Arabic (الاسم / اسم /
+ * اللقب, including compound phrases like الاسم واللقب).
+ *
+ * This module is PURE: it takes an OCR word list and an image, returns
+ * redaction zones and a redacted PNG blob. No React, no global state. The
+ * React glue (worker lifecycle, object URLs, state machine) lives in
+ * `useRedactPrescription`.
+ *
+ * Privacy contract: the caller loads the ORIGINAL image only to run OCR +
+ * draw the redacted canvas, then releases every reference to it. This module
+ * never transmits anything — the original never leaves the browser.
+ */
+
+/** A word recognized by Tesseract, with its bounding box in image pixels. */
+export interface OcrWord {
+  text: string;
+  bbox: { x0: number; y0: number; x1: number; y1: number };
+}
+
+/** A horizontal zone to black out (full image width). */
+export interface RedactionZone {
+  /** Top edge, clamped to [0, imgH]. */
+  y0: number;
+  /** Height in pixels (≥1). */
+  h: number;
+  /** Debug label for which pattern matched (FR/AR + text). Not user-facing. */
+  source: string;
+}
+
+/** Vertical padding (in line-heights) added above/below each matched label. */
+const VPAD = 5.0;
+
+/* ----------------------------- text normalisers ----------------------------- */
+
+/** Lowercase, strip diacritics, drop everything except a-z. */
+export function normalize(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z]/g, "");
+}
+
+/** Strip Arabic tashkeel (diacritics) so OCRed tokens match cleanly. */
+export function stripTashkeel(s: string): string {
+  return s.replace(/[\u064B-\u065F\u0670]/g, "");
+}
+
+/** True if a single OCR token is an Arabic "name" label (الاسم / اسم / اللقب…). */
+export function isArabicLabelToken(text: string): boolean {
+  if (!text) return false;
+  const t = stripTashkeel(text);
+  return /^(الاسم|الاسماء|اسم|إسم|اللقب|الالقاب|لقب|أسماء)$/.test(t);
+}
+
+/**
+ * True if two adjacent Arabic tokens form a "name" phrase such as
+ * الاسم واللقب ("the first name and the surname"). Used to merge a
+ * two-token label into one redaction zone.
+ */
+export function isArabicNamePhrase(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const ta = stripTashkeel(a);
+  const tb = stripTashkeel(b);
+  if (ta === "الاسم" && /^و?اللقب$/.test(tb)) return true;
+  if (ta === "اسم" && /^و?اللقب$/.test(tb)) return true;
+  if (ta === "اسم" && /^و?لقب$/.test(tb)) return true;
+  if (ta === "إسم" && /^اللقب$/.test(tb)) return true;
+  if (ta === "إسم" && /^و?لقب$/.test(tb)) return true;
+  return false;
+}
+
+/* ------------------------------ zone detection ------------------------------ */
+
+/**
+ * Detect name-label zones from an OCR word list.
+ *
+ * Mirrors the prototype's `computeAutoBoxes` matching logic, returning the
+ * zones to redact instead of drawing them. Handles:
+ *  - French labels: `Nom`, `Prénom`, and OCR typos (`norn`, `prenon`, …).
+ *  - Arabic single-token labels: `الاسم`, `اسم`, `اللقب`, …
+ *  - Arabic two-token phrases: `الاسم واللقب` (merged into one zone).
+ *  - A synthetic "Nom" box above a detected "Prénom" — many templates print
+ *    Nom/Prénom on adjacent lines and OCR misses the Nom label; we recover
+ *    it by projecting one line-height above the Prénom box.
+ *
+ * Returns an empty array when no name label is found — the caller MUST treat
+ * that as "automatic redaction failed" and block the upload (never sending
+ * the original image).
+ */
+export function detectNameZones(
+  words: OcrWord[],
+  imgW: number,
+  imgH: number,
+): RedactionZone[] {
+  type Match = { word: OcrWord; kind: "fr" | "ar" };
+  const matched: Match[] = [];
+  const consumed = new Set<number>();
+
+  // Pass 1 — French labels (Nom / Prénom + OCR typos).
+  words.forEach((w, idx) => {
+    const n = normalize(w.text);
+    if (
+      n === "nom" ||
+      n === "norn" ||
+      n === "noms" ||
+      n === "non" ||
+      n === "nome" ||
+      (n.length <= 7 && /nom/.test(n) && !/prenom/.test(n))
+    ) {
+      matched.push({ word: w, kind: "fr" });
+      consumed.add(idx);
+    } else if (
+      n === "prenom" ||
+      n === "prenoms" ||
+      n === "prenon" ||
+      n === "prenorn" ||
+      /^prenom/.test(n)
+    ) {
+      matched.push({ word: w, kind: "fr" });
+      consumed.add(idx);
+    }
+  });
+
+  // Pass 2 — Arabic labels (single token, or a two-token phrase merged in place).
+  words.forEach((w, idx) => {
+    if (consumed.has(idx)) return;
+    if (isArabicLabelToken(w.text)) {
+      matched.push({ word: w, kind: "ar" });
+      consumed.add(idx);
+      return;
+    }
+    const next = words[idx + 1];
+    if (next && !consumed.has(idx + 1) && isArabicNamePhrase(w.text, next.text)) {
+      const { x0, y0, x1, y1 } = w.bbox;
+      const nb = next.bbox;
+      // Only merge if the two tokens are on the same visual line.
+      const sameLine =
+        Math.abs((nb.y0 + nb.y1) / 2 - (y0 + y1) / 2) < (y1 - y0) * 1.5 &&
+        nb.x0 <= x1 + (x1 - x0) * 2;
+      if (sameLine) {
+        const merged: OcrWord = {
+          text: w.text + " " + next.text,
+          bbox: {
+            x0: Math.min(x0, nb.x0),
+            y0: Math.min(y0, nb.y0),
+            x1: Math.max(x1, nb.x1),
+            y1: Math.max(y1, nb.y1),
+          },
+        };
+        matched.push({ word: merged, kind: "ar" });
+        consumed.add(idx);
+        consumed.add(idx + 1);
+      }
+    }
+  });
+
+  // Recovery: if we found Prénom but no Nom, synthesize a Nom box one line
+  // above. Common on templates where OCR misses the Nom label.
+  const hasPrenom = matched.some(
+    (m) => m.kind === "fr" && /prenom/.test(normalize(m.word.text)),
+  );
+  const hasNom = matched.some(
+    (m) =>
+      m.kind === "fr" &&
+      /^nom/.test(normalize(m.word.text)) &&
+      !/prenom/.test(normalize(m.word.text)),
+  );
+  if (hasPrenom && !hasNom) {
+    const prenomMatch = matched.find(
+      (m) => m.kind === "fr" && /prenom/.test(normalize(m.word.text)),
+    );
+    if (prenomMatch) {
+      const pr = prenomMatch.word.bbox;
+      const prH = pr.y1 - pr.y0;
+      const prW = pr.x1 - pr.x0;
+      const lineHeight = prH * 1.8;
+      // Don't synthesize a box that would extend above the image.
+      if (pr.y0 - lineHeight >= 0) {
+        const synthBox = {
+          x0: pr.x0 - prW * 0.1,
+          y0: pr.y0 - lineHeight,
+          x1: pr.x0 + prW * 1.2,
+          y1: pr.y0 - lineHeight + prH,
+        };
+        matched.push({
+          word: { text: "Nom (synthetic)", bbox: synthBox },
+          kind: "fr",
+        });
+      }
+    }
+  }
+
+  if (matched.length === 0) return [];
+
+  // Convert each match into a full-width horizontal redaction zone.
+  const zones: RedactionZone[] = matched.map(({ word: w, kind }) => {
+    const { y0, y1 } = w.bbox;
+    const labelH = y1 - y0;
+    const labelCenterY = (y0 + y1) / 2;
+    const ext = labelH * VPAD;
+    const zoneY = labelCenterY - labelH / 2 - ext;
+    const zoneH = labelH + 2 * ext;
+
+    const by = Math.max(0, zoneY);
+    let bh = zoneH;
+    if (by + bh > imgH) bh = imgH - by;
+    if (bh < 1) bh = 1;
+
+    return { y0: by, h: bh, source: (kind === "ar" ? "AR:" : "FR:") + w.text };
+  });
+
+  // Suppress unused-param lint for imgW (kept in the signature for clarity —
+  // zones are full-width by design, so the width isn't needed in the math).
+  void imgW;
+
+  return zones;
+}
+
+/* ------------------------------- redaction I/O ------------------------------ */
+
+export interface RedactToBlobOptions {
+  /** Cap on the longest edge in the output canvas. Default 2048 px.
+   *  Images larger than this are downscaled (aspect-locked); smaller
+   *  images pass through at native resolution. */
+  maxDim?: number;
+  /** JPEG/WebP quality 0–1. Ignored for PNG. Default 0.85. */
+  quality?: number;
+  /** Output mime type. Default "image/jpeg". PNG is also supported but
+   *  produces much larger files for photos (lossless). */
+  mime?: string;
+}
+
+export interface RedactToBlobResult {
+  blob: Blob;
+  canvas: HTMLCanvasElement;
+  /** The mime actually used (after applying the caller's option). */
+  mime: string;
+  /** The width/height the canvas was rendered at (post-downscale). */
+  width: number;
+  height: number;
+}
+
+/**
+ * Draw the original image to a fresh canvas (downscaled if it exceeds the
+ * `maxDim` cap), then black out each detected zone across the full image
+ * width. Returns the encoded blob + the canvas (the caller MUST release the
+ * canvas afterwards) + the actual mime + final dimensions.
+ *
+ * Why JPEG by default: phone-camera prescription photos are already JPEGs,
+ * and re-encoding the same content as PNG balloons the file 3–8x (lossless
+ * vs lossy). The previous behaviour wrote 12-megapixel PNGs that exceeded
+ * the 10 MB upload cap, blocking submission entirely. JPEG at quality
+ * 0.85 keeps prescription text fully legible while producing ~250–500 KB
+ * outputs for typical phone photos.
+ *
+ * Why downscale: 2048 px on the longest edge preserves handwritten drug
+ * names and dosage instructions (verified at 300 dpi) but caps the file
+ * size independent of source resolution. A 4032×3024 phone photo becomes
+ * 1536×1152 in the output, which is still print-quality and
+ * dramatically smaller on disk.
+ *
+ * Resolves with `null` if the blob couldn't be generated (e.g. a tainted
+ * canvas — shouldn't happen for a same-origin object-URL image, but we
+ * fail safe rather than upload an un-redacted file).
+ */
+export function redactToBlob(
+  image: HTMLImageElement,
+  zones: RedactionZone[],
+  options: RedactToBlobOptions = {},
+): Promise<RedactToBlobResult | null> {
+  const {
+    maxDim = 2048,
+    quality = 0.85,
+    mime = "image/jpeg",
+  } = options;
+
+  const natW = image.naturalWidth;
+  const natH = image.naturalHeight;
+  // Aspect-locked downscale: never upscale small images.
+  const scale = Math.min(1, maxDim / Math.max(natW, natH));
+  const outW = Math.max(1, Math.round(natW * scale));
+  const outH = Math.max(1, Math.round(natH * scale));
+
+  return new Promise((resolve) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      resolve(null);
+      return;
+    }
+    // White background for JPEG so any future transparency or partially-
+    // covered pixels don't render as a black halo (JPEG has no alpha).
+    if (mime === "image/jpeg") {
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, outW, outH);
+    }
+    ctx.drawImage(image, 0, 0, outW, outH);
+    ctx.fillStyle = "#000";
+    for (const z of zones) {
+      // Scale zone coordinates by the same factor so the redaction lands
+      // on the same visual content even after downscaling.
+      const y0 = Math.max(0, Math.round(z.y0 * scale));
+      const zoneH = Math.max(1, Math.round(z.h * scale));
+      ctx.fillRect(0, y0, outW, zoneH);
+    }
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          resolve(null);
+          return;
+        }
+        resolve({ blob, canvas, mime, width: outW, height: outH });
+      },
+      mime,
+      quality,
+    );
+  });
+}

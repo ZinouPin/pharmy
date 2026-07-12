@@ -1,0 +1,284 @@
+# CD — build, scan, and deploy DawaFinder (Phase F8.15).
+#
+# Triggers
+#   * push to main / master   → build images, push to GHCR, deploy to prod
+#   * workflow_dispatch       → manual deploy (with optional ref input)
+#   * pull_request            → build + scan only (no deploy)
+#
+# Steps
+#   1. Checkout
+#   2. Set up Docker Buildx
+#   3. Log in to GitHub Container Registry
+#   4. Build + push backend image (with cache)
+#   5. Build + push frontend image (with cache)
+#   6. Run Trivy vulnerability scan on both images (CRITICAL/HIGH must be 0)
+#   7. SSH into the production host, pull, run migrate.py, restart stack
+#   8. Wait for /health/ready
+#   9. If anything fails, automatic rollback to the previous image tags
+#
+# Required secrets (Settings → Secrets and variables → Actions):
+#   DEPLOY_SSH_KEY              — private key with deploy access
+#   DEPLOY_HOST                 — hostname or IP of the production VPS
+#   DEPLOY_USER                 — SSH user (e.g. deploy)
+#   DEPLOY_PATH                 — absolute path to the deploy directory on the VPS
+#   GHCR_TOKEN                  — PAT with packages:write (or rely on GITHUB_TOKEN)
+#
+# Required variables (Settings → Variables):
+#   PUBLIC_DOMAIN               — e.g. app.example.com
+#   ALERT_WEBHOOK_URL           — for the deploy-failure notification
+
+name: CD
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git ref to deploy (branch/tag/sha). Defaults to the trigger ref."
+        required: false
+
+# Cancel in-progress deploys for the same ref. Don't cancel the manual one.
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write   # for cosign signing (future)
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Build, push, and scan
+  # ---------------------------------------------------------------------------
+  build:
+    name: Build + scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve image tag
+        id: meta
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            echo "tag=pr-${{ github.event.pull_request.number }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build + push backend
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/dawafinder-backend:${{ steps.meta.outputs.tag }}
+            ghcr.io/${{ github.repository_owner }}/dawafinder-backend:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: true
+          sbom: true
+
+      - name: Build + push frontend
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/dawafinder-frontend:${{ steps.meta.outputs.tag }}
+            ghcr.io/${{ github.repository_owner }}/dawafinder-frontend:latest
+          build-args: |
+            VITE_API_URL=/api
+            VITE_SENTRY_ENVIRONMENT=production
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: true
+          sbom: true
+
+      - name: Build (no push) for pull_request
+        if: github.event_name == 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: false
+          tags: dawafinder-backend:pr-${{ github.event.pull_request.number }}
+          cache-from: type=gha
+          load: true
+
+      - name: Trivy scan (backend)
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: ghcr.io/${{ github.repository_owner }}/dawafinder-backend:${{ steps.meta.outputs.tag }}
+          format: 'sarif'
+          output: 'trivy-backend.sarif'
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
+          ignore-unfixed: true
+
+      - name: Trivy scan (frontend)
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: ghcr.io/${{ github.repository_owner }}/dawafinder-frontend:${{ steps.meta.outputs.tag }}
+          format: 'sarif'
+          output: 'trivy-frontend.sarif'
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
+          ignore-unfixed: true
+
+      - name: Upload Trivy results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-results
+          path: trivy-*.sarif
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # Deploy — runs only on push to main, after the build succeeds.
+  # ---------------------------------------------------------------------------
+  deploy:
+    name: Deploy
+    needs: build
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://${{ vars.PUBLIC_DOMAIN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up SSH
+        uses: webfactory/ssh-agent@v0.9.4
+        with:
+          ssh-private-key: ${{ secrets.DEPLOY_SSH_KEY }}
+
+      - name: Add known_hosts
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Pull + migrate + restart (with rollback)
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          IMAGE_TAG: ${{ steps.meta.outputs.tag }}
+          IMAGE_REPO: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+
+          PREVIOUS_TAG=""
+          REMOTE_HOST="${DEPLOY_USER}@${DEPLOY_HOST}"
+          REMOTE_DIR="${DEPLOY_PATH}"
+
+          # Capture the previous tag for rollback.
+          PREVIOUS_TAG="$(ssh "${REMOTE_HOST}" "cat ${REMOTE_DIR}/.current-tag 2>/dev/null || echo 'latest'")"
+          echo "Previous tag: ${PREVIOUS_TAG}"
+          echo "New tag:      ${IMAGE_TAG}"
+
+          # Rsync the deploy artefacts (compose + infra + scripts) so the
+          # host has the up-to-date compose file. The .env.production and
+          # infra/secrets/ are NOT rsynced (they live on the host only).
+          rsync -av --delete \
+            --exclude '.env.production' \
+            --exclude 'infra/secrets/' \
+            --exclude 'infra/certs/' \
+            --exclude 'infra/certbot/' \
+            -e ssh \
+            ./ "${REMOTE_HOST}:${REMOTE_DIR}/"
+
+          # Write the new tag.
+          ssh "${REMOTE_HOST}" "echo '${IMAGE_TAG}' > ${REMOTE_DIR}/.current-tag"
+
+          # Pull, migrate, restart.
+          ssh "${REMOTE_HOST}" <<EOF
+            set -euo pipefail
+            cd "${REMOTE_DIR}"
+            export IMAGE_REPO='${IMAGE_REPO}'
+            export IMAGE_TAG='${IMAGE_TAG}'
+            docker compose -f docker-compose.production.yml pull backend frontend
+            docker compose -f docker-compose.production.yml up -d --no-deps backend frontend
+            # Backend runs the migration on its own (scripts/migrate.py in
+            # the entrypoint). The advisory lock means concurrent deploys
+            # are safe; this just waits for the migration step to finish.
+            ./infra/scripts/wait-for-healthy.sh backend 120
+            ./infra/scripts/wait-for-healthy.sh frontend 60
+          EOF
+
+      - name: Verify health (public)
+        run: |
+          for i in {1..12}; do
+            if curl --silent --fail --max-time 10 "https://${{ vars.PUBLIC_DOMAIN }}/health/ready" >/dev/null; then
+              echo "Production health check OK"
+              exit 0
+            fi
+            echo "Health check not ready (attempt ${i}/12), sleeping 5s"
+            sleep 5
+          done
+          echo "Production health check FAILED after 60s"
+          exit 1
+
+      - name: Rollback on failure
+        if: failure()
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          IMAGE_REPO: ${{ github.repository_owner }}
+          PREVIOUS_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          REMOTE_HOST="${DEPLOY_USER}@${DEPLOY_HOST}"
+          REMOTE_DIR="${DEPLOY_PATH}"
+
+          # The "previous tag" is the one we read at the start of this job.
+          # If the previous run was also a failure and the tag was never
+          # written, fall back to 'latest'.
+          if [[ -z "${PREVIOUS_TAG}" || "${PREVIOUS_TAG}" == "${IMAGE_TAG}" ]]; then
+            PREVIOUS_TAG="latest"
+          fi
+          echo "Rolling back to tag: ${PREVIOUS_TAG}"
+
+          ssh "${REMOTE_HOST}" <<EOF
+            set -euo pipefail
+            cd "${REMOTE_DIR}"
+            export IMAGE_REPO='${IMAGE_REPO}'
+            export IMAGE_TAG='${PREVIOUS_TAG}'
+            docker compose -f docker-compose.production.yml up -d --no-deps backend frontend
+            ./infra/scripts/wait-for-healthy.sh backend 60 || true
+          EOF
+
+      - name: Notify on rollback
+        if: failure()
+        uses: slackapi/slack-github-action@v1.29.0
+        with:
+          payload: |
+            {
+              "text": ":rotating_light: DawaFinder production deploy *FAILED* and was rolled back.\nCommit: ${{ github.sha }}\nAuthor: ${{ github.actor }}\nWorkflow: ${{ github.workflow }} #${{ github.run_number }}"
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ vars.ALERT_WEBHOOK_URL }}
+          # If using Discord, swap the URL for the Discord webhook. The
+          # payload shape will not match Discord's, so prefer a separate
+          # notification script if Discord is the primary channel.

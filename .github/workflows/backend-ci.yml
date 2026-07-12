@@ -1,0 +1,150 @@
+# Backend CI — validates every push / pull request against a real PostgreSQL and
+# Redis instance, runs database migrations, applies static analysis when the
+# tools are configured, and executes the full pytest suite.
+#
+# Steps
+#   1. Start PostgreSQL + Redis service containers
+#   2. Checkout repository
+#   3. Setup Python 3.12 with pip cache
+#   4. Install dependencies (requirements-dev.txt includes pytest/httpx)
+#   5. Run database migrations (alembic upgrade head)
+#   6. Static analysis — ruff, black, mypy (each skipped if not configured)
+#   7. Backend test suite (pytest)
+#   8. Upload artifacts (coverage.xml / pytest logs)
+
+name: Backend CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-ci:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    services:
+      # PostgreSQL 16 used by migrations and integration tests.
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: app_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d app_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      # Redis 7 used by the caching layer (ENG-013). Tests that mock Redis
+      # don't require it, but having the service available enables future
+      # integration tests and validates REDIS_URL connectivity.
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      # ---- Database migrations -----------------------------------------------
+      - name: Run database migrations (alembic upgrade head)
+        run: alembic upgrade head
+        env:
+          DATABASE_URL: "postgresql+psycopg://postgres:postgres@localhost:5432/app_test"
+
+      # ---- Static analysis ---------------------------------------------------
+      # Each tool is checked for availability then run. If the tool is not
+      # configured in the project, the step is skipped gracefully.
+
+      - name: Static analysis — ruff (skip if not configured)
+        run: |
+          if command -v ruff &> /dev/null; then
+            ruff check .
+          else
+            echo "ruff not installed — skipping"
+          fi
+
+      - name: Static analysis — black (skip if not configured)
+        run: |
+          if command -v black &> /dev/null; then
+            black --check .
+          else
+            echo "black not installed — skipping"
+          fi
+
+      - name: Static analysis — mypy (skip if not configured)
+        run: |
+          if command -v mypy &> /dev/null; then
+            mypy app
+          else
+            echo "mypy not installed — skipping"
+          fi
+
+      # ---- Tests -------------------------------------------------------------
+      # Note: the test suite (via conftest.py) uses SQLite in-memory, not the
+      # PostgreSQL service. The Postgres service above exists for migration
+      # validation and future integration tests.
+
+      - name: Backend test suite
+        run: pytest -q --tb=short
+        env:
+          DATABASE_URL: "postgresql+psycopg://postgres:postgres@localhost:5432/app_test"
+          JWT_SECRET_KEY: "ci-test-secret-with-more-than-32-characters-of-entropy"
+          JWT_ALGORITHM: "HS256"
+          ACCESS_TOKEN_EXPIRE_MINUTES: "15"
+          UPLOAD_DIR: "_ci_uploads"
+          FRONTEND_URL: "http://localhost:3000"
+          SCHEDULER_EXPIRE_INTERVAL_SECONDS: "0"
+          SCHEDULER_CLEANUP_INTERVAL_SECONDS: "0"
+          TRUSTED_HOSTS: "*"
+          REDIS_URL: "redis://localhost:6379/0"
+          CACHE_ENABLED: "true"
+          SENTRY_DSN: ""
+
+      # ---- Artifacts ---------------------------------------------------------
+      - name: Upload coverage report (if present)
+        if: hashFiles('backend/coverage.xml') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: backend/coverage.xml
+          retention-days: 7
+
+      - name: Upload pytest cache on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-cache
+          path: backend/.pytest_cache/
+          retention-days: 7

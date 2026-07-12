@@ -1,0 +1,69 @@
+# Backend — what NOT to copy into the Docker build context.
+#
+# The backend Dockerfile already runs pip from requirements-lock.txt inside
+# the image, so we exclude the dev .venv, test caches, and any pre-existing
+# local artefacts. The point: only the SOURCE (app/, scripts/, alembic/,
+# alembic.ini, requirements*.txt) crosses the build boundary.
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+ENV/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+.cache
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Test outputs and uploads (never bake user data into an image)
+backups/
+uploads/
+_ci_uploads/
+_audit_uploads/
+_phase8_uploads/
+
+# Local env + secrets — the image must NEVER bake a .env in
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+secrets/
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# Git
+.git/
+.gitignore
+.github/
+
+# Docker artefacts — recursive nightmare if not excluded
+Dockerfile
+.dockerignore
+docker-compose*.yml
+docker-compose*.yaml
+
+# Docs that are not part of the runtime
+*.md
+!README.md
+docs/
+
+# Test / dev scripts
+tests-perf/
+loadtest/

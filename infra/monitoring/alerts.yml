@@ -1,0 +1,159 @@
+# Prometheus alerting rules (Phase F8.13 + F8.14).
+# Loaded from rule_files: in prometheus.yml. Each rule produces alerts
+# that the alertmanager routes to webhook (Discord by default).
+
+groups:
+  # ---------------------------------------------------------------------
+  # Backend application health
+  # ---------------------------------------------------------------------
+  - name: backend-app
+    rules:
+      - alert: BackendDown
+        expr: up{job="backend"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Backend API is down"
+          description: "The backend /metrics endpoint has been unreachable for 2 minutes."
+
+      - alert: BackendHighErrorRate
+        expr: |
+          rate(http_requests_total{service="backend",status=~"5.."}[5m])
+            /
+          rate(http_requests_total{service="backend"}[5m])
+            > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Backend 5xx error rate > 5%"
+          description: "More than 5% of backend requests are returning 5xx over the last 5 minutes."
+
+      - alert: BackendHighLatency
+        expr: |
+          histogram_quantile(0.95,
+            rate(http_request_duration_seconds_bucket{service="backend"}[5m])
+          ) > 1.0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Backend p95 latency > 1s"
+          description: "The 95th percentile backend request duration exceeds 1 second for 10 minutes."
+
+  # ---------------------------------------------------------------------
+  # Database health
+  # ---------------------------------------------------------------------
+  - name: database
+    rules:
+      - alert: PostgresDown
+        expr: pg_up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL is down"
+          description: "The postgres-exporter cannot reach PostgreSQL for 2 minutes."
+
+      - alert: PostgresHighConnections
+        expr: |
+          pg_stat_activity_count
+            /
+          on() pg_settings_max_connections
+            > 0.8
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL connection usage > 80%"
+          description: "More than 80% of the configured max_connections are in use."
+
+      - alert: PostgresReplicationLag
+        expr: pg_replication_lag_seconds > 60
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL replica lag > 60s"
+          description: "A replica is more than 60 seconds behind the primary."
+
+  # ---------------------------------------------------------------------
+  # Cache (Redis)
+  # ---------------------------------------------------------------------
+  - name: cache
+    rules:
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis is down"
+          description: "The redis-exporter cannot reach Redis for 2 minutes."
+
+      - alert: RedisHighEvictionRate
+        expr: |
+          rate(redis_evicted_keys_total[5m]) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis is evicting keys"
+          description: "Redis has been evicting keys for 15+ minutes. Either maxmemory is too low or the working set is too large."
+
+  # ---------------------------------------------------------------------
+  # Host resources
+  # ---------------------------------------------------------------------
+  - name: host-resources
+    rules:
+      - alert: HostHighCpu
+        expr: |
+          100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100)
+            > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Host CPU > 85%"
+          description: "CPU usage is above 85% for 10 minutes."
+
+      - alert: HostHighMemory
+        expr: |
+          (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100
+            > 90
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Host memory > 90%"
+          description: "Memory usage is above 90% for 5 minutes."
+
+      - alert: HostDiskAlmostFull
+        expr: |
+          (1 - (node_filesystem_avail_bytes{fstype!="tmpfs"} / node_filesystem_size_bytes{fstype!="tmpfs"})) * 100
+            > 85
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Host disk > 85% full"
+          description: "Disk usage is above 85%. Backups and image pulls may start failing."
+
+  # ---------------------------------------------------------------------
+  # Backups
+  # ---------------------------------------------------------------------
+  - name: backups
+    rules:
+      - alert: BackupMissing
+        # File-existence based: the backup container's healthcheck touches
+        # /backups/.last-success on every run. We scrape that as
+        # backup_last_success_timestamp via a sidecar exporter; if it
+        # hasn't been updated in 26h, the alert fires.
+        expr: time() - backup_last_success_timestamp > 26 * 3600
+        for: 1h
+        labels:
+          severity: critical
+        annotations:
+          summary: "No successful backup in 26h"
+          description: "The last successful backup is over 26 hours old. Investigate the backup container logs."

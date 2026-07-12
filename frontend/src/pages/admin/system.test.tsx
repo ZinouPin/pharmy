@@ -1,0 +1,104 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+import { AdminSystemPage } from "@/pages/admin/system";
+import { I18nProvider } from "@/i18n";
+
+vi.mock("@/api/health", () => ({
+  getLive: vi.fn(),
+  getReady: vi.fn(),
+}));
+
+vi.mock("@/features/settings/MaintenanceCard", () => ({
+  MaintenanceCard: () => <div data-testid="maintenance-card">Maintenance</div>,
+}));
+
+import { getLive, getReady } from "@/api/health";
+
+function renderPage(client?: QueryClient) {
+  const c = client ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={c}>
+      <I18nProvider>
+        <MemoryRouter>
+          <AdminSystemPage />
+        </MemoryRouter>
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+}
+
+/**
+ * System / health page tests (F5.14).
+ */
+describe("AdminSystemPage", () => {
+  beforeEach(() => {
+    vi.mocked(getLive).mockReset();
+    vi.mocked(getReady).mockReset();
+  });
+
+  it("renders the page title", () => {
+    vi.mocked(getLive).mockImplementation(() => new Promise(() => {}));
+    vi.mocked(getReady).mockImplementation(() => new Promise(() => {}));
+    renderPage();
+    expect(screen.getByRole("heading", { name: /^system$/i })).toBeInTheDocument();
+  });
+
+  it("renders liveness section with OK status on success", async () => {
+    vi.mocked(getLive).mockResolvedValue({ status: "ok", scheduler: "running" });
+    vi.mocked(getReady).mockResolvedValue({
+      status: "ok",
+      checks: { database: "ok", migrations: "head123", scheduler: "running" },
+    });
+    renderPage();
+    // Liveness section renders a success status label "OK" (admin.system.statusOk).
+    // Both liveness and readiness may show OK, so we expect at least one.
+    const oks = await screen.findAllByText("OK");
+    expect(oks.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("renders readiness checks on success", async () => {
+    vi.mocked(getLive).mockResolvedValue({ status: "ok", scheduler: "running" });
+    vi.mocked(getReady).mockResolvedValue({
+      status: "ok",
+      checks: { database: "ok", migrations: "abcdef1", scheduler: "running" },
+    });
+    renderPage();
+    expect(await screen.findByText(/database/i)).toBeInTheDocument();
+    expect(screen.getByText(/migrations/i)).toBeInTheDocument();
+    expect(screen.getByText(/scheduler/i)).toBeInTheDocument();
+  });
+
+  it("renders failure state when liveness probe fails", async () => {
+    vi.mocked(getLive).mockRejectedValue(new Error("network"));
+    vi.mocked(getReady).mockResolvedValue({
+      status: "ok",
+      checks: { database: "ok", migrations: "head", scheduler: "running" },
+    });
+    renderPage();
+    expect(await screen.findByText(/unable to check liveness/i)).toBeInTheDocument();
+  });
+
+  it("renders failure state when readiness probe fails", async () => {
+    vi.mocked(getLive).mockResolvedValue({ status: "ok", scheduler: "running" });
+    vi.mocked(getReady).mockRejectedValue(new Error("network"));
+    renderPage();
+    expect(await screen.findByText(/unable to check readiness/i)).toBeInTheDocument();
+  });
+
+  it("renders the maintenance card", () => {
+    vi.mocked(getLive).mockImplementation(() => new Promise(() => {}));
+    vi.mocked(getReady).mockImplementation(() => new Promise(() => {}));
+    renderPage();
+    expect(screen.getByTestId("maintenance-card")).toBeInTheDocument();
+  });
+
+  it("renders refresh button", () => {
+    vi.mocked(getLive).mockImplementation(() => new Promise(() => {}));
+    vi.mocked(getReady).mockImplementation(() => new Promise(() => {}));
+    renderPage();
+    expect(screen.getByRole("button", { name: /refresh/i })).toBeInTheDocument();
+  });
+});

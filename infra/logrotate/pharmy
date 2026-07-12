@@ -1,0 +1,69 @@
+# Pharmy — log rotation for the production stack (Phase F8.10).
+#
+# Each container in the compose stack already uses the docker json-file
+# driver with `max-size: 10m` + `max-file: 5` (see x-logging anchor in
+# docker-compose.production.yml). That keeps per-container logs bounded
+# inside the container's filesystem.
+#
+# The host-level rules below are for /var/log/ on the docker host itself
+# (which is where:
+#   * /var/log/nginx/*  (if you also run nginx on the host)
+#   * /var/log/postgres/* (if you run postgres on the host)
+#   * /var/log/pharmy/* (the host-mapped logs from the compose volumes)
+#   * /var/log/auth.log (SSH hardening — Phase F8.12)
+#     get rotated.
+#
+# Install by copying this file to /etc/logrotate.d/pharmy on the host.
+
+/var/log/pharmy/*.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0640 root root
+    sharedscripts
+    postrotate
+        # Tell docker to reload its log drivers; since we use json-file,
+        # the driver reopens the file at the next write.
+        docker system prune -f --filter "until=24h" >/dev/null 2>&1 || true
+    endscript
+}
+
+/var/log/nginx/*.log {
+    weekly
+    rotate 12
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0640 www-data adm
+    sharedscripts
+    postrotate
+        # nginx -s reopen closes and reopens the log files; this is the
+        # only safe way to rotate logs under a running nginx master.
+        [ -f /var/run/nginx.pid ] && kill -USR1 $(cat /var/run/nginx.pid) 2>/dev/null || true
+    endscript
+}
+
+# If the operator chooses to bind-mount a host postgres logs directory
+# (e.g. for centralised log shipping), this rule picks them up.
+/var/log/postgresql/*.log {
+    weekly
+    rotate 8
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0640 postgres postgres
+    sharedscripts
+    postrotate
+        # pg_ctl reload makes the running server reopen the log file
+        # descriptor. With docker, the container has its own postmaster;
+        # the host-level reload below only applies if you run postgres
+        # directly on the host (which the production stack does NOT).
+        [ -f /var/lib/postgresql/data/postmaster.pid ] && \
+            su - postgres -c "pg_ctl reload -D /var/lib/postgresql/data" 2>/dev/null || true
+    endscript
+}

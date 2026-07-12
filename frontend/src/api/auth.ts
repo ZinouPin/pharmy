@@ -1,0 +1,78 @@
+/**
+ * Auth API (F1.4). Mirrors backend /auth/* endpoints.
+ *
+ * Pharmacist registration is multipart/form-data (proof document upload).
+ */
+import { http } from "@/api/client";
+import type { TokenResponse, User, UserRole } from "@/types/domain";
+
+export interface PatientRegisterPayload {
+  name: string;
+  phone: string;
+  password: string;
+  role: Extract<UserRole, "patient" | "pharmacist">;
+}
+
+export interface PharmacistRegisterPayload {
+  name: string;
+  phone: string;
+  password: string;
+  pharmacy_name: string;
+  pharmacy_address: string;
+  /** Wilaya codes the pharmacist wants to receive requests from.
+   *  Server enforces at least one and validates each against the
+   *  canonical 69-code list. */
+  wilaya_codes: string[];
+  proof_document: File;
+}
+
+export const authApi = {
+  /** POST /auth/register — JSON body. Returns the new user (status active|pending). */
+  register(payload: PatientRegisterPayload): Promise<User> {
+    return http<User>({
+      method: "POST",
+      url: "/auth/register",
+      data: payload,
+    });
+  },
+
+  /** POST /auth/register/pharmacist — multipart/form-data with proof file. */
+  registerPharmacist(payload: PharmacistRegisterPayload): Promise<User> {
+    const form = new FormData();
+    form.set("name", payload.name);
+    form.set("phone", payload.phone);
+    form.set("password", payload.password);
+    form.set("pharmacy_name", payload.pharmacy_name);
+    form.set("pharmacy_address", payload.pharmacy_address);
+    // ``wilaya_codes`` is sent as repeated form fields so FastAPI
+    // collects them into a ``list[str]``. ``form.append`` (not
+    // ``form.set``) is required to keep every code, not just the last.
+    for (const code of payload.wilaya_codes) {
+      form.append("wilaya_codes", code);
+    }
+    form.set("proof_document", payload.proof_document);
+    return http<User>({
+      method: "POST",
+      url: "/auth/register/pharmacist",
+      data: form,
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+  },
+
+  /** POST /auth/login — JSON {phone,password} -> {access_token}. */
+  login(phone: string, password: string): Promise<TokenResponse> {
+    return http<TokenResponse>({
+      method: "POST",
+      url: "/auth/login",
+      data: { phone, password },
+    });
+  },
+
+  /** POST /auth/logout-all — invalidates every outstanding token. */
+  logoutAll(): Promise<{ detail: string }> {
+    return http<{ detail: string }>({
+      method: "POST",
+      url: "/auth/logout-all",
+    });
+  },
+} as const;
