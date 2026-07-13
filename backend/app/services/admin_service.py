@@ -231,21 +231,20 @@ class AdminService:
 
     # --- verification document ---
 
-    def get_pharmacist_document_path(self, user_id: str) -> Path:
-        """Resolve the absolute path of a pharmacist's proof document.
+    def get_pharmacist_document_key(self, user_id: str) -> str:
+        """Return the storage key for a pharmacist's proof document.
 
-        Reuses the same UPLOAD_DIR-rooted path resolution pattern as
-        MedicationRequestService.get_request_image_path. The caller (route) is
-        responsible for returning a FileResponse; this method only resolves the
-        path and checks existence. Authorization (admin-only) is enforced at the
-        route layer via get_current_admin.
+        Reuses the same pattern as
+        :meth:`MedicationRequestService.get_request_image_key`. The route
+        resolves the key via the Storage abstraction; this method only
+        checks authorization and existence.
 
-        ``proof_document_path`` is treated as untrusted input: the path is
-        resolved and verified to stay INSIDE ``UPLOAD_DIR`` (see
-        :func:`_safe_join_under`) so traversal sequences (``../``, ``..\\``,
-        absolute paths, symlink escapes) cannot reach files outside the
-        configured document directory.
+        ``proof_document_path`` is treated as untrusted input — the
+        storage backend is responsible for its own traversal / escape
+        protection (see ``Storage._resolve``).
         """
+        from app.core.storage import get_storage
+
         profile = self.profile_repo.get_by_user_id(user_id)
         if profile is None:
             raise HTTPException(
@@ -253,15 +252,14 @@ class AdminService:
                 detail="Pharmacist profile not found.",
             )
 
-        abs_path = _safe_join_under(settings.UPLOAD_DIR, profile.proof_document_path)
-
-        if not abs_path.is_file():
+        key = profile.proof_document_path
+        if not get_storage().exists(key):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Verification document not found.",
+                detail="Proof document not found.",
             )
 
-        return abs_path
+        return key
 
     # --- user management ---
 

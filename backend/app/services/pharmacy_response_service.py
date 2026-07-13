@@ -143,6 +143,19 @@ class PharmacyResponseService:
         # transaction-neutral; they flush only).
         self.db.commit()
 
+        # Phase F9.1 Part 3: business metric — the response was
+        # committed. The ``response_status`` label is normalised to
+        # lowercase so the Grafana panels can match on the same value
+        # the API returns.
+        try:
+            from app.core.metrics import pharmacy_responses_total
+
+            pharmacy_responses_total.labels(
+                response_status=response_status.lower(),
+            ).inc()
+        except Exception:  # noqa: BLE001
+            pass
+
         return created
 
     def list_request_responses(

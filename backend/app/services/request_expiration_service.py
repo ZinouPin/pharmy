@@ -78,4 +78,17 @@ class RequestExpirationService:
             raise
 
         logger.info("Expired %d medication requests", expired_count)
+        # Phase F9.1 Part 3: business metric — bulk increment for the
+        # batch expiration. Using ``inc(amount)`` so the counter
+        # reflects the total number of requests, not the number of
+        # times the function was called.
+        try:
+            from app.core.metrics import medication_requests_created_total
+
+            if expired_count:
+                medication_requests_created_total.labels(
+                    status="expired"
+                ).inc(expired_count)
+        except Exception:  # noqa: BLE001
+            pass
         return expired_count

@@ -141,6 +141,40 @@ class NotificationBus:
         with self._lock:
             return len(self._subscribers.get(user_id, ()))
 
+    # ---- shutdown (Phase F9 Part 4) ----
+
+    async def close_all(self) -> int:
+        """Drain every subscriber (Phase F9 Part 4).
+
+        Called from the FastAPI lifespan shutdown. Pushes a sentinel
+        event (``type="shutdown"``) into every subscriber's queue so
+        the SSE handler can exit its loop cleanly. Returns the total
+        number of subscribers that were drained.
+
+        The sentinel event uses the existing ``NotificationEvent``
+        type so the SSE handler doesn't need a new code path — it
+        just receives the event, sees ``type == "shutdown"``, and
+        breaks out of its read loop. Clients on the other side see a
+        clean disconnect and reconnect on the next interval.
+        """
+        with self._lock:
+            snapshot: list[tuple[str, _Subscriber]] = []
+            for user_id, bucket in self._subscribers.items():
+                for sub in bucket:
+                    snapshot.append((user_id, sub))
+            # Clear the registry so a late ``publish`` (which can
+            # race with shutdown from a sync request thread) does
+            # not enqueue to a dead subscriber.
+            self._subscribers.clear()
+
+        sentinel = NotificationEvent(type="shutdown", payload={})
+        for user_id, sub in snapshot:
+            try:
+                sub.offer(sentinel)
+            except Exception:  # noqa: BLE001
+                logger.debug("sse drain: offer failed user=%s", user_id)
+        return len(snapshot)
+
     # ---- publish (sync callers) ----
 
     def publish(self, user_id: str, event: NotificationEvent) -> int:

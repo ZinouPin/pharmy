@@ -1,0 +1,76 @@
+# Pharmy — scheduled restore verification (Phase F8.6 Part 5).
+#
+# Runs weekly (Sunday 03:00 UTC) to:
+#   1. SSH to the production host
+#   2. Trigger `infra/scripts/verify-backup.sh` against the most recent
+#      encrypted backup (the script spins up a throwaway postgres,
+#      restores + smoke-tests, tears down — see verify-backup.sh for
+#      the full flow).
+#   3. Emit a structured log line + Alertmanager alert on failure.
+#
+# This is a separate job from `deploy.yml` so a verify failure does
+# NOT trigger a rollback (it triggers a page + a manual DR run).
+#
+# Required secrets (Settings → Secrets and variables → Actions):
+#   DEPLOY_SSH_KEY              — private key with deploy access
+#   DEPLOY_HOST                 — hostname or IP of the production VPS
+#   DEPLOY_USER                 — SSH user (e.g. deploy)
+#   DEPLOY_PATH                 — absolute path to the deploy directory
+#   ALERT_WEBHOOK_URL           — for the verify-failure notification
+#
+# Optional (only if you want notifications to a non-default channel):
+#   SLACK_WEBHOOK_URL           — overrides ALERT_WEBHOOK_URL
+
+name: Weekly Restore Verify
+
+on:
+  schedule:
+    # Every Sunday at 03:00 UTC. Adjust to off-peak for your timezone.
+    # Cron is in UTC by default on GitHub Actions.
+    - cron: "0 3 * * 0"
+  workflow_dispatch:  # manual trigger from the Actions UI
+
+jobs:
+  verify:
+    name: Restore + smoke-test the latest backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up SSH
+        uses: webfactory/ssh-agent@v0.9.4
+        with:
+          ssh-private-key: ${{ secrets.DEPLOY_SSH_KEY }}
+
+      - name: Add known_hosts
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Run verify-backup.sh on the host
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          REMOTE_HOST="${DEPLOY_USER}@${DEPLOY_HOST}"
+          REMOTE_DIR="${DEPLOY_PATH}"
+          echo "[verify] running weekly restore verification"
+          if ! ssh "${REMOTE_HOST}" "cd ${REMOTE_DIR} && ./infra/scripts/verify-backup.sh"; then
+            echo "[verify] RESTORE VERIFICATION FAILED — page the on-call"
+            exit 1
+          fi
+          echo "[verify] weekly restore verification OK"
+
+      - name: Notify on failure
+        if: failure()
+        uses: slackapi/slack-github-action@v1.29.0
+        with:
+          payload: |
+            {
+              "text": ":rotating_light: Pharmy weekly restore verification *FAILED*.\nThe most recent encrypted backup could not be restored into a throwaway postgres + pass the smoke query.\n\nImmediate actions:\n  1. SSH to the host and run `./infra/scripts/verify-backup.sh` manually to see the exact failure.\n  2. If a recent backup is broken, the on-disk backup before it is the next-best candidate (run `./infra/scripts/disaster-recovery.sh`).\n  3. Investigate the backup cron logs (`/var/log/backup.log` in the backup container).\n\nCommit: ${{ github.sha }}\nRun: ${{ github.workflow }} #${{ github.run_number }}"
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ vars.ALERT_WEBHOOK_URL || secrets.SLACK_WEBHOOK_URL }}

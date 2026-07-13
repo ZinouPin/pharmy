@@ -92,6 +92,80 @@
 - Frontend: `cd frontend && npm run dev` (port 3000).
 - CORS allows `http://localhost:3000` calling `http://localhost:8000/api/*`. Frontend axios base URL is `/api` (proxied via Vite).
 
+## Phase F9.1 — Production Monitoring Stack (delivered)
+
+The following represents the Phase F9.1 monitoring architecture for future agents
+to understand the metric-surface invariants.
+
+### Metrics / Prometheus
+
+- **`METRICS_ENABLED=true`** (default) in `backend/app/core/config.py`. When
+  false, `/metrics` returns 404; counters are no-ops.
+- **All metric definitions** live in `backend/app/core/metrics.py` under a
+  dedicated `REGISTRY` (`CollectorRegistry`). Never use the global default
+  registry — the test harness tears the global registry between tests and would
+  lose metrics.
+- **Metric families** (10 total):
+  - HTTP: `http_requests_total`, `http_request_duration_seconds`, `http_request_errors_total`
+    (emitted by `middleware/metrics.py` — wired between `APIVersionPassthrough` and
+    `RequestLoggingMiddleware` in `main.py`)
+  - Business: `medication_requests_created_total{status}`,
+    `pharmacy_responses_total{response_status}`,
+    `notification_sent_total{provider,status}`,
+    `sse_active_connections` (gauge),
+    `uploads_total{type,status}`
+  - DB: `database_query_duration_seconds{operation,table}`,
+    `database_query_errors_total{operation,table}` (SQLAlchemy event listeners in
+    `session.py`, `instrument_engine()` called at import time)
+  - Redis: `redis_operations_total{operation,status}` (every public method of
+    `cache_service.py`)
+  - Legacy: `rate_limit_rejections_total`, `http_429_total`, `scheduler_runs_total`,
+    `scheduler_failures_total`, `scheduler_last_run_seconds`
+- **All business instrumentation is `try/except`-guarded** — a metrics failure
+  never breaks the request. The guard catches `Exception` and does nothing.
+- **`/metrics` is on the same port as the API (8000)** — Prometheus scrapes
+  `backend:8000/metrics` every 15s. `METRICS_PORT=9090` is documentary only.
+  No separate listener.
+- **SSE gauge** (`sse_active_connections`): incremented on connect in the
+  `/notifications/stream` handler; decremented in `finally` so it's not leaked
+  on disconnect/error.
+
+### Infrastructure monitoring config
+
+| File | Purpose |
+|---|---|
+| `infra/monitoring/prometheus/prometheus.yml` | Scrape 2 jobs (backend + prometheus), 15s, alertmanager ref |
+| `infra/monitoring/prometheus/alerts.yml` | 5 rules: latency (warn), errors (crit), DB (crit), Redis (warn), restarts (crit) |
+| `infra/monitoring/alertmanager/alertmanager.yml` | Single route → `${ALERT_WEBHOOK_URL}`, inhibit DB-down→noise |
+| `infra/monitoring/grafana/provisioning/datasources/datasource.yml` | Prometheus → `http://prometheus:9090` |
+| `infra/monitoring/grafana/provisioning/dashboards/dashboards.yml` | Auto-loads `pharmy-production.json` |
+| `infra/monitoring/grafana/dashboards/pharmy-production.json` | 24 panels, 6 rows (API, DB, Redis, Notifications, Business, Infra), 30s refresh |
+
+### Docker Compose (monitoring services in `docker-compose.production.yml`)
+
+- **prometheus** (v2.55.1): 512M RAM, 15d retention, `--no-new-privileges`, helm check, named volume
+- **alertmanager** (v0.27.0): 128M RAM, `--no-new-privileges`, helm check, named volume
+- **grafana** (11.3.0): 256M RAM, `--no-new-privileges`, `depends_on: prometheus: healthy`, provisioning mounts, named volume
+- **Backend env**: `METRICS_ENABLED: ${METRICS_ENABLED:-true}`, `METRICS_PORT: ${METRICS_PORT:-9090}`
+
+### Documentation
+
+- `docs/OPERATIONS_MONITORING.md` — full guide: architecture diagram, metric catalogue, PromQL examples, alert table, Grafana usage, adding a new metric, troubleshooting.
+- `FINAL_PRODUCTION_CHECKLIST.md` Monitoring section updated with Grafana + business metrics verification.
+
+### Key invariants
+
+- **Metric failure never breaks business logic** — try/except around every `.inc()` call.
+- **`instrument_engine()` is idempotent** — attaching the SQLAlchemy listener twice
+  double-counts. The function checks `hasattr(engine, "_pharmy_instrumented")` and
+  short-circuits.
+- **No test changes needed** — the `METRICS_ENABLED` default is `True`; test conftest
+  does not override it. Metrics accumulator cells exist in Redis fixture but are never
+  asserted (counters are best-effort).
+- **Prometheus target port is 8000**, not 9090 — the FastAPI app has only one listener.
+  If a future deploy needs a separate metrics listener, add a second ASGI app in
+  `mount_metrics()`.
+
 ## Phone authentication (migrated from email)
 
 - **Login key is `phone` for ALL roles** (patient, pharmacist, admin). The `users.email` column was dropped in migration `k0l1m2n3o4p5`. The `users.phone` column is `NOT NULL UNIQUE INDEX` with format `0XXXXXXXXX` (10 digits, leading 0).
@@ -111,7 +185,7 @@
 
 - **Source of truth**: `backend/app/core/algeria.py` (69 wilayas, codes 01–69 with `region: int` 1-7). The same list is exposed at the public `GET /meta/wilayas` endpoint and consumed by the frontend via `useWilayas()` (24h `sessionStorage` cache). There are NO duplicate hardcoded wilaya arrays anywhere else — the only out-of-band copy is the test mock in `frontend/src/components/ui/wilaya-multi-select.test.tsx`, which must be kept in sync if names change.
 - **Names are plain ASCII** (no accents): `Setif`, `Bejaia`, `Medea`, `Naama`, `Ain Defla`, `Ain Temouchent`, `Bechar`, `Beni Abbes`, `Saida`, `Boumerdes`, `Tebessa`, `Ghardaia`, `Sidi Bel Abbes`, `Bordj Bou Arreridj`, `Bou Saada`, `Ain Oussara`. Apostrophes ARE preserved (`El M'Ghair`, `M'Sila`) and capitalisation is preserved; only diacritics were stripped. This is so the cmdk search in the Wilaya multi-select matches user input without accent-folding logic — users type `setif` and it matches `Setif`. Do NOT re-introduce accented names; if you do, search-by-ASCII-typing breaks.
-- **Frontend cache invalidation**: `useWilayas()` in `frontend/src/lib/algeria.ts` caches the wilaya payload in `sessionStorage` under a versioned key (`STORAGE_KEY`, currently `pharmy.wilayas.v2`) with a 24h TTL. **The TTL alone is too coarse to detect a content change** — if you change the canonical list (names, additions, structure), you MUST bump `STORAGE_KEY` (v2 → v3) and add the old key to `PREVIOUS_CACHE_KEYS` so `readCache` evicts the stale entry. Without this, every browser that loaded the list in the last 24h keeps showing the OLD names even after a server restart — restarting the dev server does NOT clear `sessionStorage`. Symptom: "the popover still shows accented names" right after a name migration. The current `PREVIOUS_CACHE_KEYS` list is `["mychifa.wilayas.v2", "mychifa.wilayas.v1"]` — left in place to evict the legacy `mychifa.*` keys from browsers that loaded the list before the rename.
+- **Frontend cache invalidation**: `useWilayas()` in `frontend/src/lib/algeria.ts` caches the wilaya payload in `sessionStorage` under a versioned key (`STORAGE_KEY`, currently `pharmy.wilayas.v2`) with a 24h TTL. **The TTL alone is too coarse to detect a content change** — if you change the canonical list (names, additions, structure), you MUST bump `STORAGE_KEY` (v2 → v3) and add the old key to `PREVIOUS_CACHE_KEYS` so `readCache` evicts the stale entry. Without this, every browser that loaded the list in the last 24h keeps showing the OLD names even after a server restart — restarting the dev server does NOT clear `sessionStorage`. Symptom: "the popover still shows accented names" right after a name migration. The current `PREVIOUS_CACHE_KEYS` list is `["pharmy.wilayas.v1"]` — the previous version's key, evicted on read so any stale payload from before the current `pharmy.wilayas.v2` key is purged.
 - **Storage format**: comma-separated string wrapped in leading + trailing commas (e.g. `,19,06,`) so the SQL `LIKE '%,code,%'` predicate is off-by-one safe. Legacy pre-feature rows are NULL/empty (fail-closed).
 - **Matching algorithm**: set intersection. A request is visible to a pharmacist iff the request's `wilaya_codes` and the pharmacist's `wilaya_codes` share at least one code. Implemented in `_apply_wilaya_filter()` in `medication_request_repository.py` and used by both `list_active` and `search_requests`.
 - **Patient must pick ≥1 wilaya** at request creation (`create_request` raises 422 otherwise). The notification fan-out only notifies pharmacists whose wilaya_codes intersect the new request's.

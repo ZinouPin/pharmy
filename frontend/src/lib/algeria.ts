@@ -19,7 +19,7 @@ export interface Wilaya {
 // wilaya-name migration). Old payloads under the previous key are evicted on
 // read by `readCache`, and a fresh fetch repopulates the new key.
 const STORAGE_KEY = "pharmy.wilayas.v2";
-const PREVIOUS_CACHE_KEYS = ["mychifa.wilayas.v2", "mychifa.wilayas.v1"];
+const PREVIOUS_CACHE_KEYS = ["pharmy.wilayas.v1"];
 const TTL_MS = 24 * 60 * 60 * 1000; // 24h, mirrors the server Cache-Control
 
 interface CachedPayload {

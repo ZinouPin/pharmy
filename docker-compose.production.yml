@@ -21,10 +21,11 @@
 #   1. cp .env.production.example .env.production  (fill in REAL values)
 #   2. cp .env.secrets.example .env.secrets         (sensitive values)
 #   3. ./infra/scripts/init-secrets.sh              (write secrets to /run/secrets)
-#   4. docker compose -f docker-compose.production.yml pull
-#   5. docker compose -f docker-compose.production.yml up -d
-#   6. ./infra/scripts/wait-for-healthy.sh
-#   7. docker compose -f docker-compose.production.yml ps
+#   4. ./infra/scripts/resolve-digests.sh           (pin image SHA256 digests — run weekly)
+#   5. docker compose -f docker-compose.production.yml pull
+#   6. docker compose -f docker-compose.production.yml up -d
+#   7. ./infra/scripts/wait-for-healthy.sh
+#   8. docker compose -f docker-compose.production.yml ps
 #
 # All secret-bearing env vars (JWT_SECRET_KEY, POSTGRES_PASSWORD, REDIS_PASSWORD,
 # SENTRY_DSN) are sourced from Docker secrets at /run/secrets/* via the
@@ -56,8 +57,16 @@ services:
   # PostgreSQL 16 — primary datastore
   # ---------------------------------------------------------------------------
   postgres:
+    # Phase F9 Part 6: pin digest via infra/scripts/resolve-digests.sh
     image: postgres:16-alpine
     <<: *default-restart
+    # Resource limits (Phase F8.5 Part 3).
+    # Sized for a small VPS (2 vCPU / 4 GB total) running the full stack.
+    # Pids_limit caps backend connections + workers + autovacuum.
+    cpus: "2.0"
+    mem_limit: 2g
+    mem_reservation: 1g
+    pids_limit: 200
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-pharmy}
       # Password comes from the Docker secret (see `secrets:` block).
@@ -89,6 +98,11 @@ services:
   redis:
     image: redis:7-alpine
     <<: *default-restart
+    # Resource limits (Phase F8.5 Part 3). maxmemory is 256m; mem_limit
+    # gives ~20% headroom for fork/COW overhead during AOF rewrites.
+    cpus: "0.5"
+    mem_limit: 320m
+    pids_limit: 1000
     command:
       - redis-server
       - --requirepass-file
@@ -120,6 +134,21 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     <<: *default-restart
+    # Phase F9 Part 6: prevent privilege escalation via setuid binaries.
+    security_opt:
+      - no-new-privileges:true
+    # Resource limits (Phase F8.5 Part 3). pids_limit is the dominant
+    # constraint — uvicorn workers + the SQLAlchemy pool + SSE clients
+    # combined. ulimits nofile raised so the SSE keep-alive + the pg
+    # pool both have room under load.
+    cpus: "2.0"
+    mem_limit: 1g
+    mem_reservation: 512m
+    pids_limit: 500
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     depends_on:
       postgres:
         condition: service_healthy
@@ -151,6 +180,12 @@ services:
       SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.05}
       # Restrict forwarded-IP trust to the docker-internal subnet + loopback.
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-10.0.0.0/8,127.0.0.1/32}
+      # Phase F9.1 Part 1: Prometheus metrics.  Exposed at the same
+      # port as the application (8000) under the /metrics path; the
+      # METRICS_PORT setting is for documentation and the Prometheus
+      # scrape-target label.
+      METRICS_ENABLED: ${METRICS_ENABLED:-true}
+      METRICS_PORT: ${METRICS_PORT:-9090}
     secrets:
       - postgres_password
       - redis_password
@@ -182,6 +217,19 @@ services:
         VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
         VITE_SENTRY_ENVIRONMENT: ${VITE_SENTRY_ENVIRONMENT:-production}
     <<: *default-restart
+    # Phase F9 Part 6: read-only rootfs prevents tampering at runtime;
+    # tmpfs provides the few writable dirs nginx needs.
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:uid=101,gid=101,size=16M
+      - /var/log/nginx:uid=101,gid=101,size=8M
+    security_opt:
+      - no-new-privileges:true
+    # Resource limits (Phase F8.5 Part 3). nginx worker count is small,
+    # memory is dominated by the proxy buffers for SSE long-polls.
+    cpus: "0.5"
+    mem_limit: 192m
+    pids_limit: 100
     depends_on:
       backend:
         condition: service_healthy
@@ -192,9 +240,8 @@ services:
       - ./infra/nginx/nginx.production.conf:/etc/nginx/conf.d/default.conf:ro
       - ./infra/nginx/security-headers.conf:/etc/nginx/security-headers.conf:ro
       - ./infra/certs:/etc/nginx/certs:ro
-      - frontend_logs:/var/log/nginx
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz", ">", "/dev/null"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/", ">", "/dev/null"]
       interval: 30s
       timeout: 3s
       retries: 3
@@ -210,8 +257,16 @@ services:
   # Backup — daily cron container that runs scripts/backup.sh
   # ---------------------------------------------------------------------------
   backup:
+    # Phase F9 Part 6: pin digest via infra/scripts/resolve-digests.sh
     image: postgres:16-alpine
     <<: *default-restart
+    security_opt:
+      - no-new-privileges:true
+    # Resource limits (Phase F8.5 Part 3). Backup + encryption + SHA
+    # hashing is bursty; allow CPU headroom for gzip.
+    cpus: "1.0"
+    mem_limit: 512m
+    pids_limit: 100
     depends_on:
       postgres:
         condition: service_healthy
@@ -229,6 +284,7 @@ services:
     secrets:
       - postgres_password
       - pgpass
+      - backup_encryption_key
     volumes:
       - ./infra/scripts/backup-cron.sh:/usr/local/bin/backup-cron.sh:ro
       - ./backend/scripts/backup.sh:/usr/local/bin/backup.sh:ro
@@ -237,7 +293,7 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        apk add --no-cache bash dcron coreutils findutils openssl tzdata 2>&1 | tail -1
+        apk add --no-cache bash dcron coreutils findutils openssl shred tzdata 2>&1 | tail -1
         echo "$${BACKUP_SCHEDULE} /usr/local/bin/backup-cron.sh >> /var/log/backup.log 2>&1" > /etc/crontabs/root
         crond -f -L /var/log/crond.log
     healthcheck:
@@ -254,13 +310,125 @@ services:
   # Certbot — Let's Encrypt renewal sidecar
   # ---------------------------------------------------------------------------
   certbot:
-    image: certbot/certbot:latest
+    # Phase F9 Part 6: pin digest via infra/scripts/resolve-digests.sh
+    # Pinned to a specific minor version (NOT `latest`).
+    image: certbot/certbot:v2.1.0
     <<: *default-restart
+    security_opt:
+      - no-new-privileges:true
+    # Resource limits (Phase F8.5 Part 3). certbot wakes twice a day,
+    # holds the certs volume idle most of the time, very small footprint.
+    cpus: "0.2"
+    mem_limit: 128m
+    pids_limit: 50
     volumes:
       - ./infra/certs:/etc/letsencrypt:rw
       - ./infra/certbot/www:/var/www/certbot:rw
       - certbot_logs:/var/log/letsencrypt:rw
     entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h; done'"
+    networks:
+      - pharmy
+
+  # ---------------------------------------------------------------------------
+  # Prometheus — metrics scraper (Phase F9.1 Part 7 + Part 10)
+  # ---------------------------------------------------------------------------
+  prometheus:
+    # Phase F9.1 Part 10: pinned image, no-new-privileges, named volume
+    # for the TSDB so metrics survive container restarts.
+    image: prom/prometheus:v2.55.1
+    <<: *default-restart
+    security_opt:
+      - no-new-privileges:true
+    cpus: "1.0"
+    mem_limit: 512m
+    pids_limit: 200
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=15d"
+      - "--web.console.libraries=/usr/share/prometheus/console_libraries"
+      - "--web.console.templates=/usr/share/prometheus/consoles"
+    volumes:
+      - ./infra/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9090/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging: *default-logging
+    # Prometheus is NOT exposed to the host — operators reach it via an
+    # SSH tunnel or via a frontend reverse-proxy on a private path.
+    networks:
+      - pharmy
+
+  # ---------------------------------------------------------------------------
+  # Alertmanager — routes Prometheus alerts to webhooks (Phase F9.1 Part 9)
+  # ---------------------------------------------------------------------------
+  alertmanager:
+    # Pinned image. The webhook URL is read from the env file at start.
+    image: prom/alertmanager:v0.27.0
+    <<: *default-restart
+    security_opt:
+      - no-new-privileges:true
+    cpus: "0.3"
+    mem_limit: 128m
+    pids_limit: 50
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--storage.path=/alertmanager"
+    volumes:
+      - ./infra/monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9093/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging: *default-logging
+    networks:
+      - pharmy
+
+  # ---------------------------------------------------------------------------
+  # Grafana — dashboards (Phase F9.1 Part 8 + Part 10)
+  # ---------------------------------------------------------------------------
+  grafana:
+    # Pinned image.  The admin password is read from the env file; the
+    # provisioning files mount the dashboards + datasource config
+    # read-only so they can be updated from the host without a rebuild.
+    image: grafana/grafana:11.3.0
+    <<: *default-restart
+    security_opt:
+      - no-new-privileges:true
+    cpus: "0.5"
+    mem_limit: 256m
+    pids_limit: 100
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GF_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      # Disable the bundled Prometheus datasource; we provision ours.
+      GF_INSTALL_PLUGINS: ""
+    volumes:
+      - ./infra/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    logging: *default-logging
+    # Grafana is exposed ONLY via the frontend service (a private
+    # location on the public nginx config).  Direct port mapping is
+    # intentionally NOT used — the dashboards are operator-only.
     networks:
       - pharmy
 
@@ -278,6 +446,8 @@ secrets:
     file: ./infra/secrets/jwt_secret.txt
   pgpass:
     file: ./infra/secrets/pgpass.txt
+  backup_encryption_key:
+    file: ./infra/secrets/backup_encryption_key
 
 # ===========================================================================
 # Volumes — every service uses named volumes for persistence. Bind mounts are
@@ -297,6 +467,13 @@ volumes:
   frontend_logs:
     driver: local
   certbot_logs:
+    driver: local
+  # Phase F9.1 Part 10: monitoring stack volumes.
+  prometheus_data:
+    driver: local
+  alertmanager_data:
+    driver: local
+  grafana_data:
     driver: local
 
 # ===========================================================================

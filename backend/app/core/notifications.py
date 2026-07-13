@@ -1,42 +1,44 @@
-"""Notification provider abstraction (Phase F8.18).
+"""Notification provider abstraction (Phase F8.18, refactored in F8.6 Part 2).
 
-The app currently only sends in-app notifications (rows in the
-``notifications`` table, surfaced via the SSE stream). Future providers
-(SMS, email, push) plug in via the :class:`NotificationProvider` interface
-without changing any call site.
+The app sends notifications through a provider chain. Each call goes:
+
+    NotificationService.notify_user
+        → get_providers(db, bus).send(payload)
+            → InAppProvider.send   (writes the row, publishes SSE, invalidates cache)
+            → SmsProvider.send     (no-op until a real provider is wired in)
+            → …
+
+The chain is configured by the ``NOTIFICATION_PROVIDERS`` environment
+variable (comma-separated, default ``"inapp"``). To enable SMS, set
+``NOTIFICATION_PROVIDERS=inapp,sms`` and provide the SMS provider's
+credentials via :file:`.env.secrets` (Phase F8.4). The application code
+is unchanged.
 
 This module ships:
 
-* :class:`InAppProvider` — the current behaviour, wraps
-  ``NotificationService`` and writes to the DB.
-* :class:`SmsProvider` — a placeholder; raises :class:`NotImplementedError`
-  until a real provider is wired in. The interface is finalised now so
-  the future call sites can use it.
-* :class:`CompositeProvider` — fans out a single notification to multiple
-  providers (e.g. in-app + SMS for a high-priority alert).
-* :func:`get_providers` — the dependency-injection entry point. Returns
-  the configured provider list. Reads ``NOTIFICATION_PROVIDERS`` from
-  the environment (comma-separated, default ``"inapp"``).
+* :class:`InAppProvider` — writes a row to the ``notifications`` table
+  (the current behaviour, no business-logic change), publishes the
+  SSE event, and invalidates the unread-count cache. Holds a DB
+  session + the SSE bus; both are constructor-injected by
+  :func:`get_providers`.
+* :class:`SmsProvider` — placeholder; refuses to send. The interface
+  contract is finalised so the future implementation slots in
+  without touching call sites.
+* :class:`CompositeProvider` — fans out one payload to every provider
+  whose ``supports`` returns True.
+* :func:`get_providers` — the dependency-injection entry point. Reads
+  ``NOTIFICATION_PROVIDERS`` from the environment and returns a
+  composite (or single) provider, freshly built per request because
+  the in-app provider needs a session.
 
-Migrating to SMS later
-======================
-1. Implement :class:`SmsProvider` (or replace it with a Twilio-backed
-   subclass). The interface contract is documented below.
-2. Set ``NOTIFICATION_PROVIDERS=inapp,sms`` in the environment.
-3. Provide the SMS provider's credentials (Twilio, etc.) via the
-   :file:`.env.secrets` file (Phase F8.4).
-4. Decide which notification kinds trigger SMS — that decision lives
-   in the calling code, not in the provider, so it can be tuned per
-   environment.
-
-No application code is touched in steps 2-4.
+No application code is touched by the addition of a new provider.
 """
 from __future__ import annotations
 
 import logging
 import os
 from dataclasses import dataclass
-from typing import Iterable, List, Optional, Protocol, runtime_checkable
+from typing import Any, Iterable, List, Optional, Protocol, runtime_checkable
 
 from app.core.config import settings
 
@@ -76,10 +78,17 @@ class NotificationPayload:
 # ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class NotificationResult:
-    """Outcome of a provider's delivery attempt."""
+    """Outcome of a provider's delivery attempt.
+
+    ``notification`` is set by the in-app provider to the freshly-
+    created ORM row, so the calling :class:`NotificationService` can
+    return it without a second DB round-trip. Other providers leave
+    it ``None``.
+    """
     delivered: bool
     provider: str
     detail: Optional[str] = None  # free-form; SMS might be a Twilio SID.
+    notification: Any = None       # the in-app Notification ORM (or None)
 
 
 # ---------------------------------------------------------------------------
@@ -115,39 +124,153 @@ class NotificationProvider(Protocol):
 
 
 # ---------------------------------------------------------------------------
-# In-app provider — the current behaviour, no change
+# In-app provider — the current behaviour, fully self-contained
 # ---------------------------------------------------------------------------
 class InAppProvider:
-    """Persists the notification as a DB row.
+    """Persists the notification as a DB row + pushes SSE + invalidates cache.
 
-    The actual write happens via ``NotificationService.notify_user``,
-    which is the same path the app has always used. This provider is a
-    thin wrapper that lives behind the interface.
+    The actual write happens here (not in
+    :class:`app.services.notification_service.NotificationService`) so
+    the service can stay a thin orchestrator that fans out via
+    :func:`get_providers`. SSE publish + cache invalidation live here
+    too — they are in-app delivery side effects; if the operator ever
+    adds an SMS-only mode (``NOTIFICATION_PROVIDERS=sms``) the SMS
+    provider would NOT need the SSE bus or the cache.
+
+    The provider holds a DB session (per-request) and the process-
+    level SSE bus. Both are injected by :func:`get_providers`.
     """
     name = "inapp"
+
+    def __init__(self, db: Any, event_bus: Any = None) -> None:
+        # ``db`` is a SQLAlchemy ``Session``; the type is left as Any so
+        # tests can pass a mock without importing the heavy session
+        # module at import time.
+        self._db = db
+        # The SSE event bus is a module-level singleton by default
+        # (matches the pre-F8.6 behaviour). Tests inject a fresh bus
+        # via the ``event_bus`` kwarg.
+        from app.core.notification_bus import bus as default_bus
+
+        self._event_bus = event_bus if event_bus is not None else default_bus
 
     def supports(self, payload: NotificationPayload) -> bool:
         return bool(payload.recipient_id)
 
     def send(self, payload: NotificationPayload) -> NotificationResult:
-        # Lazy import: NotificationService pulls in SQLAlchemy + models
-        # which the test suite may not have initialised.
+        # Local imports: the model + repo + timeutil modules are heavy
+        # (SQLAlchemy, Pydantic) and pulling them at import time would
+        # break lightweight uses of this module.
+        from app.core.timeutil import utcnow
+        from app.models.notification import Notification
+        from app.repositories.notification_repository import (
+            NotificationRepository,
+        )
+        from app.services.cache_service import cache
+
         try:
-            from app.services.notification_service import NotificationService
-            # The service is normally used as a per-request instance; the
-            # notifier side-effect is encapsulated in notify_user which
-            # does its own DB session. We delegate to it directly.
-            NotificationService.notify_user(
-                user_id=payload.recipient_id,
-                kind=payload.kind,
+            # Coerce user_id to a real UUID before binding. The column
+            # is ``Uuid(as_uuid=True)`` and on SQLite the dialect's
+            # bind processor calls ``.hex`` on the bound value — a
+            # ``str`` does not have that attribute, so we pre-convert.
+            # This is the same coercion the pre-F8.6 service relied
+            # on (the savepoint sat inside the service, not in a
+            # nested provider, so SQLAlchemy's type adapter saw the
+            # string in a slightly different code path).
+            import uuid as _uuid
+
+            user_uuid = _uuid.UUID(str(payload.recipient_id))
+            notification = Notification(
+                user_id=user_uuid,
+                type=payload.kind,
                 title=payload.title,
-                body=payload.body,
-                data=payload.data,
+                message=payload.body,
             )
-            return NotificationResult(delivered=True, provider=self.name)
-        except Exception as e:  # noqa: BLE001 - never propagate
-            logger.exception("[notify] in-app delivery failed")
-            return NotificationResult(delivered=False, provider=self.name, detail=str(e))
+            notification.created_at = utcnow()
+            # The savepoint pattern from the pre-F8.6 service is kept
+            # verbatim: a failure here rolls back to the savepoint and
+            # does NOT poison the caller's transaction. The outer
+            # caller (NotificationService.notify_user) is itself
+            # best-effort, but the savepoint is the only thing that
+            # prevents a notification failure from rolling back the
+            # business operation that triggered it.
+            with self._db.begin_nested():
+                created = NotificationRepository(self._db).create(notification)
+        except Exception as exc:  # noqa: BLE001 — best-effort, never raise
+            logger.warning(
+                "Failed to create notification (user=%s kind=%s): %s",
+                payload.recipient_id,
+                payload.kind,
+                exc,
+            )
+            # Phase F9.1 Part 3: business metric — the in-app provider
+            # failed to deliver. ``provider=inapp``, ``status=failed``.
+            try:
+                from app.core.metrics import notification_sent_total
+
+                notification_sent_total.labels(
+                    provider=self.name, status="failed"
+                ).inc()
+            except Exception:  # noqa: BLE001
+                pass
+            return NotificationResult(
+                delivered=False, provider=self.name, detail=str(exc)
+            )
+
+        # Invalidate the cached unread count + publish SSE.
+        try:
+            cache.delete_unread_count(str(payload.recipient_id))
+        except Exception:  # noqa: BLE001
+            logger.exception("[notify] cache invalidation failed (non-fatal)")
+
+        sse_payload: dict[str, Any] = {
+            "id": str(created.id),
+            "type": created.type,
+            "title": created.title,
+            "message": created.message,
+            "is_read": bool(created.is_read),
+            "created_at": created.created_at.isoformat()
+            if created.created_at
+            else None,
+        }
+        try:
+            from app.core.notification_bus import NotificationEvent
+
+            self._event_bus.publish(
+                str(payload.recipient_id),
+                NotificationEvent(type="notification", payload=sse_payload),
+            )
+            # Phase F9.1 Part 3: SSE publish OK — record a success.
+            try:
+                from app.core.metrics import notification_sent_total
+
+                notification_sent_total.labels(
+                    provider=self.name, status="success"
+                ).inc()
+            except Exception:  # noqa: BLE001
+                pass
+        except Exception as exc:  # noqa: BLE001 — best-effort
+            logger.warning(
+                "SSE publish failed for user=%s: %s",
+                payload.recipient_id,
+                exc,
+            )
+            # Phase F9.1 Part 3: DB write OK but SSE publish failed.
+            # This is the "delivered but the live channel is broken"
+            # case — the notification is still on disk, the next poll
+            # will see it, but the realtime push is gone.
+            try:
+                from app.core.metrics import notification_sent_total
+
+                notification_sent_total.labels(
+                    provider=self.name, status="failed"
+                ).inc()
+            except Exception:  # noqa: BLE001
+                pass
+
+        return NotificationResult(
+            delivered=True, provider=self.name, notification=created
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -181,6 +304,17 @@ class SmsProvider:
             payload.kind,
             payload.recipient_phone,
         )
+        # Phase F9.1 Part 3: business metric — SMS provider always
+        # reports failure today. When a real provider is wired in,
+        # it should report ``status="success"`` instead.
+        try:
+            from app.core.metrics import notification_sent_total
+
+            notification_sent_total.labels(
+                provider=self.name, status="failed"
+            ).inc()
+        except Exception:  # noqa: BLE001
+            pass
         return NotificationResult(
             delivered=False,
             provider=self.name,
@@ -214,9 +348,17 @@ class CompositeProvider:
         # Delivery is "successful" if any provider delivered. SMS-only flows
         # can check the result list directly if they need stricter semantics.
         delivered = any(r.delivered for r in results)
+        # The composite's ``notification`` field passes through the
+        # first in-app success so callers can still receive the ORM
+        # without a second round-trip.
+        inapp_notification = next(
+            (r.notification for r in results if r.notification is not None),
+            None,
+        )
         return NotificationResult(
             delivered=delivered,
             provider=self.name,
+            notification=inapp_notification,
             detail=",".join(f"{r.provider}={'ok' if r.delivered else 'fail'}" for r in results),
         )
 
@@ -224,12 +366,18 @@ class CompositeProvider:
 # ---------------------------------------------------------------------------
 # Dependency injection
 # ---------------------------------------------------------------------------
-def get_providers() -> NotificationProvider:
+def get_providers(db: Any, event_bus: Any = None) -> NotificationProvider:
     """Return the configured notification provider (or composite of them).
 
-    Reads ``NOTIFICATION_PROVIDERS`` (comma-separated) from the environment.
-    Default is ``"inapp"`` — matching the current behaviour. To enable SMS
-    later, set ``NOTIFICATION_PROVIDERS=inapp,sms``.
+    ``db`` is a SQLAlchemy ``Session`` used by :class:`InAppProvider` to
+    persist the row. ``event_bus`` defaults to the process singleton;
+    tests inject a fresh one. The provider is constructed per request
+    (the in-app provider is not safe to share across sessions).
+
+    Reads ``NOTIFICATION_PROVIDERS`` (comma-separated) from the
+    environment. Default is ``"inapp"`` — matching the pre-F8.6
+    behaviour. To enable SMS later, set
+    ``NOTIFICATION_PROVIDERS=inapp,sms``.
     """
     configured = os.environ.get("NOTIFICATION_PROVIDERS", "inapp").strip()
     names = [n.strip().lower() for n in configured.split(",") if n.strip()]
@@ -237,7 +385,7 @@ def get_providers() -> NotificationProvider:
     providers: List[NotificationProvider] = []
     for n in names:
         if n == "inapp":
-            providers.append(InAppProvider())
+            providers.append(InAppProvider(db=db, event_bus=event_bus))
         elif n == "sms":
             providers.append(SmsProvider())
         else:

@@ -4,8 +4,12 @@ from typing import Any
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.core.notification_bus import NotificationBus, NotificationEvent, bus
-from app.core.timeutil import utcnow
+from app.core.notification_bus import NotificationBus, bus
+from app.core.notifications import (
+    NotificationPayload,
+    NotificationResult,
+    get_providers,
+)
 from app.models.notification import Notification
 from app.models.user import User
 from app.repositories.notification_repository import NotificationRepository
@@ -27,7 +31,23 @@ TYPE_ACCEPTANCE_CANCELLED = "acceptance_cancelled"
 
 
 class NotificationService:
-    """Orchestrates in-app notifications for users."""
+    """Thin orchestrator over the configured notification provider chain.
+
+    The service is responsible for the READ path (list, unread count,
+    mark read) and for the entry-point WRITE — :meth:`notify_user`. The
+    actual delivery (DB write for in-app, SMS / email / push via
+    additional providers) is delegated to the provider chain returned
+    by :func:`app.core.notifications.get_providers`.
+
+    Phase F8.6 Part 2: ``NotificationService`` no longer touches the
+    ``notifications`` table directly. Every send goes through
+    ``get_providers(self.db, self.event_bus).send(payload)`` which
+    fans out to ``InAppProvider`` (always) and any additional
+    providers (e.g. ``SmsProvider`` if ``NOTIFICATION_PROVIDERS=sms``
+    or ``inapp,sms``). The current behaviour with the default
+    ``NOTIFICATION_PROVIDERS=inapp`` is byte-identical to the pre-F8.6
+    implementation: one DB row, one SSE push, one cache invalidation.
+    """
 
     def __init__(
         self,
@@ -48,82 +68,42 @@ class NotificationService:
         title: str,
         message: str,
     ) -> Notification | None:
-        """Create a notification. Best-effort: never raises to the caller.
+        """Fan the notification out to every configured provider.
 
-        Notifications are side-effects of business operations (a pharmacist
-        responding, a request being fulfilled). They are written inside a
-        SAVEPOINT via flush() (no commit) so that:
+        Returns the in-app :class:`Notification` ORM (when the in-app
+        provider delivered) or ``None`` if every provider failed. The
+        return value is unchanged from the pre-F8.6 contract.
 
-          * a notification failure never poisons — and never commits or rolls
-            back — the caller's transaction;
-          * notifications persist together with the parent business operation
-            and are rolled back atomically if the parent operation fails.
-
-        On a successful create, ALSO publishes a ``notification`` event to
-        the in-process pub/sub so any open SSE connection for this user
-        receives a real-time push. If the bus isn't wired (e.g. tests), or
-        the user has no active subscriber, this is a silent no-op — the
-        DB row is the source of truth and the next poll catches up.
-
-        Any DB error is logged and swallowed.
+        Best-effort: the method NEVER raises. Provider failures are
+        logged + returned in the result. The caller's transaction is
+        NEVER poisoned (the in-app provider runs inside a savepoint so
+        a DB write failure is isolated; the SMS stub returns
+        ``delivered=False``).
         """
-        notification = Notification(
-            user_id=user_id,
-            type=type_,
+        payload = NotificationPayload(
+            recipient_id=str(user_id),
+            kind=type_,
             title=title,
-            message=message,
+            body=message,
         )
-        notification.created_at = utcnow()
-        created: Notification | None = None
         try:
-            with self.db.begin_nested():
-                created = self.repo.create(notification)
-        except Exception as exc:  # noqa: BLE001 - intentional best-effort
-            # The savepoint has been rolled back by begin_nested()'s context
-            # manager, isolating the failure from the caller's transaction.
+            result: NotificationResult = get_providers(
+                db=self.db, event_bus=self.event_bus
+            ).send(payload)
+        except Exception as exc:  # noqa: BLE001 — belt + suspenders
             logger.warning(
-                "Failed to create notification (user=%s type=%s): %s",
-                user_id,
-                type_,
-                exc,
+                "Provider chain raised for user=%s type=%s: %s",
+                user_id, type_, exc,
             )
             return None
 
-        # Fire-and-forget push to any open SSE subscribers. We do this
-        # AFTER the savepoint commits (the row exists, but the caller's
-        # outer transaction hasn't committed yet). Subscribers will see
-        # the event slightly before the row is visible to other DB
-        # readers, but the SSE payload carries the same fields the
-        # REST endpoint would return, so the client doesn't need a
-        # follow-up read to render the notification card.
-        if created is not None:
-            cache.delete_unread_count(str(user_id))
-            payload: dict[str, Any] = {
-                "id": str(created.id),
-                "type": created.type,
-                "title": created.title,
-                "message": created.message,
-                "is_read": bool(created.is_read),
-                "created_at": created.created_at.isoformat()
-                if created.created_at
-                else None,
-            }
-            logger.info(
-                "SSE notify user=%s notification=%s created_at=%s",
-                user_id,
-                created.id,
-                payload["created_at"],
+        if not result.delivered:
+            logger.warning(
+                "Notification not delivered (user=%s type=%s detail=%s)",
+                user_id, type_, result.detail,
             )
-            try:
-                self.event_bus.publish(
-                    str(user_id),
-                    NotificationEvent(type="notification", payload=payload),
-                )
-            except Exception as exc:  # noqa: BLE001 - best-effort
-                logger.warning(
-                    "SSE publish failed for user=%s: %s", user_id, exc
-                )
-        return created
+            return None
+        return result.notification
 
     # --- read ---
 

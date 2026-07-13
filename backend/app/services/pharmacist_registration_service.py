@@ -233,13 +233,57 @@ class PharmacistRegistrationService:
                 detail="Document content does not match its declared type.",
             )
 
-        # Persist under UPLOAD_DIR/pharmacist_documents with a UUID name so the
-        # original filename (which may contain PII or traversal sequences) is
-        # never used on disk.
-        upload_root = Path(settings.UPLOAD_DIR) / DOC_UPLOAD_SUBDIR
-        upload_root.mkdir(parents=True, exist_ok=True)
-        filename = f"{uuid.uuid4().hex}.{ext}"
-        dest = upload_root / filename
-        dest.write_bytes(data)
+        # Phase F8.5 Part 4: strip EXIF for image proof documents. PDFs are
+        # passed through (PDFs have their own metadata model that is out of
+        # scope for F8.5). ``strip_exif`` returns the original bytes on
+        # parse failure, so a malformed image still uploads successfully.
+        if ctype != "application/pdf":
+            from app.core.image_sanitizer import strip_exif
 
-        return f"{DOC_UPLOAD_SUBDIR}/{filename}"
+            data = strip_exif(data, ctype)
+
+        # Persist via the Storage abstraction (Phase F8.6 Part 1). The
+        # original filename (which may contain PII or traversal sequences)
+        # is never written to disk or stored in the DB — we generate a
+        # UUID name and the storage layer is responsible for writing the
+        # bytes wherever STORAGE_BACKEND says.
+        import tempfile as _tempfile
+        from app.core.storage import get_storage
+
+        filename = f"{uuid.uuid4().hex}.{ext}"
+        with _tempfile.NamedTemporaryFile(
+            prefix="pharmy-doc-", suffix=f".{ext}", delete=False
+        ) as tf:
+            tf.write(data)
+            tmp_source = tf.name
+        try:
+            key = get_storage().save(DOC_UPLOAD_SUBDIR, filename, tmp_source)
+        except Exception:
+            # Phase F9.1 Part 3: business metric — proof document upload
+            # failed at the storage layer.
+            try:
+                from app.core.metrics import uploads_total
+
+                uploads_total.labels(
+                    type="proof_document", status="failed"
+                ).inc()
+            except Exception:  # noqa: BLE001
+                pass
+            raise
+        finally:
+            try:
+                Path(tmp_source).unlink()
+            except FileNotFoundError:
+                pass
+
+        # Phase F9.1 Part 3: business metric — proof document persisted.
+        try:
+            from app.core.metrics import uploads_total
+
+            uploads_total.labels(
+                type="proof_document", status="success"
+            ).inc()
+        except Exception:  # noqa: BLE001
+            pass
+
+        return key

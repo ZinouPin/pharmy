@@ -308,21 +308,32 @@ class MedicationRequestService:
         except Exception:
             self._safe_unlink_relative(image_path)
             raise
+        # Phase F9.1 Part 3: business metric — increment the counter
+        # for the just-created request. Best-effort: a metrics failure
+        # never poisons the create path.
+        try:
+            from app.core.metrics import medication_requests_created_total
+
+            medication_requests_created_total.labels(status="active").inc()
+        except Exception:  # noqa: BLE001
+            pass
         return created
 
     @staticmethod
     def _safe_unlink_relative(rel_path: str) -> None:
-        """Best-effort unlink for a file we just wrote.
+        """Best-effort delete for a file we just wrote.
 
         Used to avoid leaving orphan bytes on disk when the DB commit fails
-        AFTER the file was persisted. The path is treated as untrusted
-        (defence in depth) and a missing file is fine.
+        AFTER the file was persisted. Delegates to the Storage
+        abstraction so the same code works for ``LocalStorage`` and
+        ``S3Storage``. Missing keys are a no-op (``Storage.delete`` is
+        idempotent).
         """
         try:
-            abs_path = _resolve_within_upload_dir(rel_path)
-            if abs_path.is_file():
-                abs_path.unlink()
-        except (OSError, HTTPException):
+            from app.core.storage import get_storage
+
+            get_storage().delete(rel_path)
+        except Exception:  # noqa: BLE001
             # Never raise from cleanup — the caller is already handling the
             # real failure. Logged via the global unhandled-exception handler
             # if it ever matters.
@@ -356,6 +367,15 @@ class MedicationRequestService:
             str(patient.id), since
         )
         if recent >= settings.UPLOAD_RATE_LIMIT:
+            # --- Phase F8.5 Part 9: record the rejection -----------
+            try:
+                from app.core.metrics import rate_limit_rejections_total
+
+                rate_limit_rejections_total.labels(
+                    limiter="request_creation", scope="per_user"
+                ).inc()
+            except Exception:  # noqa: BLE001
+                pass
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail=(
@@ -404,12 +424,63 @@ class MedicationRequestService:
                 detail="Image content does not match its declared type.",
             )
 
-        # Persist with a generated UUID filename
-        upload_root = Path(settings.UPLOAD_DIR) / UPLOAD_SUBDIR
-        upload_root.mkdir(parents=True, exist_ok=True)
+        # Phase F8.5 Part 4: strip EXIF + auxiliary metadata before persisting.
+        # ``strip_exif`` returns the original bytes on parse failure (so
+        # images that passed magic-byte content validation are never blocked
+        # by the sanitiser) and the scrubbed bytes on success.
+        from app.core.image_sanitizer import strip_exif
+
+        data = strip_exif(data, ctype)
+
+        # Persist via the Storage abstraction (Phase F8.6 Part 1). A generated
+        # UUID filename is used so the original upload filename (which may
+        # contain PII or traversal sequences) is never written to disk or
+        # stored in the DB. The Storage implementation decides whether to
+        # write to the local filesystem (STORAGE_BACKEND=local) or upload
+        # to S3 (STORAGE_BACKEND=s3) — the caller is backend-agnostic.
+        import tempfile as _tempfile
+        from app.core.storage import get_storage
+
         filename = f"{uuid.uuid4().hex}.{ext}"
-        dest = upload_root / filename
-        dest.write_bytes(data)
+        with _tempfile.NamedTemporaryFile(
+            prefix="pharmy-upload-", suffix=f".{ext}", delete=False
+        ) as tf:
+            tf.write(data)
+            tmp_source = tf.name
+        try:
+            key = get_storage().save(UPLOAD_SUBDIR, filename, tmp_source)
+        except Exception:
+            # Phase F9.1 Part 3: business metric — the storage layer
+            # failed to persist the image.
+            try:
+                from app.core.metrics import uploads_total
+
+                uploads_total.labels(
+                    type="prescription", status="failed"
+                ).inc()
+            except Exception:  # noqa: BLE001
+                pass
+            raise
+        finally:
+            # The Storage backend has now copied the bytes to its own
+            # destination; the tempfile is no longer needed.
+            try:
+                Path(tmp_source).unlink()
+            except FileNotFoundError:
+                pass
+
+        # Phase F9.1 Part 3: business metric — the upload was
+        # persisted. Counter is bumped on the success path.
+        try:
+            from app.core.metrics import uploads_total
+
+            uploads_total.labels(
+                type="prescription", status="success"
+            ).inc()
+        except Exception:  # noqa: BLE001
+            pass
+
+        return key
 
         # Return a relative path (portable across machines / deployments)
         return f"{UPLOAD_SUBDIR}/{filename}"
@@ -546,8 +617,14 @@ class MedicationRequestService:
 
     # --- image serving ---
 
-    def get_request_image_path(self, request_id: str, user: User) -> Path:
-        """Resolve the absolute image path for a request, enforcing authorization.
+    def get_request_image_key(self, request_id: str, user: User) -> str:
+        """Return the storage key for a request's image, enforcing authorization.
+
+        The returned key is opaque to the caller — it is the value the
+        ``MedicationRequest.image_path`` column stores. The route then
+        resolves it via :func:`app.core.storage.get_storage` to either a
+        local filesystem path (``LocalStorage.absolute_path``) or streams
+        it to a tempfile for ``FileResponse`` (the S3 case).
 
         Allowed callers:
           * the request's owner (patient), OR
@@ -603,20 +680,20 @@ class MedicationRequestService:
                 detail="You are not authorized to view this image.",
             )
 
-        # 3. Resolve absolute path. image_path is server-generated at write time
-        #    but is treated as untrusted input (defence in depth): the resolved
-        #    path is verified to stay INSIDE UPLOAD_DIR so traversal sequences
-        #    (../, ..\, absolute paths, symlink escapes) cannot reach other files.
-        abs_path = _resolve_within_upload_dir(request.image_path)
+        # 3. Existence check via Storage. The key is server-generated at
+        #    write time, but the storage backend is responsible for its own
+        #    traversal / escape protection (see ``Storage._resolve`` and
+        #    ``LocalStorage._resolve``).
+        from app.core.storage import get_storage
 
-        # 4. File must exist on disk
-        if not abs_path.is_file():
+        key = request.image_path
+        if not get_storage().exists(key):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Image file not found.",
             )
 
-        return abs_path
+        return key
 
     def _pharmacist_may_view_request(
         self, pharmacist: User, request: MedicationRequest
@@ -723,6 +800,13 @@ class MedicationRequestService:
         )
         # Single commit of the extension + audit (repos are transaction-neutral).
         self.db.commit()
+        # Phase F9.1 Part 3: business metric — the request was extended.
+        try:
+            from app.core.metrics import medication_requests_created_total
+
+            medication_requests_created_total.labels(status="extended").inc()
+        except Exception:  # noqa: BLE001
+            pass
         return updated
 
     # --- deletion ---
@@ -776,19 +860,17 @@ class MedicationRequestService:
                 ),
             )
 
-        # 4. Best-effort image deletion. Never block the record delete on a
-        #    filesystem error (the row + audit must still be removed). The path
-        #    is treated as untrusted (defence in depth) exactly like image
-        #    serving: _resolve_within_upload_dir rejects traversal escapes.
+        # 4. Best-effort image deletion via the Storage abstraction. Never
+        #    block the record delete on a backend error (the row + audit
+        #    must still be removed). ``Storage.delete`` is idempotent
+        #    (a missing key is not an error) and handles its own path
+        #    traversal protection.
         try:
-            abs_path = _resolve_within_upload_dir(request.image_path)
-            if abs_path.is_file():
-                abs_path.unlink()
-        except HTTPException:
-            # 404 from the resolver means the file is already gone — fine.
-            pass
-        except OSError:
-            # Permission / IO error — log via the audit below and proceed.
+            from app.core.storage import get_storage
+
+            get_storage().delete(request.image_path)
+        except Exception:  # noqa: BLE001
+            # Any backend error — log via the audit below and proceed.
             pass
 
         # 5. Audit the deletion BEFORE the row is removed, savepoint-protected

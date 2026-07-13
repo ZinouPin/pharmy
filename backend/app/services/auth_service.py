@@ -141,6 +141,8 @@ class AuthService:
         if ip_hash is not None:
             ip_fails = self.attempts.count_recent_failures_by_ip(ip_hash, since)
             if ip_fails >= settings.LOGIN_MAX_IP_FAILURES:
+                # --- Phase F8.5 Part 9: record the rejection -----------
+                self._record_rate_limit("login", "ip")
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                     detail="Too many failed login attempts from this address. "
@@ -148,11 +150,28 @@ class AuthService:
                 )
         id_fails = self.attempts.count_recent_failures_by_identifier(identifier, since)
         if id_fails >= settings.LOGIN_MAX_EMAIL_FAILURES:
+            # --- Phase F8.5 Part 9: record the rejection -----------
+            self._record_rate_limit("login", "identifier")
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="Too many failed login attempts for this account. "
                 "Try again later.",
             )
+
+    @staticmethod
+    def _record_rate_limit(limiter: str, scope: str) -> None:
+        """Increment the Prometheus rate-limit counter.
+
+        Wrapped in try/except so a metrics exporter outage never turns into
+        a login outage (the limiter's job is to reject — it must keep working
+        even if the metrics path is broken).
+        """
+        try:
+            from app.core.metrics import rate_limit_rejections_total
+
+            rate_limit_rejections_total.labels(limiter=limiter, scope=scope).inc()
+        except Exception:  # noqa: BLE001
+            logger.exception("rate_limit_rejections_total increment failed")
 
     def _record_attempt(
         self,

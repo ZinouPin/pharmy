@@ -1,4 +1,4 @@
-# Root-level ignores for DawaFinder monorepo
+# Root-level ignores for Pharmy monorepo
 
 # Secrets — MUST NOT be committed
 .env
@@ -39,3 +39,13 @@ frontend/coverage/
 *.swp
 *.swo
 .DS_Store
+
+# Generated build / test / scan output
+# These are scratch captures of pytest/vitest/tsc/runs and security-scan
+# reports — regenerated each run, never a source of truth.
+build_output*.txt
+f7_*.txt
+pytest_output*.txt
+vitest_output*.txt
+sse_test_output.txt
+infra/security/reports/

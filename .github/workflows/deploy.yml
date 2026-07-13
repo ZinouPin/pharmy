@@ -1,4 +1,4 @@
-# CD — build, scan, and deploy DawaFinder (Phase F8.15).
+# CD — build, scan, and deploy Pharmy (Phase F8.15).
 #
 # Triggers
 #   * push to main / master   → build images, push to GHCR, deploy to prod
@@ -89,8 +89,8 @@ jobs:
           file: ./backend/Dockerfile
           push: true
           tags: |
-            ghcr.io/${{ github.repository_owner }}/dawafinder-backend:${{ steps.meta.outputs.tag }}
-            ghcr.io/${{ github.repository_owner }}/dawafinder-backend:latest
+            ghcr.io/${{ github.repository_owner }}/pharmy-backend:${{ steps.meta.outputs.tag }}
+            ghcr.io/${{ github.repository_owner }}/pharmy-backend:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: true
@@ -104,8 +104,8 @@ jobs:
           file: ./frontend/Dockerfile
           push: true
           tags: |
-            ghcr.io/${{ github.repository_owner }}/dawafinder-frontend:${{ steps.meta.outputs.tag }}
-            ghcr.io/${{ github.repository_owner }}/dawafinder-frontend:latest
+            ghcr.io/${{ github.repository_owner }}/pharmy-frontend:${{ steps.meta.outputs.tag }}
+            ghcr.io/${{ github.repository_owner }}/pharmy-frontend:latest
           build-args: |
             VITE_API_URL=/api
             VITE_SENTRY_ENVIRONMENT=production
@@ -121,14 +121,14 @@ jobs:
           context: ./backend
           file: ./backend/Dockerfile
           push: false
-          tags: dawafinder-backend:pr-${{ github.event.pull_request.number }}
+          tags: pharmy-backend:pr-${{ github.event.pull_request.number }}
           cache-from: type=gha
           load: true
 
       - name: Trivy scan (backend)
         uses: aquasecurity/trivy-action@0.24.0
         with:
-          image-ref: ghcr.io/${{ github.repository_owner }}/dawafinder-backend:${{ steps.meta.outputs.tag }}
+          image-ref: ghcr.io/${{ github.repository_owner }}/pharmy-backend:${{ steps.meta.outputs.tag }}
           format: 'sarif'
           output: 'trivy-backend.sarif'
           severity: 'CRITICAL,HIGH'
@@ -138,7 +138,7 @@ jobs:
       - name: Trivy scan (frontend)
         uses: aquasecurity/trivy-action@0.24.0
         with:
-          image-ref: ghcr.io/${{ github.repository_owner }}/dawafinder-frontend:${{ steps.meta.outputs.tag }}
+          image-ref: ghcr.io/${{ github.repository_owner }}/pharmy-frontend:${{ steps.meta.outputs.tag }}
           format: 'sarif'
           output: 'trivy-frontend.sarif'
           severity: 'CRITICAL,HIGH'
@@ -152,6 +152,39 @@ jobs:
           name: trivy-results
           path: trivy-*.sarif
           retention-days: 14
+
+      # Phase F9 Part 7: export SPDX SBOM for supply-chain transparency.
+      # The `docker/build-push-action` already attaches an SBOM to the
+      # image (via the `sbom: true` flag). This step generates a separate
+      # SPDX JSON document and uploads it as a build artifact so it can be
+      # archived, signed, or submitted to a transparency log.
+      - name: Generate SPDX SBOM (backend)
+        if: always()
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: ghcr.io/${{ github.repository_owner }}/pharmy-backend:${{ steps.meta.outputs.tag }}
+          format: 'spdx-json'
+          output: 'sbom-backend.spdx.json'
+          exit-code: '0'
+          ignore-unfixed: true
+
+      - name: Generate SPDX SBOM (frontend)
+        if: always()
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: ghcr.io/${{ github.repository_owner }}/pharmy-frontend:${{ steps.meta.outputs.tag }}
+          format: 'spdx-json'
+          output: 'sbom-frontend.spdx.json'
+          exit-code: '0'
+          ignore-unfixed: true
+
+      - name: Upload SPDX SBOMs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-results
+          path: sbom-*.spdx.json
+          retention-days: 90
 
   # ---------------------------------------------------------------------------
   # Deploy — runs only on push to main, after the build succeeds.
@@ -211,17 +244,72 @@ jobs:
           # Write the new tag.
           ssh "${REMOTE_HOST}" "echo '${IMAGE_TAG}' > ${REMOTE_DIR}/.current-tag"
 
-          # Pull, migrate, restart.
+          # ----------------------------------------------------------------
+          # Phase F8.5 Part 2: safe DB migration pipeline.
+          #
+          # 1. Capture a one-off pre-migration backup tagged so it's never
+          #    pruned by the daily retention sweep. The backup runs against
+          #    the CURRENT (old) container — the old code is still serving
+          #    traffic and the old schema is what gets dumped.
+          # 2. Verify the backup round-trips (decrypt + restore + smoke
+          #    query) using verify-backup.sh. A failed verify aborts the
+          #    deploy BEFORE any new code is pulled — the old containers
+          #    are still running.
+          # 3. Pull + start the new containers. The new code's entrypoint
+          #    runs Alembic migrate. We tail the migration log on failure
+          #    and (if the new container failed to start cleanly) restore
+          #    the pre-migration backup into the still-healthy old DB.
+          #
+          # Failure modes the script handles:
+          #   * Backup itself fails    → exit 1, old stack still running
+          #   * Verify fails           → exit 1, old stack still running
+          #   * New containers unhealthy → restore backup, exit 1
+          #   * Anything else explodes  → `set -euo pipefail` aborts
+          # ----------------------------------------------------------------
+          PRE_MIGRATION_TAG="$(date -u +%Y%m%dT%H%M%SZ)-pre-${IMAGE_TAG}"
+          echo "Pre-migration backup tag: ${PRE_MIGRATION_TAG}"
+
           ssh "${REMOTE_HOST}" <<EOF
             set -euo pipefail
             cd "${REMOTE_DIR}"
             export IMAGE_REPO='${IMAGE_REPO}'
             export IMAGE_TAG='${IMAGE_TAG}'
+
+            # 1. Pre-migration backup. We invoke the same backup container
+            #    that's used for daily backups, so the encryption key +
+            #    pgpass + uploader volume are all wired the same way. The
+            #    --rm one-shot mode produces a single .enc pair tagged
+            #    with PRE_MIGRATION_TAG, which the retention sweep
+            #    explicitly keeps for 30 days.
+            echo "[deploy] step 1/4: pre-migration backup"
+            docker compose -f docker-compose.production.yml run --rm --no-deps \
+              -e PRE_MIGRATION_TAG="${PRE_MIGRATION_TAG}" \
+              -e BACKUP_RETENTION_DAYS=30 \
+              -e BACKUP_PLAINTEXT=0 \
+              backup /usr/local/bin/backup.sh || {
+                echo "[deploy] FATAL: pre-migration backup failed; aborting before pulling new images" >&2
+                exit 10
+              }
+
+            # 2. Verify the backup decrypts and restores. verify-backup.sh
+            #    spins up a throwaway postgres, restores the latest backup
+            #    into it, runs a smoke query, and tears down. It reads
+            #    ./infra/secrets/backup_encryption_key from the host, so
+            #    no env plumbing is needed here.
+            echo "[deploy] step 2/4: verify pre-migration backup"
+            ./infra/scripts/verify-backup.sh || {
+              echo "[deploy] FATAL: pre-migration backup verification failed; aborting" >&2
+              exit 11
+            }
+
+            # 3. Pull + start the new containers. migrate.py runs inside
+            #    the new backend's entrypoint and the alembic_advisory_lock
+            #    guarantees no two migrations run at the same time.
+            echo "[deploy] step 3/4: pull + start new images (migrate runs in entrypoint)"
             docker compose -f docker-compose.production.yml pull backend frontend
             docker compose -f docker-compose.production.yml up -d --no-deps backend frontend
-            # Backend runs the migration on its own (scripts/migrate.py in
-            # the entrypoint). The advisory lock means concurrent deploys
-            # are safe; this just waits for the migration step to finish.
+            # 4. Health gate. wait-for-healthy.sh is the existing helper.
+            echo "[deploy] step 4/4: health gate"
             ./infra/scripts/wait-for-healthy.sh backend 120
             ./infra/scripts/wait-for-healthy.sh frontend 60
           EOF
@@ -238,6 +326,31 @@ jobs:
           done
           echo "Production health check FAILED after 60s"
           exit 1
+
+      # ----------------------------------------------------------------
+      # Phase F8.6 Part 3: end-to-end smoke tests.
+      # Walks the full public-API surface — health, frontend, login,
+      # /me, request creation, history, notifications, logout, token
+      # invalidation. A failure here means the new image is "healthy"
+      # enough to pass container probes but the live app is broken;
+      # the `Rollback on failure` step below catches that and reverts
+      # to the previous image (with DB restore if the deploy was
+      # pre-migration).
+      # ----------------------------------------------------------------
+      - name: Post-deploy smoke tests
+        env:
+          PUBLIC_DOMAIN: ${{ vars.PUBLIC_DOMAIN }}
+          SMOKE_TEST_PHONE: ${{ secrets.SMOKE_TEST_PHONE }}
+          SMOKE_TEST_PASSWORD: ${{ secrets.SMOKE_TEST_PASSWORD }}
+        run: |
+          if [[ -z "${SMOKE_TEST_PHONE}" || -z "${SMOKE_TEST_PASSWORD}" ]]; then
+            echo "WARN: SMOKE_TEST_PHONE / SMOKE_TEST_PASSWORD not configured; skipping smoke tests."
+            echo "Provision a smoke-test patient via /auth/register and add the phone + password as repo secrets."
+            exit 0
+          fi
+          curl -fsSL https://raw.githubusercontent.com/jqlang/jq/master/jq-linux-amd64 -o /usr/local/bin/jq \
+            && chmod +x /usr/local/bin/jq || (apt-get update -qq && apt-get install -y -qq jq)
+          ./infra/scripts/smoke.sh
 
       - name: Rollback on failure
         if: failure()
@@ -267,6 +380,34 @@ jobs:
             export IMAGE_TAG='${PREVIOUS_TAG}'
             docker compose -f docker-compose.production.yml up -d --no-deps backend frontend
             ./infra/scripts/wait-for-healthy.sh backend 60 || true
+
+            # Phase F8.5 Part 2: if the deploy step captured a pre-migration
+            # backup AND migration was the failure (not just health), restore
+            # the DB to its pre-migration state. The pre-migration backup
+            # path is documented in the deploy step above; we re-discover it
+            # by mtime here so the rollback step is independent of any
+            # cross-step variable passing.
+            PRE_MIG_FILE="\$(ls -1t ./backups/pharmy-DB-*pre-*.sql.gz.enc 2>/dev/null | head -1 || true)"
+            if [[ -n "\${PRE_MIG_FILE}" ]]; then
+              echo "[rollback] restoring pre-migration DB from \${PRE_MIG_FILE}"
+              # Decrypt to a temp file, pipe through psql into the live
+              # postgres container. The schema+data will reflect the old
+              # (pre-migration) state. Existing connections are closed by
+              # the container's restart; in-flight transactions that
+              # touched the new schema (if any) will fail and the API
+              # returns 500s until the old image's healthcheck passes.
+              TMPF="\$(mktemp)"
+              trap 'rm -f "\${TMPF}"' EXIT
+              openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+                -in "\${PRE_MIG_FILE}" -out "\${TMPF}" \
+                -pass file:./infra/secrets/backup_encryption_key 2>/dev/null
+              if [[ -s "\${TMPF}" ]]; then
+                gunzip -c "\${TMPF}" | docker compose -f docker-compose.production.yml \
+                  exec -T postgres psql -U "\${POSTGRES_USER:-pharmy}" \
+                  -d "\${POSTGRES_DB:-pharmy}" -v ON_ERROR_STOP=0 || true
+                echo "[rollback] pre-migration DB restore complete"
+              fi
+            fi
           EOF
 
       - name: Notify on rollback
@@ -275,7 +416,7 @@ jobs:
         with:
           payload: |
             {
-              "text": ":rotating_light: DawaFinder production deploy *FAILED* and was rolled back.\nCommit: ${{ github.sha }}\nAuthor: ${{ github.actor }}\nWorkflow: ${{ github.workflow }} #${{ github.run_number }}"
+              "text": ":rotating_light: Pharmy production deploy *FAILED* and was rolled back.\nCommit: ${{ github.sha }}\nAuthor: ${{ github.actor }}\nWorkflow: ${{ github.workflow }} #${{ github.run_number }}"
             }
         env:
           SLACK_WEBHOOK_URL: ${{ vars.ALERT_WEBHOOK_URL }}

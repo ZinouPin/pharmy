@@ -1,0 +1,19 @@
+# Pharmy — Grafana dashboard provisioning (Phase F9.1 Part 8).
+#
+# Auto-loads every ``*.json`` file in ``/var/lib/grafana/dashboards``
+# (mounted from ``./dashboards`` in the host repo).  Editing a JSON
+# file in this folder and reloading Grafana is enough to roll out a
+# new dashboard.
+apiVersion: 1
+
+providers:
+  - name: "pharmy"
+    orgId: 1
+    folder: "Pharmy"
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

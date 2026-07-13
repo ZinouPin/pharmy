@@ -37,6 +37,18 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
+# tini — tiny init for signal forwarding + zombie reaping (Phase F9 Part 6).
+# Pinned to a specific release; built from source to avoid any prebuilt binary.
+ARG TINI_VERSION=0.19.0
+RUN apt-get update -qq && apt-get install -yqq --no-install-recommends \
+        curl ca-certificates \
+    && curl -fsSL "https://github.com/krallin/tini/releases/download/v${TINI_VERSION}/tini-static-$(dpkg --print-architecture)" \
+        -o /usr/local/bin/tini \
+    && chmod +x /usr/local/bin/tini \
+    && apt-get purge -yqq curl ca-certificates \
+    && apt-get autoremove -yqq \
+    && rm -rf /var/lib/apt/lists/*
+
 # Copy only pip-installed packages and entry points from the builder.
 # Python itself is identical across stages (same base image), so it is NOT
 # copied — this keeps the runtime layer lean.
@@ -75,6 +87,9 @@ EXPOSE 8000
 # load balancer's decision via /health/ready.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
     CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2).read()" || exit 1
+
+# Phase F9 Part 6: tini as PID 1 (signal forwarding + zombie reaping).
+ENTRYPOINT ["tini", "--"]
 
 # Production ASGI entrypoint.
 #

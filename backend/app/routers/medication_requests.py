@@ -304,5 +304,17 @@ def get_request_image(
     user: User = Depends(get_current_user),
 ) -> FileResponse:
     """Serve the medication request image (owner patient OR approved pharmacist)."""
-    image_path = MedicationRequestService(db).get_request_image_path(request_id, user)
-    return FileResponse(image_path)
+    from app.core.storage import get_storage
+
+    key = MedicationRequestService(db).get_request_image_key(request_id, user)
+    storage = get_storage()
+    abs_path = storage.absolute_path(key)
+    if abs_path is not None:
+        # LocalStorage: serve the file directly (no tempfile, zero-copy).
+        return FileResponse(abs_path)
+    # Remote backend (S3 / R2 / MinIO): stream via a tempfile that's
+    # unlinked after the response is sent.
+    from app.core.storage import open_to_tempfile
+
+    tmp_path, cleanup = open_to_tempfile(key)
+    return FileResponse(tmp_path, background=cleanup)

@@ -160,6 +160,18 @@ class UploadRateLimiter:
 
     @staticmethod
     def _raise_429(retry_after: int) -> None:
+        # --- Phase F8.5 Part 9: record the rate-limit rejection ----------
+        # The metric labels are populated by the caller via the latest
+        # ``enforce`` invocation (the limiter, identifier dimension, and
+        # ``ip_hash is None`` distinguish the two scopes). We bump a generic
+        # counter here; the per-scope breakdown lives at the call sites
+        # where the labels are in scope.
+        try:
+            from app.core.metrics import rate_limit_rejections_total
+
+            rate_limit_rejections_total.labels(limiter="upload", scope="unknown").inc()
+        except Exception:  # noqa: BLE001 — never let metrics break the limiter
+            pass
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=(

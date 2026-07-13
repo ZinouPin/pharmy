@@ -87,8 +87,17 @@ def view_pharmacist_document(
     admin: User = Depends(get_current_admin),
 ) -> FileResponse:
     """Serve a pharmacist's verification document (admin only)."""
-    document_path = AdminService(db).get_pharmacist_document_path(user_id)
-    return FileResponse(document_path)
+    from app.core.storage import get_storage
+
+    key = AdminService(db).get_pharmacist_document_key(user_id)
+    storage = get_storage()
+    abs_path = storage.absolute_path(key)
+    if abs_path is not None:
+        return FileResponse(abs_path)
+    from app.core.storage import open_to_tempfile
+
+    tmp_path, cleanup = open_to_tempfile(key)
+    return FileResponse(tmp_path, background=cleanup)
 
 
 @router.get("/audit-logs", response_model=list[AuditLogRead])

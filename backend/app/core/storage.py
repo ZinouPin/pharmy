@@ -139,7 +139,15 @@ class LocalStorage:
             pass  # idempotent
 
     def exists(self, key: str) -> bool:
-        return self._resolve(key).is_file()
+        # A traversal / escape attempt is semantically "not present" from
+        # the caller's point of view. The check raises StoragePermissionError
+        # which we map to False so routes return 404 (not 500) on tampered
+        # DB-stored keys — this preserves the defence-in-depth semantics
+        # of the pre-F8.6 implementation while staying backend-agnostic.
+        try:
+            return self._resolve(key).is_file()
+        except StoragePermissionError:
+            return False
 
     def absolute_path(self, key: str) -> Optional[str]:
         return str(self._resolve(key))
@@ -222,16 +230,64 @@ def get_storage() -> Storage:
     """Return the configured storage backend.
 
     The backend is selected by the ``STORAGE_BACKEND`` env var; default
-    is ``"local"`` (matches the current behaviour). Cache the instance
-    at module level so the underlying client is not rebuilt per request.
+    is ``"local"`` (matches the current behaviour). The ``LocalStorage``
+    singleton is constructed at import time; the ``S3Storage`` singleton
+    is constructed lazily on first use so projects that never set
+    ``STORAGE_BACKEND=s3`` do not need ``boto3`` installed.
     """
     backend = os.environ.get("STORAGE_BACKEND", "local").lower()
     if backend == "local":
         return _local_singleton
     if backend == "s3":
+        global _s3_singleton
+        if _s3_singleton is None:
+            _s3_singleton = S3Storage()
         return _s3_singleton
     raise StorageError(f"unknown STORAGE_BACKEND {backend!r}; expected 'local' or 's3'")
 
 
 _local_singleton: LocalStorage = LocalStorage()
-_s3_singleton: S3Storage = S3Storage()
+_s3_singleton: S3Storage | None = None
+
+
+# ---------------------------------------------------------------------------
+# Streamed-download helper (Phase F8.6 Part 1)
+# ---------------------------------------------------------------------------
+def open_to_tempfile(key: str) -> tuple[str, "BackgroundTask"]:
+    """Read ``key`` and write it to a tempfile. Return ``(tmp_path, cleanup)``.
+
+    For backends that can satisfy ``absolute_path`` (today: ``LocalStorage``)
+    the caller should use :meth:`Storage.absolute_path` directly with
+    ``FileResponse`` to avoid the tempfile round-trip. This helper exists
+    for the S3 case (and any future remote backend): the bytes are
+    downloaded into a tempfile which is then served by ``FileResponse``
+    and unlinked via a FastAPI ``BackgroundTask`` once the response is
+    sent.
+
+    The tempfile is created in the system temp directory with a
+    deterministic prefix so ``os.unlink`` can always find it. The
+    returned ``BackgroundTask`` is bound to that exact path.
+
+    Callers should not import this directly; the
+    :mod:`app.routers` modules have a small inline wrapper because
+    they need to keep their FastAPI dependency surface flat.
+    """
+    import os
+    import tempfile
+    from pathlib import Path as _P
+    from starlette.background import BackgroundTask
+
+    data = get_storage().open(key)
+    suffix = _P(key).suffix or ""
+    fd, tmp_path = tempfile.mkstemp(prefix="pharmy-storage-", suffix=suffix)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+    except Exception:
+        # Best-effort cleanup if the write fails.
+        try:
+            os.unlink(tmp_path)
+        except FileNotFoundError:
+            pass
+        raise
+    return tmp_path, BackgroundTask(os.unlink, tmp_path)

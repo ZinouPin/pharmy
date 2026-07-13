@@ -58,6 +58,9 @@ RUN find /build/dist -name "*.map" -delete
 # =============================================================================
 FROM nginx:1.27-alpine AS runtime
 
+# Phase F9 Part 6: tini as PID 1 (signal forwarding + zombie reaping).
+RUN apk add --no-cache tini
+
 # Hide the nginx version in headers + error pages.
 # (Default for stock nginx, but we set it explicitly so a future base-image
 # bump does not silently re-enable it.)
@@ -92,7 +95,9 @@ USER nginx
 
 EXPOSE 80
 
-# Stock nginx image uses its own entrypoint; we keep it. The CMD in this image
-# is purely declarative (the image is meant to be run via the root compose
-# stack, which mounts the production nginx config and TLS certs).
+# Phase F9 Part 6: tini as PID 1 (the stock nginx entrypoint is replaced;
+# we do NOT need its envsubst setup because the production config is mounted
+# fully-formed from the host via docker-compose). The CMD is the same as the
+# stock image — nginx foreground with our hardened config.
+ENTRYPOINT ["tini", "--"]
 CMD ["nginx", "-g", "daemon off;"]

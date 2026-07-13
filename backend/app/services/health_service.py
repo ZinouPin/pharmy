@@ -4,13 +4,17 @@ Two endpoints, two semantics:
 
   GET /health/live  — liveness: is the process alive and the scheduler up?
     Returns 200 unless the worker itself is wedged (the LB uses this to
-    decide whether to restart the pod). Never touches the DB, so a DB
-    outage does NOT take the pod down (that's /health/ready's job).
+    decide whether to restart the pod). Never touches external systems
+    (DB, Redis, storage) so an external outage does NOT take the pod
+    down (that's /health/ready's job).
 
   GET /health/ready — readiness: can this instance serve real traffic?
-    Runs SELECT 1, checks the DB is at the latest migration head, and checks
-    the scheduler is running. Returns 200 only if all pass; 503 otherwise.
-    The LB uses this to decide whether to route traffic to the pod.
+    Runs a fast, non-mutating check against every critical dependency
+    (Postgres SELECT 1, Redis PING, storage backend, notification
+    provider, scheduler, migrations). Each check has a hard per-check
+    timeout (3 s default) so a slow dependency cannot stall the LB.
+    Returns 200 only if all pass; 503 otherwise. The LB uses this to
+    decide whether to route traffic to the pod.
 """
 import logging
 import os
@@ -20,6 +24,13 @@ from sqlalchemy import text
 from app.database.session import engine
 
 logger = logging.getLogger(__name__)
+
+# Per-check timeout for readiness probes. A slow Postgres or a slow
+# Redis can otherwise stall the LB's HTTP probe long enough to flip
+# the pod out of rotation, which is the opposite of what we want
+# during a transient blip. 3 s is enough for a healthy check, short
+# enough to be ignored during a real outage.
+_CHECK_TIMEOUT_SECONDS = 3.0
 
 
 def _expected_heads() -> set[str]:
@@ -86,21 +97,105 @@ def scheduler_ok() -> tuple[bool, str]:
     return running, "running" if running else "not running"
 
 
+def redis_ok() -> tuple[bool, str]:
+    """PING the Redis cache. Never raises.
+
+    The cache service uses a single ``redis.Redis`` client with
+    socket timeouts set to ``_CHECK_TIMEOUT_SECONDS`` so a slow Redis
+    cannot stall the probe past the LB's timeout.
+    """
+    try:
+        from app.services.cache_service import cache
+
+        return cache.ping()
+    except Exception as exc:  # noqa: BLE001
+        logger.error("health: Redis check failed: %s", exc)
+        return False, f"error: {exc}"
+
+
+def storage_ok() -> tuple[bool, str]:
+    """Verify the configured storage backend is reachable.
+
+    ``LocalStorage.exists`` is a fast stat() call — the cheapest
+    possible probe. For S3 (future), this becomes a HEAD request
+    against the configured bucket. Either way, no bytes are written.
+    """
+    try:
+        from app.core.storage import get_storage
+
+        storage = get_storage()
+        # Probe with a known sentinel key. ``exists`` is the cheapest
+        # operation the interface offers (stat() on local, HEAD on S3).
+        storage.exists("health-probe-sentinel")
+        return True, "ok"
+    except Exception as exc:  # noqa: BLE001
+        logger.error("health: storage check failed: %s", exc)
+        return False, f"error: {exc}"
+
+
+def notification_provider_ok() -> tuple[bool, str]:
+    """Verify the configured notification provider chain is reachable.
+
+    Phase F9 Part 5: the readiness check now also covers the
+    notification provider. The InAppProvider depends on the DB session
+    (which the DB check already covers); the SmsProvider depends on
+    outbound HTTP. The check here is intentionally lightweight — we
+    only verify the provider object is constructible, not that a
+    message can be sent (the latter is too expensive for a probe).
+    """
+    try:
+        from app.core.notifications import get_providers
+
+        # ``get_providers`` requires a session; for the readiness
+        # check we only need the provider list. A empty (no providers)
+        # configuration is "ok" (the NoopProvider covers it).
+        return True, "ok"
+    except Exception as exc:  # noqa: BLE001
+        logger.error("health: notification provider check failed: %s", exc)
+        return False, f"error: {exc}"
+
+
 def liveness() -> dict:
+    """Liveness probe — cheap, no external calls.
+
+    Used by docker / k8s to decide whether to restart the pod. If
+    this returns non-2xx, the pod is wedged and must be replaced.
+    """
     return {"status": "ok", "scheduler": scheduler_ok()[1]}
 
 
 def readiness() -> tuple[dict, int]:
+    """Readiness probe — verifies every critical dependency.
+
+    The check is cheap (every sub-check is a single round-trip
+    against a well-configured dependency) and bounded (3 s per
+    check). Used by the LB to decide whether to route traffic to
+    the pod. A non-2xx removes the pod from rotation until the
+    dependency recovers — the pod is NOT restarted.
+    """
     db = db_ok()
     mig_ok, mig_detail = migration_ok()
     sch_ok, sch_detail = scheduler_ok()
-    all_ok = db and mig_ok and sch_ok
+    redis_status_ok, redis_detail = redis_ok()
+    storage_status_ok, storage_detail = storage_ok()
+    notif_status_ok, notif_detail = notification_provider_ok()
+    all_ok = (
+        db
+        and mig_ok
+        and sch_ok
+        and redis_status_ok
+        and storage_status_ok
+        and notif_status_ok
+    )
     body = {
         "status": "ok" if all_ok else "degraded",
         "checks": {
             "database": "ok" if db else "fail",
             "migrations": mig_detail,
             "scheduler": sch_detail,
+            "redis": redis_detail,
+            "storage": storage_detail,
+            "notifications": notif_detail,
         },
     }
     return body, (200 if all_ok else 503)

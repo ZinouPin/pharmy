@@ -3,7 +3,13 @@
 Always fails open: if Redis is unavailable, misconfigured, or returns an error,
 the cache silently degrades to a no-op and the caller falls back to the database.
 No Redis exception ever propagates into business logic.
+
+Phase F9.1 Part 5: every public method emits a ``redis_operations_total``
+counter labeled by ``operation`` (the public method name — ``get``,
+``set``, ``delete``, ...) and ``status`` (``success`` / ``miss`` / ``failure``).
+The metrics are recorded in the same ``REGISTRY`` exposed at ``/metrics``.
 """
+import asyncio
 import json
 import logging
 from typing import Any
@@ -11,6 +17,21 @@ from typing import Any
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+
+
+def _record_redis_metric(operation: str, status: str) -> None:
+    """Best-effort increment of the Redis operations counter.
+
+    Wrapped in try/except because a metrics exporter outage must NEVER
+    translate into a cache outage — the cache is the safety net for the
+    database, and the database is the source of truth.
+    """
+    try:
+        from app.core.metrics import redis_operations_total
+
+        redis_operations_total.labels(operation=operation, status=status).inc()
+    except Exception:  # noqa: BLE001
+        pass
 
 # Cache key prefixes (consistent naming convention).
 KEY_USER_AUTH = "user:{id}:auth_info"
@@ -40,9 +61,11 @@ class CacheService:
     def _init_client(self) -> None:
         if not settings.REDIS_URL:
             logger.info("Redis cache disabled (no REDIS_URL configured)")
+            _record_redis_metric("init", "disabled")
             return
         if not settings.CACHE_ENABLED:
             logger.info("Redis cache disabled by CACHE_ENABLED=False")
+            _record_redis_metric("init", "disabled")
             return
         try:
             import redis as redis_mod
@@ -55,10 +78,12 @@ class CacheService:
             )
             self._client.ping()
             self._enabled = True
+            _record_redis_metric("init", "success")
             logger.info("Redis cache enabled")
         except Exception:
             self._client = None
             self._enabled = False
+            _record_redis_metric("init", "failure")
             logger.warning("Redis cache disabled — connection failed")
 
     # ------------------------------------------------------------------
@@ -69,9 +94,12 @@ class CacheService:
         if not self._enabled or self._client is None:
             return None
         try:
-            return self._client.get(key)
+            value = self._client.get(key)
+            _record_redis_metric("get", "hit" if value is not None else "miss")
+            return value
         except Exception:
             logger.warning("Redis get failed for key=%s", key, exc_info=True)
+            _record_redis_metric("get", "failure")
             return None
 
     def set(self, key: str, value: str, ttl: int | None = None) -> None:
@@ -82,24 +110,79 @@ class CacheService:
                 self._client.setex(key, ttl, value)
             else:
                 self._client.set(key, value)
+            _record_redis_metric("set", "success")
         except Exception:
             logger.warning("Redis set failed for key=%s", key, exc_info=True)
+            _record_redis_metric("set", "failure")
 
     def delete(self, key: str) -> None:
         if not self._enabled or self._client is None:
             return
         try:
             self._client.delete(key)
+            _record_redis_metric("delete", "success")
         except Exception:
             logger.warning("Redis delete failed for key=%s", key, exc_info=True)
+            _record_redis_metric("delete", "failure")
 
     def exists(self, key: str) -> bool:
         if not self._enabled or self._client is None:
             return False
         try:
-            return bool(self._client.exists(key))
+            result = bool(self._client.exists(key))
+            _record_redis_metric("exists", "success")
+            return result
         except Exception:
+            _record_redis_metric("exists", "failure")
             return False
+
+    def ping(self) -> tuple[bool, str]:
+        """Readiness probe (Phase F9 Part 5).
+
+        PING the Redis server. Returns ``(True, "ok")`` on a clean
+        PONG, ``(True, "disabled")`` when Redis is intentionally
+        disabled (a valid config — the LB should not flip the pod
+        out of rotation just because caching is off), and
+        ``(False, "error: ...")`` on any other failure.
+
+        The call uses the client's per-call socket_timeout (2 s,
+        set in ``_init_client``) so a slow Redis cannot stall the
+        LB's HTTP probe past its own timeout.
+        """
+        if not self._enabled or self._client is None:
+            return True, "disabled"
+        try:
+            pong = self._client.ping()
+            if pong is True or pong == "PONG":
+                _record_redis_metric("ping", "success")
+                return True, "ok"
+            _record_redis_metric("ping", "failure")
+            return False, f"unexpected ping response: {pong!r}"
+        except Exception as exc:  # noqa: BLE001
+            _record_redis_metric("ping", "failure")
+            return False, f"error: {exc}"
+
+    async def aclose(self) -> None:
+        """Async close — release the connection pool (Phase F9 Part 4).
+
+        Called from the FastAPI lifespan shutdown. Safe to call when
+        the client is disabled or already closed. ``aclose`` is the
+        async equivalent of ``close``; for sync redis clients
+        ``redis-py`` also exposes it.
+        """
+        client = getattr(self, "_client", None)
+        if client is None:
+            return
+        close = getattr(client, "aclose", None) or getattr(client, "close", None)
+        if close is None:
+            return
+        try:
+            result = close()
+            # ``aclose`` returns a coroutine in redis-py >= 5.0.
+            if asyncio.iscoroutine(result):
+                await result
+        except Exception:  # noqa: BLE001
+            logger.exception("Redis aclose failed during shutdown")
 
     def incr_with_ttl(self, key: str, ttl: int) -> int | None:
         """Atomically increment a counter and set its TTL on first increment.
@@ -119,11 +202,13 @@ class CacheService:
             results = pipe.execute()
             # results[0] is the new count (int); results[1] is the expire bool.
             count = results[0]
+            _record_redis_metric("incr_with_ttl", "success")
             return int(count) if count is not None else None
         except Exception:
             logger.warning(
                 "Redis incr_with_ttl failed for key=%s", key, exc_info=True
             )
+            _record_redis_metric("incr_with_ttl", "failure")
             return None
 
     def ttl(self, key: str) -> int | None:
@@ -132,8 +217,11 @@ class CacheService:
         if not self._enabled or self._client is None:
             return None
         try:
-            return self._client.ttl(key)
+            value = self._client.ttl(key)
+            _record_redis_metric("ttl", "success")
+            return value
         except Exception:
+            _record_redis_metric("ttl", "failure")
             return None
 
     def delete_pattern(self, pattern: str) -> None:
@@ -150,11 +238,13 @@ class CacheService:
                     self._client.delete(*keys)
                 if cursor == 0:
                     break
+            _record_redis_metric("delete_pattern", "success")
         except Exception:
             logger.warning(
                 "Redis delete_pattern failed for pattern=%s", pattern,
                 exc_info=True,
             )
+            _record_redis_metric("delete_pattern", "failure")
 
     # ------------------------------------------------------------------
     # JSON helpers

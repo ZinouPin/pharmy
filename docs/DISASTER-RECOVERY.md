@@ -169,26 +169,86 @@ missing documentation before a real incident.
 
 If `disaster-recovery.sh` itself is broken (e.g. the script is on the
 lost host and the off-host backup is older than the script), restore by
-hand from a fresh host:
+hand from a fresh host. The full **complete VPS loss** scenario below
+covers every step from a bare Linux install to a verified healthy
+production.
 
-```bash
-# 1. Install docker + compose on a new host
-curl -fsSL https://get.docker.com | sh
-usermod -aG docker ${USER}
+### Complete VPS loss — full procedure (Phase F8.6 Part 8)
 
-# 2. Clone the repo
-git clone <repo-url> /opt/pharmy
-cd /opt/pharmy
+The steps below assume the off-host backup contains the encrypted
+DB dumps + the uploads tarballs. The actual encrypted artifacts live
+in the `backups/` directory of the off-host mirror; the secrets live
+in a password manager (1Password / Bitwarden / Vault); the TLS certs
+live in a separate, off-host store as a `.tar.gz` of `infra/certs/`.
 
-# 3. Copy secrets + certs from your password manager / off-host store
-scp backup-pull@offhost:/srv/pharmy-backups/.env.production /opt/pharmy/
-scp backup-pull@offhost:/srv/pharmy-backups/.env.secrets /opt/pharmy/
-scp -r backup-pull@offhost:/srv/pharmy-backups/infra/certs /opt/pharmy/infra/
+**RTO estimate:** 30–90 minutes for a routine restore (all steps
+below executed in order, with the operator in front of a terminal).
+**RPO:** ≤24 hours (the daily backup cron), improved to ≤1 hour if
+the hourly backup cron is enabled.
 
-# 4. Bootstrap secrets + cert
-./infra/scripts/init-secrets.sh
-./infra/scripts/init-letsencrypt.sh ops@example.com
+| # | Step | Command / Action | Time |
+|---|------|-------------------|------|
+| 1 | **Provision a new VPS** | Any provider (Contabo, Hetzner, OVH, DigitalOcean, AWS EC2, Azure VM). Minimum: 2 vCPU / 4 GB / 40 GB disk / public IPv4. | 5 min |
+| 2 | **Install Docker + Compose v2** | `curl -fsSL https://get.docker.com \| sh && usermod -aG docker $USER && newgrp docker` (or log out + back in). | 5 min |
+| 3 | **Harden the host** | `./infra/scripts/harden-host.sh` (UFW + fail2ban + sshd hardening). | 5 min |
+| 4 | **Clone the repo** | `git clone <repo-url> /opt/pharmy && cd /opt/pharmy && git checkout <known-good-tag>` | 1 min |
+| 5 | **Pull the encrypted backup** | `rsync -av backup-pull@offhost:/srv/pharmy-backups/<date>/ ./backups/` | 5 min |
+| 6 | **Restore secrets + certs** | From the password manager: paste `.env.production` and `.env.secrets` into `/opt/pharmy/`. From the off-host cert store: `tar -xzf certs-<date>.tar.gz -C /opt/pharmy/infra/`. | 5 min |
+| 7 | **Bootstrap secrets + cert** | `./infra/scripts/init-secrets.sh && ./infra/scripts/init-letsencrypt.sh ops@yourdomain.com` (or restore the existing `infra/certs/` if you have it). | 10 min |
+| 8 | **Restore the database** | `BACKUP_DIR=./backups ./infra/scripts/disaster-recovery.sh` (script prompts before clobbering the new DB). | 15 min |
+| 9 | **Bring the stack up** | `docker compose -f docker-compose.production.yml up -d` | 5 min |
+| 10 | **Wait for healthy** | `./infra/scripts/wait-for-healthy.sh backend 180 && ./infra/scripts/wait-for-healthy.sh frontend 60` | 5 min |
+| 11 | **Update DNS** | Point `${PUBLIC_DOMAIN}` (and `${API_DOMAIN}`) at the new VPS's public IP. The TTL on the records should be ≤300s (operator-set in advance; this is why we recommend a 5-minute TTL on `A` records). | 5–60 min (depends on DNS TTL) |
+| 12 | **TLS re-issuance** | If the existing certs are still valid (under 60 days old), nginx picks them up after a reload (`docker compose exec frontend nginx -s reload`). If they're expired, run `./infra/scripts/init-letsencrypt.sh` to re-issue via Let's Encrypt. | 5 min (reload) / 5 min (re-issue) |
+| 13 | **Run the smoke tests** | `BASE_URL=https://${PUBLIC_DOMAIN} ./infra/scripts/smoke.sh` | 1 min |
+| 14 | **Restore monitoring** | `docker compose -f docker-compose.monitoring.yml up -d` then `./infra/scripts/wait-for-healthy.sh monitoring 60` | 5 min |
+| 15 | **Post-incident review** | Open a follow-up issue with: root cause, why the off-host backup wasn't fresh enough, RTO vs. measured, and any gaps surfaced. | 1 day |
 
-# 5. Bring the stack up
-docker compose -f docker-compose.production.yml up -d
-```
+**Verification checklist** (run AFTER every full restore):
+
+* [ ] `curl -fsS https://${PUBLIC_DOMAIN}/health/ready` returns 200 with `{"status":"ok","checks":{"database":"ok",...}}`.
+* [ ] `curl -fsS https://${PUBLIC_DOMAIN}/` returns the frontend HTML.
+* [ ] A known patient can log in and see their request history.
+* [ ] A known pharmacist can log in and see the active feed.
+* [ ] `docker compose ps` shows all services healthy.
+* [ ] `./infra/scripts/verify-backup.sh` against a fresh backup completes with "verified OK".
+* [ ] Prometheus + Grafana show the new host's metrics; no alerts firing.
+* [ ] The off-host backup mirror is confirmed to be receiving fresh backups (`ls -la backups/ | head`).
+
+**Pre-incident prerequisites** (these MUST be in place before an
+incident):
+
+* [ ] Off-host backup mirror running and tested monthly.
+* [ ] Password manager entry for `${PUBLIC_DOMAIN}` containing: host IP, SSH key, `.env.production`, `.env.secrets`, backup encryption key, GHCR pull token.
+* [ ] TLS certs backed up off-host (last successful backup date).
+* [ ] DNS TTL on the `A` record ≤ 5 minutes (so step 11 propagates fast).
+* [ ] The current `IMAGE_TAG` for backend + frontend is documented (so step 4's `git checkout` is known).
+* [ ] The infra/scripts files are committed to the repo (they are) AND the off-host mirror includes a recent `git fetch` of the repo.
+
+### RTO / RPO summary
+
+| Scenario | RTO | RPO |
+|---|---|---|
+| Container crash / OOM (no data loss) | 30 s (compose restart) | 0 |
+| Bad deploy, rollback to previous image | ~5 min (pre-migration backup + deploy) | 0 (no DB change) |
+| Destructive migration, DB restore from pre-migration backup | ~15 min (decrypt + restore + verify) | 0 (we have the pre-migration snapshot) |
+| Single-volume loss (DB or uploads) | ~20 min (`disaster-recovery.sh` from latest encrypted backup) | ≤24 h (daily) |
+| Single-host loss, same-DC restore | ~30 min (steps 1–15 above, no DNS change) | ≤24 h |
+| Single-host loss, off-DC restore (DNS repoint) | 30–90 min | ≤24 h |
+| Multi-host loss (DC outage), off-region restore | 1–2 h | ≤24 h |
+| Region-wide disaster (provider outage), cold start in new provider | 1–2 h | ≤24 h |
+| Catastrophic (all backups lost) | n/a — data is gone | total loss |
+
+### Restoration verification cadence
+
+* **Every backup** — `infra/scripts/backup-cron.sh` already runs `openssl
+  enc -d` as a third integrity check (round-trip the encryption key +
+  the artifact). A failed round-trip fails the backup with a structured
+  alert.
+* **Every week** — the `Weekly Restore Verify` GitHub Actions workflow
+  runs `verify-backup.sh` against the most recent backup. A failure
+  pages the on-call.
+* **Every quarter** — a manual full DR exercise: take a snapshot of
+  the production host, restore it into a throwaway VPS, run the full
+  smoke test, tear it down. This is the only way to validate the
+  end-to-end procedure (not just the script).

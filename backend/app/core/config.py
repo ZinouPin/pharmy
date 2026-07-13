@@ -126,6 +126,18 @@ class Settings(BaseSettings):
     LOG_FORMAT: str = "json"
     LOG_LEVEL: str = "INFO"
 
+    # --- Prometheus metrics (Phase F9.1 Part 1) ---
+    # Master switch for the /metrics endpoint.  When False the endpoint is
+    # not mounted and any request to /metrics returns 404.  The metric
+    # objects still exist in process memory (increments are cheap) but
+    # no scrape work is done.
+    METRICS_ENABLED: bool = True
+    # Port number that the monitoring stack uses when scraping the backend.
+    # The metrics endpoint is mounted on the SAME port as the application
+    # (no separate listener); this setting is purely for documentation and
+    # for the Prometheus job definition in prometheus.yml.
+    METRICS_PORT: int = 9090
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @field_validator("THREADPOOL_SIZE")

@@ -157,3 +157,64 @@ groups:
         annotations:
           summary: "No successful backup in 26h"
           description: "The last successful backup is over 26 hours old. Investigate the backup container logs."
+
+  # ---------------------------------------------------------------------
+  # Upload storage (Phase F8.6 Part 4)
+  # The `infra/scripts/upload_metrics.sh` collector emits these into a
+  # textfile. The 80% threshold is the warning; 90% escalates; 95%
+  # pages. The same thresholds apply to the UPLOAD_VOLUME's filesystem
+  # used % (the directory is the only thing that matters, but the host
+  # filesystem is the only thing node_exporter can see — the collector
+  # binds to the directory's filesystem).
+  # ---------------------------------------------------------------------
+  - name: uploads
+    rules:
+      - alert: UploadsDisk80
+        expr: pharmy_uploads_used_pct > 80
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Upload storage > 80% used"
+          description: |
+            The uploads volume is over 80% full. Plan to free space,
+            prune orphaned files, or move to S3 (STORAGE_BACKEND=s3).
+            See docs/PRODUCTION_OPERATIONS.md § Scaling.
+
+      - alert: UploadsDisk90
+        expr: pharmy_uploads_used_pct > 90
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Upload storage > 90% used"
+          description: |
+            The uploads volume is over 90% full. New uploads may start
+            failing — the in-process `check_free_disk` guard rejects
+            uploads below 5% free space. Take action now.
+
+      - alert: UploadsDisk95
+        expr: pharmy_uploads_used_pct > 95
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: "Upload storage > 95% used"
+          description: |
+            The uploads volume is over 95% full. The check_free_disk
+            guard is rejecting new uploads RIGHT NOW. Page the on-call.
+
+      - alert: UploadsGrowthExplosion
+        # Sustained growth > 1 GB/hour is almost always a bug (a
+        # service uploading duplicates, a runaway client, a credential
+        # leak). One minute of confirmation is plenty.
+        expr: pharmy_uploads_growth_bytes_per_hour > 1073741824
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Upload growth > 1 GB/hour"
+          description: |
+            The uploads directory is growing faster than 1 GB/hour.
+            This is almost always a bug or a credential leak — check
+            the upload endpoints' request rate and the source IPs.

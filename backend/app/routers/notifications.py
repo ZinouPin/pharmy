@@ -209,6 +209,15 @@ async def _event_stream(
     )
 
     sub = bus.subscribe(user_id)
+    # Phase F9.1 Part 3: bump the active-connections gauge. The
+    # symmetric decrement lives in the ``finally`` below. Best-effort
+    # so a metrics outage cannot break the SSE stream.
+    try:
+        from app.core.metrics import sse_active_connections
+
+        sse_active_connections.inc()
+    except Exception:  # noqa: BLE001
+        pass
     last_revalidated = asyncio.get_event_loop().time()
     # Non-overlap guard: at most ONE revalidation runs at a time. If the
     # previous check is still in flight when the next interval elapses, the
@@ -269,6 +278,15 @@ async def _event_stream(
                         return
                 continue
 
+            # Phase F9 Part 4: graceful SSE drain. The lifespan
+            # shutdown calls ``bus.close_all()`` which enqueues a
+            # ``type="shutdown"`` sentinel into every subscriber's
+            # queue. We treat it as a clean close — emit nothing
+            # and exit the loop. The client's EventSource sees a
+            # normal stream end and reconnects on its next interval.
+            if event.type == "shutdown":
+                logger.debug("sse drain user=%s", user_id)
+                return
             yield bus.encode_sse(event)
     except asyncio.CancelledError:
         # The server is shutting down the connection (e.g. app reload).
@@ -276,7 +294,20 @@ async def _event_stream(
         # by the surrounding `finally`.
         raise
     finally:
+        # Phase F9.1 Part 3: symmetric decrement for the active
+        # connections gauge. We use a guarded try/except because
+        # ``sse_active_connections`` may have been imported at the
+        # top of the function already — and on a metrics-disabled
+        # deployment, it never was.
         bus.unsubscribe(sub)
+        try:
+            from app.core.metrics import sse_active_connections as _g
+
+            _g.dec()
+        except (NameError, ImportError):
+            pass
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _revalidate(session_factory, user_id: str, token_ver: int) -> tuple[bool, str]:

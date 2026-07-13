@@ -95,4 +95,24 @@ PGPASS_PATH="${SECRETS_DIR}/pgpass.txt"
 chmod 600 "${PGPASS_PATH}"
 echo "[init-secrets] wrote ${PGPASS_PATH} (mode 600)"
 
+# --- write backup encryption key (Phase F8.5 Part 5) ----------------------
+# AES-256 key for the at-rest encryption of DB + uploads backups. The key
+# is a 32-byte random value, written directly to a file (NOT base64-decoded
+# from .env.secrets — random bytes cannot be safely placed in a .env file).
+# On first run we generate and persist the key; subsequent runs reuse the
+# existing key so backups remain decryptable across rotations.
+BACKUP_KEY_PATH="${SECRETS_DIR}/backup_encryption_key"
+if [[ ! -s "${BACKUP_KEY_PATH}" ]]; then
+  if command -v openssl >/dev/null 2>&1; then
+    openssl rand -out "${BACKUP_KEY_PATH}" 32
+  else
+    # Fallback: read from urandom. Sufficient for a 32-byte key.
+    dd if=/dev/urandom of="${BACKUP_KEY_PATH}" bs=32 count=1 status=none
+  fi
+  chmod 600 "${BACKUP_KEY_PATH}"
+  echo "[init-secrets] wrote ${BACKUP_KEY_PATH} (mode 600, 32 bytes random)"
+else
+  echo "[init-secrets] reusing existing ${BACKUP_KEY_PATH} (mode 600)"
+fi
+
 echo "[init-secrets] done. ${SECRETS_DIR} contains the files referenced by the compose stack."

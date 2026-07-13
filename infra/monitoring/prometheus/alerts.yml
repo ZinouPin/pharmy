@@ -1,0 +1,161 @@
+# Pharmy — Prometheus alert rules (Phase F9.1 Part 9).
+#
+# Five alerts matching the F9.1 spec:
+#
+#   1. HighAPILatency       P95 > 1s for 5m              warning
+#   2. HighAPIErrors        5xx rate > 5% for 5m         critical
+#   3. DatabaseUnavailable  db health check failing      critical
+#   4. RedisUnavailable     Redis down for 2m            warning
+#   5. ContainerRestartLoop > 3 restarts / 10m          critical
+#
+# All rules are templated on the `service` label so the same rules
+# apply to any future service that exposes the same metric names.
+#
+# `for:` durations are the documented "do not fire on a blip"
+# debounce.  Tune per environment.
+
+groups:
+  - name: pharmy.api
+    rules:
+      # ------------------------------------------------------------------
+      # 1. High API latency (warning) — P95 > 1s for 5 minutes
+      # ------------------------------------------------------------------
+      - alert: PharmyHighAPILatency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le, path_template) (
+              rate(http_request_duration_seconds_bucket[5m])
+            )
+          ) > 1
+        for: 5m
+        labels:
+          severity: warning
+          service: pharmy-api
+        annotations:
+          summary: "API P95 latency > 1s on {{ $labels.path_template }}"
+          description: |
+            The 95th percentile latency for {{ $labels.path_template }}
+            has been above 1 second for 5 minutes.  This usually means
+            a slow downstream (DB, Redis, S3) or a hot loop.  Check
+            `database_query_duration_seconds` and
+            `redis_operations_total` for the bottleneck.
+
+      # ------------------------------------------------------------------
+      # 2. High API error rate (critical) — 5xx > 5% for 5 minutes
+      # ------------------------------------------------------------------
+      - alert: PharmyHighAPIErrors
+        expr: |
+          (
+            sum by (path_template) (
+              rate(http_requests_total{status=~"5.."}[5m])
+            )
+          )
+          /
+          (
+            sum by (path_template) (
+              rate(http_requests_total[5m])
+            )
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+          service: pharmy-api
+        annotations:
+          summary: "API 5xx rate > 5% on {{ $labels.path_template }}"
+          description: |
+            More than 5% of requests to {{ $labels.path_template }}
+            have returned 5xx for 5 minutes.  Check Sentry and the
+            recent log lines for the failing route.
+
+      # ------------------------------------------------------------------
+      # 3. Database unavailable (critical) — db health check failing
+      # ------------------------------------------------------------------
+      - alert: PharmyDatabaseUnavailable
+        # We don't have a single `database_up` metric exported today;
+        # the proxy is "queries started but zero completed" combined
+        # with "errors are being recorded".  If a database_query
+        # *errors* spike is observed without any successful queries
+        # in the same window, the database is effectively down.
+        expr: |
+          (
+            rate(database_query_errors_total[2m]) > 0
+            and
+            rate(database_query_duration_seconds_count[2m]) == 0
+          )
+          or
+          (
+            absent(http_request_errors_total) == 0
+            and
+            rate(http_request_errors_total[2m]) > 5
+          )
+        for: 2m
+        labels:
+          severity: critical
+          service: pharmy-api
+        annotations:
+          summary: "Database health check failing"
+          description: |
+            The database is unreachable or returning errors.  The
+            /health/ready endpoint will return 503 — the LB should
+            have removed this instance from rotation.  Investigate
+            Postgres connectivity (`pg_isready` on the host).
+
+      # ------------------------------------------------------------------
+      # 4. Redis unavailable (warning) — Redis down for 2 minutes
+      # ------------------------------------------------------------------
+      - alert: PharmyRedisUnavailable
+        # "Redis is down" is the dominant pattern of `get`/`set`
+        # failing while `init` reports `disabled` or `failure`.
+        expr: |
+          (
+            sum(rate(redis_operations_total{status="failure"}[2m])) by (operation)
+            /
+            sum(rate(redis_operations_total[2m])) by (operation)
+          ) > 0.5
+        for: 2m
+        labels:
+          severity: warning
+          service: pharmy-api
+        annotations:
+          summary: "Redis is failing for the {{ $labels.operation }} operation"
+          description: |
+            More than 50% of Redis {{ $labels.operation }} calls have
+            failed for 2 minutes.  The cache layer is designed to fail
+            open, so requests still succeed — but latency will rise as
+            the cache miss rate hits 100%.
+
+  - name: pharmy.infrastructure
+    rules:
+      # ------------------------------------------------------------------
+      # 5. Container restart loop (critical) — > 3 restarts / 10 minutes
+      # ------------------------------------------------------------------
+      # We use Prometheus's own process metrics for the *prometheus*
+      # container, and the `kube_pod_container_status_restarts_total`
+      # counter when running on Kubernetes.  For a plain docker-compose
+      # deployment the operator must scrape the Docker engine — this
+      # alert is best-effort until that is wired.
+      - alert: PharmyContainerRestartLoop
+        expr: |
+          (
+            changes(process_start_time_seconds{job="pharmy-backend"}[10m]) > 3
+          )
+          or
+          (
+            sum by (namespace, pod) (
+              increase(
+                kube_pod_container_status_restarts_total{namespace="pharmy"}[10m]
+              )
+            ) > 3
+          )
+        for: 0m
+        labels:
+          severity: critical
+          service: pharmy-api
+        annotations:
+          summary: "Container restart loop detected"
+          description: |
+            A backend container has restarted more than 3 times in the
+            last 10 minutes — almost certainly a crash loop.  Check
+            `docker compose logs backend` and the most recent commit
+            (the deploy log records the rolled-back tag if needed).

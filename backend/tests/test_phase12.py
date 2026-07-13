@@ -125,4 +125,4 @@ def test_structured_log_carries_request_id(client, caplog):
     ]
     assert matches, "no request log record captured"
     assert getattr(matches[-1], "request_id", None) == "cap-id-999"
-    assert getattr(matches[-1], "status", None) == 200
+    assert getattr(matches[-1], "status_code", None) == 200

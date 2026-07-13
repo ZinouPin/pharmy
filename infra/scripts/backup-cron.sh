@@ -33,9 +33,10 @@ if ! /usr/local/bin/backup.sh >> "${LOG}" 2>&1; then
 fi
 
 # --- verify the latest backup's manifest ---------------------------------
-# The latest DB+UPLOADS pair is the most recent by mtime.
-LATEST_DB="$(ls -1t "${BACKUP_STORAGE}"/pharmy-DB-*.sql.gz 2>/dev/null | head -1 || true)"
-LATEST_UPLOADS="$(ls -1t "${BACKUP_STORAGE}"/pharmy-UPLOADS-*.tar.gz 2>/dev/null | head -1 || true)"
+# The latest DB+UPLOADS pair is the most recent by mtime. Phase F8.5 Part 5
+# stores both as .sql.gz.enc / .tar.gz.enc (AES-256-CBC encrypted).
+LATEST_DB="$(ls -1t "${BACKUP_STORAGE}"/pharmy-DB-*.sql.gz.enc 2>/dev/null | head -1 || true)"
+LATEST_UPLOADS="$(ls -1t "${BACKUP_STORAGE}"/pharmy-UPLOADS-*.tar.gz.enc 2>/dev/null | head -1 || true)"
 LATEST_MANIFEST="$(ls -1t "${BACKUP_STORAGE}"/pharmy-MANIFEST-*.sha256 2>/dev/null | head -1 || true)"
 
 if [[ -z "${LATEST_DB}" || -z "${LATEST_UPLOADS}" || -z "${LATEST_MANIFEST}" ]]; then
@@ -55,12 +56,29 @@ if ! (cd "${BACKUP_STORAGE}" && sha256sum -c "$(basename "${LATEST_MANIFEST}")")
   exit 1
 fi
 
+# --- Phase F8.5 Part 5: verify the encryption key actually decrypts -------
+# SHA256 catches transport corruption but not "the operator rotated the
+# key and lost the old one". A round-trip decrypt to /dev/null proves
+# the on-disk artifact + the key still match. Cost: one PBKDF2 derivation
+# (a few seconds); worth it.
+if [[ -f /run/secrets/backup_encryption_key ]]; then
+  if ! openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+       -in "${LATEST_DB}" -out /dev/null \
+       -pass file:/run/secrets/backup_encryption_key 2>/dev/null; then
+    echo "[$(date -Iseconds)] backup: decrypt FAILED — key mismatch or corrupted DB archive" >> "${LOG}"
+    printf '{"level":"error","event":"backup_decrypt_failed","ts":"%s","host":"%s"}\n' \
+      "$(date -Iseconds)" \
+      "$(hostname)" >> "${ALERT_LOG}"
+    exit 1
+  fi
+fi
+
 # --- touch healthcheck file -----------------------------------------------
 # docker compose's healthcheck verifies this file exists.
 touch "${BACKUP_STORAGE}/.last-success"
 echo "[$(date -Iseconds)] backup: SUCCESS ($(du -h "${LATEST_DB}" | cut -f1) DB, $(du -h "${LATEST_UPLOADS}" | cut -f1) uploads)" >> "${LOG}"
 
 # --- retention sweep -----------------------------------------------------
-find "${BACKUP_STORAGE}" -name 'pharmy-DB-*.sql.gz' -mtime "+${RETENTION_DAYS}" -delete
-find "${BACKUP_STORAGE}" -name 'pharmy-UPLOADS-*.tar.gz' -mtime "+${RETENTION_DAYS}" -delete
+find "${BACKUP_STORAGE}" -name 'pharmy-DB-*.sql.gz*' -mtime "+${RETENTION_DAYS}" -delete
+find "${BACKUP_STORAGE}" -name 'pharmy-UPLOADS-*.tar.gz*' -mtime "+${RETENTION_DAYS}" -delete
 find "${BACKUP_STORAGE}" -name 'pharmy-MANIFEST-*.sha256' -mtime "+${RETENTION_DAYS}" -delete
