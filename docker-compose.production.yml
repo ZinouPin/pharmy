@@ -60,6 +60,11 @@ services:
     # Phase F9 Part 6: pin digest via infra/scripts/resolve-digests.sh
     image: postgres:16-alpine
     <<: *default-restart
+    # Phase F9.2: defence-in-depth — the stock entrypoint already drops to the
+    # unprivileged `postgres` user, but no-new-privileges also blocks setuid
+    # escalation paths inside the image.
+    security_opt:
+      - no-new-privileges:true
     # Resource limits (Phase F8.5 Part 3).
     # Sized for a small VPS (2 vCPU / 4 GB total) running the full stack.
     # Pids_limit caps backend connections + workers + autovacuum.
@@ -98,6 +103,9 @@ services:
   redis:
     image: redis:7-alpine
     <<: *default-restart
+    # Phase F9.2: defence-in-depth (matches the other stateful services).
+    security_opt:
+      - no-new-privileges:true
     # Resource limits (Phase F8.5 Part 3). maxmemory is 256m; mem_limit
     # gives ~20% headroom for fork/COW overhead during AOF rewrites.
     cpus: "0.5"
@@ -118,7 +126,12 @@ services:
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "$(cat /run/secrets/redis_password)", "ping"]
+      # Phase F9.2: pass the password via REDISCLI_AUTH (env) instead of -a
+      # (argv). The -a form leaks the secret into `docker inspect`, ps and
+      # /proc/<pid>/cmdline. CMD-SHELL lets us export it inline for the
+      # probe. (The previous ``-a "$(cat ...)"`` also never expanded —
+      # compose does not perform shell substitution in healthcheck argv.)
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$(cat /run/secrets/redis_password) redis-cli ping"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -155,11 +168,14 @@ services:
       redis:
         condition: service_healthy
     environment:
-      # DATABASE_URL is built from non-secret parts; password comes from the
-      # secret file via the entrypoint wrapper (see infra/scripts/entrypoint-backend.sh).
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pharmy}:$(cat /run/secrets/postgres_password)@postgres:5432/${POSTGRES_DB:-pharmy}
-      # JWT secret comes from the secret file.
-      JWT_SECRET_KEY_FILE: /run/secrets/jwt_secret
+      # Phase F9.2: DATABASE_URL / REDIS_URL / JWT_SECRET_KEY are resolved
+      # from the Docker secret files by the entrypoint shim
+      # (backend/scripts/entrypoint-backend.sh) before uvicorn starts.
+      # Compose does NOT expand ``$(cat ...)`` in environment values, so the
+      # password-bearing URLs must be assembled inside the container. Only
+      # the non-secret URL components are passed here.
+      POSTGRES_USER: ${POSTGRES_USER:-pharmy}
+      POSTGRES_DB: ${POSTGRES_DB:-pharmy}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-15}
       UPLOAD_DIR: /app/uploads
@@ -172,7 +188,8 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       SCHEDULER_EXPIRE_INTERVAL_SECONDS: ${SCHEDULER_EXPIRE_INTERVAL_SECONDS:-300}
       SCHEDULER_CLEANUP_INTERVAL_SECONDS: ${SCHEDULER_CLEANUP_INTERVAL_SECONDS:-86400}
-      REDIS_URL: redis://:$(cat /run/secrets/redis_password)@redis:6379/0
+      # REDIS_URL is assembled by the entrypoint shim from the redis_password
+      # secret (see the DATABASE_URL note above).
       CACHE_ENABLED: ${CACHE_ENABLED:-true}
       CACHE_DEFAULT_TTL: ${CACHE_DEFAULT_TTL:-300}
       SENTRY_DSN: ${SENTRY_DSN:-}
@@ -241,7 +258,12 @@ services:
       - ./infra/nginx/security-headers.conf:/etc/nginx/security-headers.conf:ro
       - ./infra/certs:/etc/nginx/certs:ro
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/", ">", "/dev/null"]
+      # Phase F9.2: use CMD-SHELL so the ``>`` is shell redirection, not a
+      # literal argv passed to wget. The previous ``["CMD", ..., ">", ...]``
+      # form passed ``>`` as a URL fragment to wget, so the probe never
+      # reflected real health and undermined the depends_on: service_healthy
+      # gate that consumers of this service rely on.
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null 2>&1 || exit 1"]
       interval: 30s
       timeout: 3s
       retries: 3
@@ -408,7 +430,11 @@ services:
     pids_limit: 100
     environment:
       GF_SECURITY_ADMIN_USER: ${GF_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD:-admin}
+      # Phase F9.2: no insecure default — if GF_ADMIN_PASSWORD is unset the
+      # container fails to start rather than booting with admin/admin (which
+      # would expose production dashboards/metrics to anyone scanning for the
+      # default). Operators MUST set GF_ADMIN_PASSWORD in .env.production.
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD:?GF_ADMIN_PASSWORD must be set}
       GF_USERS_ALLOW_SIGN_UP: "false"
       # Disable the bundled Prometheus datasource; we provision ours.
       GF_INSTALL_PLUGINS: ""

@@ -122,7 +122,15 @@ services:
     image: prometheuscommunity/postgres-exporter:v0.15.0
     restart: unless-stopped
     environment:
-      DATA_SOURCE_NAME: "postgresql://${POSTGRES_USER}:postgres@postgres:5432/${POSTGRES_DB}?sslmode=disable"
+      # Phase F9.2: the password was previously hardcoded as the literal
+      # string "postgres" (C4). It must now be supplied explicitly via
+      # POSTGRES_EXPORTER_PASSWORD — the compose file fails to start if it
+      # is unset rather than silently authenticating with a weak default.
+      # TODO: build the DSN from the postgres_password Docker secret via a
+      # small entrypoint (matching how the backend now resolves its secret),
+      # so the cleartext password never lives in an env var. Tracked in the
+      # audit report as a remaining hardening item.
+      DATA_SOURCE_NAME: "postgresql://${POSTGRES_USER}:${POSTGRES_EXPORTER_PASSWORD:?POSTGRES_EXPORTER_PASSWORD must be set (use the postgres DB password)}@postgres:5432/${POSTGRES_DB}?sslmode=disable"
       PG_EXPORTER_AUTO_DISCOVERY_DATABASES: "true"
     networks:
       - pharmy

@@ -72,6 +72,13 @@ COPY alembic ./alembic
 COPY app ./app
 COPY scripts ./scripts
 
+# Phase F9.2: the entrypoint shim (scripts/entrypoint-backend.sh, copied
+# with the line above) resolves Docker secrets into the env vars
+# pydantic-settings expects (DATABASE_URL/REDIS_URL/JWT_SECRET_KEY). Make
+# it read-only-executable by the non-root runtime so it cannot be tampered
+# with at runtime.
+RUN chmod 0555 /app/scripts/entrypoint-backend.sh
+
 # Persistent upload directory owned by the non-root user.
 RUN mkdir -p /app/uploads && chown -R app:app /app
 VOLUME ["/app/uploads"]
@@ -89,7 +96,9 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
     CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2).read()" || exit 1
 
 # Phase F9 Part 6: tini as PID 1 (signal forwarding + zombie reaping).
-ENTRYPOINT ["tini", "--"]
+# Phase F9.2: the entrypoint shim runs under tini to resolve Docker secrets
+# into env vars before exec'ing the CMD below.
+ENTRYPOINT ["tini", "--", "/app/scripts/entrypoint-backend.sh"]
 
 # Production ASGI entrypoint.
 #
