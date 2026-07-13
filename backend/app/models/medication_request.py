@@ -19,6 +19,7 @@ class MedicationRequest(Base):
         Uuid(as_uuid=True),
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
+        index=True,  # F9.2: parity with ix_med_req_patient_id (migration f2b3c4d5e6f7)
     )
     image_path: Mapped[str] = mapped_column(String(500), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
