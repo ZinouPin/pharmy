@@ -264,3 +264,51 @@ def test_jwt_secret_validation_rejects_insecure_secrets():
             pass
     validate_jwt_secret("a" * 48)
 
+
+# --- auth-state enforcement on the DB (cache-miss) path ------------------
+
+def test_inactive_patient_rejected_on_cache_miss_path(client, db_session):
+    """Regression: an inactive patient must be rejected (403) when their
+    auth-info is NOT cached — the DB lookup path in get_current_user.
+
+    The original bug nested the ``if reason == "inactive"`` block inside the
+    ``if reason == "suspended"`` block on the DB path (deps.py), so an
+    inactive patient with a cold cache authenticated successfully. The cache
+    hit path masked it for already-cached users. This pins the slow path.
+    """
+    from app.core.security import hash_password
+    from app.services.cache_service import cache
+
+    create, _ = _helpers(client, db_session)
+    # Create a patient and then flip status to a non-active value that is
+    # not "suspended" (so the suspended branch does not short-circuit).
+    patient = User(
+        name="Patient",
+        phone="0900008800",
+        password_hash=hash_password("SuperSecret1"),
+        role="patient",
+        status="active",
+        token_version=0,
+    )
+    db_session.add(patient); db_session.commit(); db_session.refresh(patient)
+
+    # Mint a valid token directly (login flow is orthogonal here — we are
+    # testing the per-request dependency, not the login endpoint).
+    token = create_access_token(str(patient.id), "patient", token_version=0)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Active patient: baseline, request succeeds (auth passes).
+    cache.delete_user_auth(str(patient.id))  # force cold cache / DB path
+    r = client.get("/me/patient-profile", headers=headers)
+    assert r.status_code != 401, r.text  # authenticated (200 or 404 list)
+
+    # Flip to a non-active, non-suspended status and clear the cache so the
+    # next request hits the DB path (the buggy branch).
+    patient.status = "inactive"
+    db_session.commit()
+    cache.delete_user_auth(str(patient.id))
+
+    r2 = client.get("/me/patient-profile", headers=headers)
+    assert r2.status_code == 403, r2.text  # MUST be blocked
+
+

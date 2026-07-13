@@ -124,7 +124,14 @@ def get_current_user(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Inactive user",
             )
-        return _build_cached_user(user_id, cached)
+        cached_user = _build_cached_user(user_id, cached)
+        # Phase F9 Part 2: bind the authenticated user_id to the per-request
+        # ContextVar so subsequent log lines (the access log, any
+        # domain-level log, SSE events) carry the user_id automatically.
+        from app.middleware.request_logging import bind_user_id
+
+        bind_user_id(cached_user.id)
+        return cached_user
 
     # Cache miss — fall through to database.
     user = UserRepository(db).get_by_id(user_id)
@@ -153,6 +160,11 @@ def get_current_user(
         user_id,
         {**info, "phone": user.phone, "name": user.name},
     )
+    # Phase F9 Part 2: bind the authenticated user_id to the per-request
+    # ContextVar. See the cache-hit branch above for the rationale.
+    from app.middleware.request_logging import bind_user_id
+
+    bind_user_id(user.id)
     return user
 
 
