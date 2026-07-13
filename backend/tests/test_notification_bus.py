@@ -154,3 +154,30 @@ def test_encode_sse_frame_shape() -> None:
     assert decoded == {"type": "notification", "payload": {"a": 1}}
     # Trailing blank line terminates the SSE frame.
     assert lines[-1] == ""
+
+
+def test_subscriber_count_drives_per_user_cap() -> None:
+    """subscriber_count is the primitive the per-user SSE connection cap
+    (MAX_SSE_CONNECTIONS_PER_USER) gates on. Pin that it accurately reflects
+    the number of open subscribers for a user across subscribe/unsubscribe,
+    so the cap rejects the (N+1)th connection correctly.
+
+    Regression guard for the F9.2 resource-exhaustion fix: a user opening
+    unbounded tabs must be rejected once subscriber_count reaches the cap.
+    """
+    bus = NotificationBus()
+    assert bus.subscriber_count("cap-user") == 0
+
+    subs = [bus.subscribe("cap-user") for _ in range(5)]
+    try:
+        # Five open connections for this user.
+        assert bus.subscriber_count("cap-user") == 5
+        # A different user is unaffected.
+        assert bus.subscriber_count("other-user") == 0
+        # Closing one drops the count (the cap re-allows a new connection).
+        bus.unsubscribe(subs[-1])
+        assert bus.subscriber_count("cap-user") == 4
+    finally:
+        for s in subs:
+            bus.unsubscribe(s)
+    assert bus.subscriber_count("cap-user") == 0

@@ -232,6 +232,46 @@ async def _event_stream(
                 logger.debug("sse client disconnected user=%s", user_id)
                 return
 
+            # Revalidation tick — runs on EVERY iteration, not just when the
+            # queue is empty. Previously this lived inside the
+            # ``except asyncio.TimeoutError`` branch, so a connection that
+            # kept receiving events (>=1 every keep-alive window) NEVER
+            # revalidated — a revoked token on an active stream stayed live
+            # indefinitely. Moving it to the top of the loop guarantees the
+            # check fires at least once per revalidate_interval regardless
+            # of traffic. The non-overlap guard prevents concurrent checks.
+            now = asyncio.get_event_loop().time()
+            if not revalidating and (now - last_revalidated) >= revalidate_interval:
+                revalidating = True
+                last_revalidated = now
+                try:
+                    ok, reason = await asyncio.to_thread(
+                        _revalidate, session_factory, user_id, token_ver
+                    )
+                except Exception:
+                    # Best-effort: a transient DB error must NOT kick the
+                    # user. Log and continue (fail-open, like the cache).
+                    logger.warning(
+                        "sse revalidation error user=%s", user_id,
+                        exc_info=True,
+                    )
+                    ok, reason = True, ""
+                finally:
+                    revalidating = False
+                if not ok:
+                    # Tell the browser THIS was an auth failure (not a
+                    # network drop) so it stops reconnecting, then close.
+                    yield bus.encode_sse(
+                        NotificationEvent(
+                            type="auth_expired",
+                            payload={"reason": reason or "expired"},
+                        )
+                    )
+                    logger.info(
+                        "sse auth_expired user=%s reason=%s", user_id, reason
+                    )
+                    return
+
             try:
                 # Race: next event vs. keep-alive tick. asyncio.wait returns
                 # when the FIRST of its arguments completes. We deliberately
@@ -243,39 +283,6 @@ async def _event_stream(
                 # EventSource API but still flush the socket, which is
                 # exactly what we want for a keep-alive.
                 yield b": keep-alive\n\n"
-                # Revalidation tick: only when the interval has elapsed AND no
-                # prior revalidation is still running.
-                now = asyncio.get_event_loop().time()
-                if not revalidating and (now - last_revalidated) >= revalidate_interval:
-                    revalidating = True
-                    last_revalidated = now
-                    try:
-                        ok, reason = await asyncio.to_thread(
-                            _revalidate, session_factory, user_id, token_ver
-                        )
-                    except Exception:
-                        # Best-effort: a transient DB error must NOT kick the
-                        # user. Log and continue (fail-open, like the cache).
-                        logger.warning(
-                            "sse revalidation error user=%s", user_id,
-                            exc_info=True,
-                        )
-                        ok, reason = True, ""
-                    finally:
-                        revalidating = False
-                    if not ok:
-                        # Tell the browser THIS was an auth failure (not a
-                        # network drop) so it stops reconnecting, then close.
-                        yield bus.encode_sse(
-                            NotificationEvent(
-                                type="auth_expired",
-                                payload={"reason": reason or "expired"},
-                            )
-                        )
-                        logger.info(
-                            "sse auth_expired user=%s reason=%s", user_id, reason
-                        )
-                        return
                 continue
 
             # Phase F9 Part 4: graceful SSE drain. The lifespan
@@ -347,6 +354,31 @@ async def stream_notifications(
     """
     user_id = str(user.id)
     logger.info("sse connect user=%s", user_id)
+
+    # Per-user connection cap (F9.2 — anti-resource-exhaustion). A user (or
+    # an attacker with a stolen token) opening unbounded tabs would create
+    # one in-memory subscriber + bounded asyncio.Queue per tab, exhausting
+    # memory and file descriptors. Reject new connections over the cap with
+    # 429 so the browser's EventSource backs off. The count is checked
+    # AGAINST already-subscribed connections; the subscribe itself happens
+    # inside _event_stream, so a transient race may let one extra through —
+    # acceptable for a DoS-mitigation control, not a hard security boundary.
+    from app.core.config import settings
+
+    max_conn = getattr(settings, "MAX_SSE_CONNECTIONS_PER_USER", 5)
+    if max_conn and bus.subscriber_count(user_id) >= max_conn:
+        logger.warning(
+            "sse connection rejected user=%s open=%d cap=%d",
+            user_id,
+            bus.subscriber_count(user_id),
+            max_conn,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many active notification streams for this account. "
+            "Close an existing tab and retry.",
+        )
+
     headers = {
         # Disable proxy buffering so events reach the client immediately.
         # Nginx respects this; other proxies may ignore it but won't break.

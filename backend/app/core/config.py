@@ -61,6 +61,12 @@ class Settings(BaseSettings):
     # (token_version, suspended, etc.) at most every N seconds so a suspend /
     # logout-all takes effect on an already-open connection. Must be > 0.
     SSE_REVALIDATE_INTERVAL_SECONDS: int = 45
+    # Maximum concurrent SSE streams one user may hold open (across tabs /
+    # devices). A user (or a stolen token) opening unbounded tabs would
+    # otherwise create one subscriber + one asyncio.Queue per tab, exhausting
+    # memory and file descriptors. Over the cap the new connection gets 429.
+    # 0 disables the cap (not recommended).
+    MAX_SSE_CONNECTIONS_PER_USER: int = 5
 
     # --- Trusted hosts (ENG-003) ---
     # Comma-separated allowed Host header values:
