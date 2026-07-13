@@ -42,6 +42,28 @@ from typing import Optional
 logger = logging.getLogger("app.core.image_sanitizer")
 
 
+# Decompression-bomb guard (Pillow CVE defence-in-depth).
+#
+# Pillow decodes PNG/WebP into a full RGBA bitmap in memory before we
+# re-encode. Its default ``Image.MAX_IMAGE_PIXELS`` (~89 MP) only emits a
+# DecompressionBombWarning below the threshold and raises
+# DecompressionBombError above 2x. A crafted 8 MB PNG that decodes to a
+# ~150 megapixel bitmap would consume gigabytes of RAM during the re-encode
+# step in _strip_png/_strip_webp. Prescription photos never legitimately
+# exceed ~26 MP (an 8Kx8K canvas); cap well above that to reject bombs
+# while never touching a real upload. Set once at import — the attribute
+# is process-global on the PIL.Image module.
+try:
+    from PIL import Image as _PIL_Image  # type: ignore[import-not-found]
+
+    # 40 megapixels — comfortably above any phone-camera prescription
+    # (typical max ~12 MP), far below a bomb. None disables the guard;
+    # we never set None.
+    _PIL_Image.MAX_IMAGE_PIXELS = 40_000_000
+except Exception:  # noqa: BLE001 — Pillow absent => no PNG/WebP path to bomb
+    pass
+
+
 def strip_exif(data: bytes, mime: str) -> Optional[bytes]:
     """Return ``data`` with EXIF/metadata removed, or the original bytes.
 
@@ -82,7 +104,11 @@ def _strip_jpeg(data: bytes) -> bytes:
     try:
         return piexif.remove(data)
     except Exception as e:  # noqa: BLE001
-        logger.info(
+        # Security-relevant degradation: EXIF stripping failed, so the
+        # original bytes (which may still carry parseable GPS in a
+        # downstream viewer) are persisted unchanged. Warn so ops can see
+        # how often the sanitizer is degrading.
+        logger.warning(
             "JPEG EXIF strip skipped (%s: %s); passing bytes through",
             type(e).__name__,
             e,
@@ -106,7 +132,7 @@ def _strip_png(data: bytes) -> bytes:
             im.save(out, format="PNG", pnginfo=PngImagePlugin.PngInfo())
             return out.getvalue()
     except Exception as e:  # noqa: BLE001
-        logger.info(
+        logger.warning(
             "PNG EXIF strip skipped (%s: %s); passing bytes through",
             type(e).__name__,
             e,
@@ -127,7 +153,7 @@ def _strip_webp(data: bytes) -> bytes:
             im.save(out, format="WEBP", lossless=True, exif=b"")
             return out.getvalue()
     except Exception as e:  # noqa: BLE001
-        logger.info(
+        logger.warning(
             "WebP EXIF strip skipped (%s: %s); passing bytes through",
             type(e).__name__,
             e,

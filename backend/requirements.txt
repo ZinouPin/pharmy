@@ -41,7 +41,7 @@ redis==8.0.1                   # Redis driver — cache layer, rate-limit counte
 # a C-accelerated Pillow core); we pin the patch versions for
 # reproducible builds.
 piexif==1.1.3
-Pillow==11.1.0
+Pillow==12.3.0
 
 # ===== Optional / feature-gated =====
 # opentelemetry-api  # Phase F9 Part 1 — distributed tracing (install if OTEL_ENABLED=1)
