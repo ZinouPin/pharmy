@@ -41,10 +41,10 @@ export interface DataTableProps<T> {
   /** Render when rows is empty. */
   emptyState?: ReactNode;
   /** Pass through to <EmptyState> when no custom node is given. */
-  emptyProps?: EmptyStateProps;
+  emptyProps?: Partial<EmptyStateProps>;
   /** Render when error. */
   errorState?: ReactNode;
-  errorProps?: ErrorStateProps;
+  errorProps?: Partial<ErrorStateProps>;
   /** Pagination controls (rendered under the table when provided). */
   pagination?: Omit<PaginationProps, "className">;
   /** Hide the wrapping Card (use when the table sits in its own surface). */
@@ -130,9 +130,9 @@ export function DataTable<T>({
   );
 
   const body = errorProps?.description || errorState ? (
-    <div className="p-6">{errorState ?? <ErrorState {...errorProps} />}</div>
+    <div className="p-6">{errorState ?? <ErrorState description="Something went wrong." {...errorProps} />}</div>
   ) : isEmpty ? (
-    <div className="p-6">{emptyState ?? <EmptyState {...emptyProps} />}</div>
+    <div className="p-6">{emptyState ?? <EmptyState title="No results" {...emptyProps} />}</div>
   ) : (
     tableContent
   );

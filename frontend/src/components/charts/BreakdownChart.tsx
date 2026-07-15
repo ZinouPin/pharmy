@@ -61,7 +61,8 @@ export function BreakdownChart({
           </Pie>
           <Tooltip
             contentStyle={chartTooltipStyle}
-            formatter={(value: number, name: string) => [`${value}`, name]}
+            formatter={(value) => [String(value), ""]}
+            labelStyle={{ display: "none" }}
           />
         </PieChart>
       </ResponsiveContainer>
