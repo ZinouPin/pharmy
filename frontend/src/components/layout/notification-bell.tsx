@@ -77,7 +77,7 @@ export function NotificationBell() {
         <DropdownMenu.Content
           align="end"
           sideOffset={8}
-          className="z-50 w-[min(22rem,90vw)] overflow-hidden rounded-md border border-border bg-card p-0 shadow-lg data-[state=open]:animate-fade-in"
+          className="z-dropdown w-[min(22rem,90vw)] overflow-hidden rounded-card border border-border bg-card p-0 shadow-lg data-[state=open]:animate-fade-in"
         >
           <div className="flex items-center justify-between border-b border-border px-3 py-2">
             <span className="text-sm font-semibold text-foreground">{t("notifications.title")}</span>

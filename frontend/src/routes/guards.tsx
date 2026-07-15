@@ -48,6 +48,13 @@ export function PublicRoute({ children }: { children: ReactNode }) {
 
 /* -------------------------------------------------- ProtectedRoute */
 
+// CANDIDATE FOR REMOVAL (Phase 9.5 safe-deletion audit): ProtectedRoute has no
+// runtime usage — routes/index.tsx uses RoleRoute for all authenticated areas
+// and PublicRoute for anonymous ones. It is preserved here because it is a
+// public export of the guards module and could be referenced dynamically or by
+// future routes; deleting a guard export carries nonzero risk. Not deleted
+// pending confirmation of zero dynamic references.
+
 /** Accessible only when authenticated. Otherwise redirect to /login. */
 export function ProtectedRoute({ children }: { children: ReactNode }) {
   const { phase, isAuthenticated } = useAuth();
