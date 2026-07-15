@@ -37,7 +37,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
     return (
       <div
         className={cn(
-          "flex items-center gap-2 rounded-md border border-input bg-card px-3 transition-colors",
+          "flex items-center gap-2 rounded-input border border-input bg-card px-3 transition-colors duration-fast ease-standard",
           "focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background",
           invalid && "border-danger focus-within:ring-danger",
         )}
@@ -72,7 +72,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
       aria-invalid={ariaInvalid ?? (invalid ? true : undefined)}
       aria-describedby={ariaDescribedBy}
       className={cn(
-        "w-full rounded-md border border-input bg-card text-foreground outline-none transition-colors",
+        "w-full rounded-input border border-input bg-card text-foreground outline-none transition-colors duration-fast ease-standard",
         "placeholder:text-muted-foreground",
         "focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background",
         "disabled:cursor-not-allowed disabled:opacity-50",

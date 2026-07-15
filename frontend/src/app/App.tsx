@@ -14,6 +14,7 @@ import { useCrossTabInvalidator } from "@/lib/crossTab";
 import { useNotificationStream } from "@/hooks/useNotificationStream";
 import { ErrorBoundary } from "@/components/feedback/error-boundary";
 import { I18nProvider } from "@/i18n";
+import { ThemeProvider } from "@/theme";
 
 /**
  * App root (F1.10 / F2.4 — global API error handling).
@@ -31,9 +32,10 @@ export function App() {
 
   return (
     <ErrorBoundary onError={(error) => Sentry.captureException(error)}>
-      <I18nProvider>
-        <QueryClientProvider client={queryClient}>
-          <AuthProvider>
+      <ThemeProvider>
+        <I18nProvider>
+          <QueryClientProvider client={queryClient}>
+            <AuthProvider>
             <HttpHandlersSetup />
             <CrossTabInvalidator />
             <NotificationStreamBridge />
@@ -46,8 +48,9 @@ export function App() {
             />
           </AuthProvider>
           {import.meta.env.DEV ? <ReactQueryDevtools initialIsOpen={false} /> : null}
-        </QueryClientProvider>
-      </I18nProvider>
+          </QueryClientProvider>
+        </I18nProvider>
+      </ThemeProvider>
     </ErrorBoundary>
   );
 }

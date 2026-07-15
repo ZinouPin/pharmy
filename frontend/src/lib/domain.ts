@@ -19,7 +19,8 @@ type Tone =
   | "warning"
   | "danger"
   | "neutral"
-  | "secondary";
+  | "secondary"
+  | "info";
 
 export const REQUEST_STATUS_META: Record<
   RequestStatus,

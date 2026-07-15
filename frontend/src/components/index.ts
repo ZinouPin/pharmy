@@ -20,6 +20,19 @@ export * from "@/components/ui/skeleton";
 export * from "@/components/ui/countdown";
 export * from "@/components/ui/status-pill";
 export * from "@/components/ui/progress";
+export * from "@/components/ui/theme-toggle";
+export * from "@/components/ui/table";
+export * from "@/components/ui/select";
+export * from "@/components/ui/tabs";
+export * from "@/components/ui/tooltip";
+export * from "@/components/ui/switch";
+export * from "@/components/ui/checkbox";
+export * from "@/components/ui/radio";
+export * from "@/components/ui/avatar";
+export * from "@/components/ui/alert";
+export * from "@/components/ui/separator";
+export * from "@/components/ui/dropdown-menu";
+export * from "@/components/ui/pagination";
 export * from "@/components/feedback/confirm-dialog";
 export * from "@/components/feedback/error-boundary";
 export * from "@/components/feedback/route-error";
@@ -28,3 +41,6 @@ export * from "@/components/feedback/session-expired-dialog";
 export * from "@/components/feedback/onboarding-card";
 export * from "@/components/layout/page-header";
 export * from "@/components/layout/container";
+
+// Composite (Phase 9.5, B3) — page-level building blocks.
+export * from "@/components/composite";

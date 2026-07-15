@@ -1,0 +1,52 @@
+import { forwardRef, type InputHTMLAttributes } from "react";
+import { Check } from "lucide-react";
+
+import { cn } from "@/lib/cn";
+
+export interface CheckboxProps
+  extends Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "size"> {
+  /** Marks the field as invalid (drives aria + styling). */
+  invalid?: boolean;
+}
+
+/**
+ * Checkbox (Phase 9.5, B2) — dependency-free, built on a native checkbox for
+ * full a11y (focus, keyboard, form participation). The visible box + check are
+ * rendered via peer-checked; the input itself is visually hidden but reachable.
+ */
+export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Checkbox(
+  { className, invalid, disabled, ...props },
+  ref,
+) {
+  return (
+    <span className={cn("relative inline-flex", className)}>
+      <input
+        ref={ref}
+        type="checkbox"
+        disabled={disabled}
+        aria-invalid={invalid ? true : undefined}
+        className={cn(
+          "peer absolute inset-0 z-base m-0 h-5 w-5 cursor-pointer appearance-none rounded-button opacity-0",
+          "disabled:cursor-not-allowed",
+        )}
+        {...props}
+      />
+      {/* The box is a sibling of the peer input (so peer-checked applies).
+          The nested check icon reacts via the box's peer-checked state. */}
+      <span
+        aria-hidden
+        className={cn(
+          "flex h-5 w-5 items-center justify-center rounded-button border-2 border-input bg-card transition-colors duration-fast ease-standard",
+          "peer-checked:border-primary peer-checked:bg-primary",
+          "peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background",
+          // Show the check when the peer input is checked.
+          "[&>svg]:opacity-0 peer-checked:[&>svg]:opacity-100",
+          invalid && "border-danger",
+          disabled && "opacity-50",
+        )}
+      >
+        <Check className="h-3.5 w-3.5 text-primary-foreground" />
+      </span>
+    </span>
+  );
+});

@@ -22,10 +22,10 @@ export interface DrawerContentProps {
 export function DrawerContent({ children, className, title, description }: DrawerContentProps) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm data-[state=open]:animate-fade-in" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-modal bg-black/50 backdrop-blur-sm data-[state=open]:animate-fade-in" />
       <DialogPrimitive.Content
         className={cn(
-          "fixed inset-x-0 bottom-0 z-50 grid w-full gap-4 rounded-t-xl border border-border bg-card p-6 pb-8 shadow-lg",
+          "fixed inset-x-0 bottom-0 z-modal grid w-full gap-4 rounded-t-dialog border border-border bg-card p-6 pb-8 shadow-lg",
           "data-[state=open]:animate-slide-up",
           "max-h-[90vh] overflow-y-auto",
           className,
@@ -53,7 +53,7 @@ export function DrawerContent({ children, className, title, description }: Drawe
           </div>
           <DialogPrimitive.Close
             aria-label="Close"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-button text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X className="h-4 w-4" />
           </DialogPrimitive.Close>

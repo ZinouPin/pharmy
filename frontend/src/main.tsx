@@ -2,6 +2,14 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import * as Sentry from "@sentry/react";
 
+// Inter — self-hosted via @fontsource (Phase 9.5, D3). Previously the Tailwind
+// stack referenced Inter but it was never loaded, so the app fell back to
+// Segoe UI / system fonts. Weights 400/500/600/700 cover the whole UI.
+import "@fontsource/inter/400.css";
+import "@fontsource/inter/500.css";
+import "@fontsource/inter/600.css";
+import "@fontsource/inter/700.css";
+
 import "@/styles/globals.css";
 import { App } from "@/app";
 

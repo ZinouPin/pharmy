@@ -4,12 +4,31 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0ea5e9" />
+    <meta name="theme-color" content="#10B981" />
     <meta
       name="description"
       content="Pharmy — connect patients with pharmacies. Post a prescription, get responses from verified pharmacists."
     />
     <title>Pharmy</title>
+    <!--
+      No-flash theme bootstrap (Phase 9.5). Runs synchronously before React so
+      the `.dark` class (and thus the dark token set) is applied on first paint,
+      preventing a flash of the wrong theme. Reads the persisted choice from
+      localStorage, falling back to the OS preference. Kept inline + dependency
+      free so it cannot be delayed by script loading.
+    -->
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem("pharmy-theme");
+          var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var dark = stored ? stored === "dark" : prefersDark;
+          if (dark) document.documentElement.classList.add("dark");
+        } catch (e) {
+          /* localStorage may be unavailable (private mode) — default to light. */
+        }
+      })();
+    </script>
   </head>
   <body class="h-full">
     <div id="root" class="h-full"></div>
