@@ -460,38 +460,53 @@ export function RedactionEditor({
         </div>
       </div>
 
-      {/* Image + overlay. The container is the pointer surface for draws.
-          The image uses object-contain so the WHOLE photo is always visible
-          (never cropped/zoomed). When the image aspect ratio differs from the
-          container's, object-contain letterboxes it — the letterbox math in
-          getViewport()/toImageCoords()/toStyle() accounts for that offset so
-          drawn boxes land on exactly the pixels they visually cover, both in
-          the editor and in the final redacted canvas. Do NOT switch to
-          object-cover: it crops the image and the two views (editor vs
-          redactToBlob) diverge. */}
-      <div
-        ref={containerRef}
-        className="relative w-full touch-none select-none overflow-hidden rounded-lg border border-border bg-muted/30"
-        style={{ maxHeight: "24rem" }}
-        onPointerDown={beginDraw}
-        onPointerMove={onPointerMove}
-        onPointerUp={endGesture}
-        onPointerCancel={endGesture}
-      >
-        {/* eslint-disable-next-line jsx-a11y/img-redundant-alt -- descriptive alt */}
-        <img
-          src={imageUrl}
-          alt={t("patient.newRequest.redaction.originalAlt")}
-          draggable={false}
-          // pointer-events-none so the image never becomes the pointer target —
-          // the container handles all draw gestures. Without this, a click on
-          // the photo sets e.target = <img>, which (before the guard fix) would
-          // abort the draw. Keeping it makes the surface behave as one canvas.
-          style={{ pointerEvents: "none" }}
-          className="block max-h-96 w-full select-none object-contain"
-        />
-        {/* Existing zones */}
-        {zones.map((z, i) => (
+      {/* Image + overlay.
+          The OUTER div is a full-width flex frame that centers the editing
+          surface. The INNER div (containerRef) is the actual pointer surface
+          and it SHRINK-WRAPS the image (inline-block / fit-content), so its
+          getBoundingClientRect() always equals the image's rendered rect.
+          That means there is no letterbox offset to reverse-compute: a click
+          at the surface's top-left corner maps directly to source pixel (0,0),
+          and a click at the bottom-right maps to (imgW, imgH). This is what
+          makes drawn boxes land exactly on the pixels they cover, both in the
+          editor and in the final redacted canvas — regardless of the image's
+          natural size or EXIF orientation.
+
+          Do NOT switch the <img> to `w-full`: that forces the element to the
+          full container width, upscaling small photos (the "zoomed" symptom)
+          and introducing letterbox padding whose centering the offset math in
+          getViewport() then has to undo. Keep `max-w-full` so the image is
+          only ever downscaled (never upscaled) and the surface hugs it. */}
+      <div className="flex justify-center">
+        <div
+          ref={containerRef}
+          className="relative inline-block max-w-full touch-none select-none overflow-hidden rounded-lg border border-border bg-muted/30"
+          style={{ maxHeight: "24rem" }}
+          onPointerDown={beginDraw}
+          onPointerMove={onPointerMove}
+          onPointerUp={endGesture}
+          onPointerCancel={endGesture}
+        >
+          {/* eslint-disable-next-line jsx-a11y/img-redundant-alt -- descriptive alt */}
+          <img
+            src={imageUrl}
+            alt={t("patient.newRequest.redaction.originalAlt")}
+            draggable={false}
+            // pointer-events-none so the image never becomes the pointer target —
+            // the surface handles all draw gestures. Without this, a click on the
+            // photo sets e.target = <img>, which (before the guard fix) would
+            // abort the draw. Keeping it makes the surface behave as one canvas.
+            // imageOrientation: from-image is the modern default but set
+            // explicitly so EXIF-rotated phone photos render in their correct
+            // orientation AND naturalWidth/Height match what the user sees.
+            style={{
+              pointerEvents: "none",
+              imageOrientation: "from-image",
+            }}
+            className="block max-h-96 max-w-full select-none"
+          />
+          {/* Existing zones */}
+          {zones.map((z, i) => (
           <button
             key={i}
             type="button"
@@ -585,6 +600,7 @@ export function RedactionEditor({
             style={draftStyle}
           />
         ) : null}
+        </div>
       </div>
 
       <p className="text-xs text-muted-foreground">

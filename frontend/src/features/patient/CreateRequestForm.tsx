@@ -174,6 +174,15 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
   // only ever receives the redacted File (not the original).
   const onConfirmRedaction = (redacted: File) => {
     setValue("image", redacted, { shouldValidate: true });
+    // Clear the original FIRST so the dropzone's `file` prop resolves to the
+    // redacted File (via `imageFile`). If we cleared it after reset(), there'd
+    // be a render where `pickedOriginal` is still set and `redaction.status`
+    // is "idle" — the dropzone would render redactionSlot → <RedactionPreview
+    // status="idle"> which returns null, so the redacted preview would briefly
+    // vanish (the "redacted image disappears on click" bug). Both state
+    // updates are batched in the same React 18 transition, so the dropzone
+    // transitions directly from editing → showing the redacted File.
+    setPickedOriginal(null);
     redaction.reset();
   };
 
