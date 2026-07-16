@@ -466,11 +466,18 @@ export function RedactionEditor({
           container's, object-contain letterboxes it — the letterbox math in
           getViewport()/toImageCoords()/toStyle() accounts for that offset so
           drawn boxes land on exactly the pixels they visually cover, both in
-          the editor and in the final redacted canvas. Do NOT switch to
-          object-cover (crops the image) or to a shrink-wrap inline-block +
-          overflow-hidden + maxHeight combo (the max-height clips the image
-          top/bottom and the inline-block width resolution upscales it — both
-          observed in the wild).
+          the editor and in the final redacted canvas.
+
+          CRITICAL: do NOT put maxHeight + overflow-hidden on THIS container.
+          A portrait phone photo rendered at w-full is taller than the
+          container; if the container caps its own height (maxHeight: 24rem)
+          AND clips (overflow-hidden), the bottom of the photo is cropped and
+          the photo looks "zoomed". The image's own max-h-96 controls the
+          height; the container simply shrinks to fit. This matches the
+          ImageDropzone preview styling (max-h-80, no container maxHeight)
+          which renders correctly. overflow-hidden IS kept so zone boxes that
+          extend past the image edges don't leak — but without a maxHeight
+          there's nothing to clip.
 
           EXIF orientation is normalised UPSTREAM in useRedactPrescription
           (createImageBitmap with imageOrientation: "from-image" → canvas →
@@ -480,7 +487,6 @@ export function RedactionEditor({
       <div
         ref={containerRef}
         className="relative w-full touch-none select-none overflow-hidden rounded-lg border border-border bg-muted/30"
-        style={{ maxHeight: "24rem" }}
         onPointerDown={beginDraw}
         onPointerMove={onPointerMove}
         onPointerUp={endGesture}
