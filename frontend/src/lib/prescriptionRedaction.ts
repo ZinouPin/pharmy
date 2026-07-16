@@ -73,25 +73,37 @@ export function stripTashkeel(s: string): string {
 
 /**
  * Canonicalise an Arabic token for label matching: NFC-compose, strip
- * tashkeel, and collapse all alef variants (إ أ آ ٵ ا) to plain ا.
+ * tashkeel, strip the bidirectional control marks Tesseract wraps around
+ * RTL text, and collapse all alef variants (إ أ آ ٵ ا) to plain ا.
  *
- * Why: the same printed word can arrive from OCR in several Unicode shapes:
+ * Why: the same printed word can arrive from OCR in several shapes:
  *  - Precomposed vs decomposed (NFC vs NFD). Tesseract sometimes emits the
  *    decomposed form, e.g. إسم as U+0627 + U+0655 (bare alef + hamza-below)
  *    instead of the single codepoint U+0625. A regex on the precomposed form
  *    silently misses the decomposed one.
+ *  - Bidirectional control marks. Tesseract embeds invisible U+200E
+ *    (LEFT-TO-RIGHT MARK) and U+200F (RIGHT-TO-LEFT MARK) — and occasionally
+ *    the isolating pairs U+202A–U+202E / U+2066–U+2069 — around nearly every
+ *    Arabic word so renderers lay it out correctly. These are INVISIBLE to
+ *    humans but break `^...$` anchored regexes: "المريض\u200E" does NOT match
+ *    /^المريض$/. This was the bug that made auto-detection say "couldn't find
+ *    a name field" on prescriptions where المريض was plainly visible — OCR
+ *    returned the word, the trailing LRM killed the match.
  *  - OCR alef-confusion: the model frequently drops or swaps the hamza on
  *    alef, returning اسم/إسم/أسم interchangeably for the same printed word.
  *
- * Collapsing every alef variant to plain ا makes one canonical pattern match
- * every spelling, every Unicode form, and the common OCR misreads. This is
- * the standard first step in Arabic text normalisation.
+ * Stripping the bidi marks (→ empty string, NOT alef) and then collapsing
+ * the alef variants (→ ا) makes one canonical pattern match every spelling,
+ * every Unicode form, every bidi-wrapped variant, and the common OCR
+ * misreads. This is the standard Arabic text normalisation pipeline.
  */
 export function normalizeArabic(s: string): string {
-  return stripTashkeel(s.normalize("NFC")).replace(
-    /[\u0622\u0623\u0625\u0671\u0672\u0673\u0675]/g,
-    "\u0627",
-  );
+  return stripTashkeel(s.normalize("NFC"))
+    .replace(
+      /[\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g,
+      "",
+    )
+    .replace(/[\u0622\u0623\u0625\u0671\u0672\u0673\u0675]/g, "\u0627");
 }
 
 /**

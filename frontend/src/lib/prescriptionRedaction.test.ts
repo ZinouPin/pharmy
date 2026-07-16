@@ -6,6 +6,7 @@ import {
   isArabicLabelToken,
   isArabicNamePhrase,
   normalize,
+  normalizeArabic,
   redactToBlob,
   stripTashkeel,
   type OcrWord,
@@ -154,6 +155,29 @@ describe("isArabicLabelToken", () => {
     // every variant must match the same canonical pattern.
     expect(isArabicLabelToken("أسماء")).toBe(true); // hamza-on-top misread
     expect(isArabicLabelToken("إسماء")).toBe(true); // hamza-below misread
+  });
+
+  it("matches labels wrapped in Tesseract's bidirectional control marks", () => {
+    // Regression (the bug the user actually hit): Tesseract embeds invisible
+    // U+200E (LEFT-TO-RIGHT MARK) and U+200F (RIGHT-TO-LEFT MARK) around
+    // nearly every Arabic word so renderers lay it out correctly. These are
+    // invisible to humans but break /^...$/ anchored regexes: "المريض\u200E"
+    // does NOT match /^المريض$/, so auto-detection said "couldn't find a name
+    // field" on prescriptions where المريض was plainly visible. Verified
+    // against a real prescription: OCR returned "المريض" + trailing LRM at
+    // 41% confidence, the matcher missed it because of the trailing mark.
+    // The fix strips U+200E/200F (and the bidi-isolate pairs) in
+    // normalizeArabic before matching. These strings mirror the exact bytes
+    // Tesseract produced.
+    const LRM = "\u200E";
+    const RLM = "\u200F";
+    expect(isArabicLabelToken(`المريض${LRM}`)).toBe(true); // trailing LRM (the actual failure)
+    expect(isArabicLabelToken(`${RLM}المريض${LRM}`)).toBe(true); // wrapped
+    expect(isArabicLabelToken(`${RLM}إسم${LRM}`)).toBe(true);
+    // Bidi isolating pairs (rare but emitted by some Tesseract builds).
+    const FSI = "\u2068";
+    const PDI = "\u2069";
+    expect(isArabicLabelToken(`${FSI}اللقب${PDI}`)).toBe(true);
   });
 
   it("accepts the patient synonyms (المريض / مريض + plurals)", () => {
