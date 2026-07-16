@@ -72,18 +72,43 @@ export function stripTashkeel(s: string): string {
 }
 
 /**
+ * Canonicalise an Arabic token for label matching: NFC-compose, strip
+ * tashkeel, and collapse all alef variants (إ أ آ ٵ ا) to plain ا.
+ *
+ * Why: the same printed word can arrive from OCR in several Unicode shapes:
+ *  - Precomposed vs decomposed (NFC vs NFD). Tesseract sometimes emits the
+ *    decomposed form, e.g. إسم as U+0627 + U+0655 (bare alef + hamza-below)
+ *    instead of the single codepoint U+0625. A regex on the precomposed form
+ *    silently misses the decomposed one.
+ *  - OCR alef-confusion: the model frequently drops or swaps the hamza on
+ *    alef, returning اسم/إسم/أسم interchangeably for the same printed word.
+ *
+ * Collapsing every alef variant to plain ا makes one canonical pattern match
+ * every spelling, every Unicode form, and the common OCR misreads. This is
+ * the standard first step in Arabic text normalisation.
+ */
+export function normalizeArabic(s: string): string {
+  return stripTashkeel(s.normalize("NFC")).replace(
+    /[\u0622\u0623\u0625\u0671\u0672\u0673\u0675]/g,
+    "\u0627",
+  );
+}
+
+/**
  * True if a single OCR token is an Arabic "name" label (الاسم / اسم / اللقب /
  * المريض …).
  *
  * Covers the spellings seen on real Algerian prescriptions: with and without
  * the definite article (ال), with and without hamza (إسم vs اسم), and the
  * "patient" synonyms (المريض / مريض) which many templates use as the column
- * header where the name is written.
+ * header where the name is written. Matching is done AFTER alef-normalisation
+ * (see normalizeArabic), so decomposed-Unicode forms and OCR alef-confusion
+ * both match the same canonical pattern.
  */
 export function isArabicLabelToken(text: string): boolean {
   if (!text) return false;
-  const t = stripTashkeel(text);
-  return /^(الاسم|الإسم|الاسماء|اسم|إسم|اللقب|الالقاب|لقب|أسماء|المريض|المرضى|مريض|مرضى)$/.test(t);
+  const t = normalizeArabic(text);
+  return /^(الاسم|الاسماء|اسم|اللقب|الالقاب|لقب|اسماء|المريض|المرضى|مريض|مرضى)$/.test(t);
 }
 
 /**
@@ -91,19 +116,18 @@ export function isArabicLabelToken(text: string): boolean {
  * الاسم واللقب ("the first name and the surname"). Used to merge a
  * two-token label into one redaction zone.
  *
- * Handles both hamza spellings (الاسم / الإسم + اسم / إسم).
+ * Matching is done AFTER alef-normalisation (see normalizeArabic): hamza
+ * variants (الاسم / الإسم + اسم / إسم) all collapse to plain ا, so a single
+ * canonical comparison covers every spelling, every Unicode form, and the
+ * common OCR alef-confusion.
  */
 export function isArabicNamePhrase(a: string, b: string): boolean {
   if (!a || !b) return false;
-  const ta = stripTashkeel(a);
-  const tb = stripTashkeel(b);
+  const ta = normalizeArabic(a);
+  const tb = normalizeArabic(b);
   if (ta === "الاسم" && /^و?اللقب$/.test(tb)) return true;
-  if (ta === "الإسم" && /^و?اللقب$/.test(tb)) return true;
   if (ta === "اسم" && /^و?اللقب$/.test(tb)) return true;
-  if (ta === "إسم" && /^و?اللقب$/.test(tb)) return true;
   if (ta === "اسم" && /^و?لقب$/.test(tb)) return true;
-  if (ta === "إسم" && /^اللقب$/.test(tb)) return true;
-  if (ta === "إسم" && /^و?لقب$/.test(tb)) return true;
   return false;
 }
 

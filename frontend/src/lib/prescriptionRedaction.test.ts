@@ -135,6 +135,27 @@ describe("isArabicLabelToken", () => {
     expect(isArabicLabelToken("إسم")).toBe(true);
   });
 
+  it("matches the DECOMPOSED Unicode form Tesseract sometimes emits", () => {
+    // Regression: Tesseract can return إسم in NFD form (bare alef U+0627 +
+    // hamza-below U+0655 + س م) instead of the precomposed codepoint U+0625.
+    // An exact-precomposed regex silently misses it, so auto-detection fails
+    // even though the printed word is plainly "إسم". Alef-normalisation
+    // collapses both forms to plain ا before matching, so both must pass.
+    const decomposedIsm = "إسم".normalize("NFD");
+    expect(decomposedIsm).not.toBe("إسم"); // sanity: it really is a different byte sequence
+    expect(isArabicLabelToken(decomposedIsm)).toBe(true);
+
+    const decomposedAlIsm = "الإسم".normalize("NFD");
+    expect(isArabicLabelToken(decomposedAlIsm)).toBe(true);
+  });
+
+  it("survives OCR alef-confusion (أسماء / إسماء read for اسماء)", () => {
+    // OCR frequently swaps/drops the hamza on alef. After alef-normalisation
+    // every variant must match the same canonical pattern.
+    expect(isArabicLabelToken("أسماء")).toBe(true); // hamza-on-top misread
+    expect(isArabicLabelToken("إسماء")).toBe(true); // hamza-below misread
+  });
+
   it("accepts the patient synonyms (المريض / مريض + plurals)", () => {
     expect(isArabicLabelToken("المريض")).toBe(true);
     expect(isArabicLabelToken("مريض")).toBe(true);
