@@ -141,13 +141,29 @@ export function useRedactPrescription(): UseRedactPrescriptionResult {
         let image: HTMLImageElement | null = null;
         let originalUrl: string | null = null;
         try {
-          // 1. Load the original into an Image via a same-origin object URL.
-          originalUrl = URL.createObjectURL(file);
+          // 1. NORMALISE EXIF ORIENTATION FIRST. Phone photos are commonly
+          //    captured in sensor-native orientation (landscape) with an EXIF
+          //    "rotate" flag. The DOM <img> honours that flag and displays the
+          //    photo upright, but `image.naturalWidth/Height`, Tesseract OCR,
+          //    and the `redactToBlob` canvas all operate on the RAW un-rotated
+          //    pixels. That mismatch is exactly the "redaction box lands in the
+          //    wrong place" bug on portrait phone photos: the editor shows the
+          //    photo upright while the zones are computed against the sideways
+          //    pixel grid.
+          //
+          //    The fix: bake the orientation into the pixels ONCE, up front, by
+          //    decoding with `imageOrientation: "from-image"` and rasterising
+          //    to a fresh canvas. From here on every consumer (the editor's
+          //    displayed <img>, naturalWidth/Height, OCR, and the final
+          //    redactToBlob canvas) shares ONE coordinate system — the upright
+          //    one the user actually sees.
+          originalUrl = await normaliseOrientation(file);
           image = await loadImage(originalUrl);
           imageRef.current = image;
           // Capture the natural dimensions in locals for synchronous use below,
           // AND mirror them into state so <RedactionEditor> (rendered in the
-          // editing phase) can pick them up.
+          // editing phase) can pick them up. Post-normalisation these are the
+          // UPRIGHT dimensions, matching what the editor renders.
           const natW = image.naturalWidth;
           const natH = image.naturalHeight;
           setImgW(natW);
@@ -283,4 +299,71 @@ function loadImage(url: string): Promise<HTMLImageElement> {
     img.onerror = () => reject(new Error("image-load-failed"));
     img.src = url;
   });
+}
+
+/**
+ * Decode `file` with EXIF orientation baked into the pixels and return a
+ * fresh object URL to the normalised image (JPEG).
+ *
+ * Phone photos are typically captured in sensor-native orientation with an
+ * EXIF "rotate 90°/270°" flag. The DOM `<img>` honours that flag (via the
+ * CSS default `image-orientation: from-image`) and renders the photo upright,
+ * but `naturalWidth`/`naturalHeight`, Tesseract OCR, and the
+ * `redactToBlob` canvas all read the RAW un-rotated pixel buffer. That
+ * mismatch makes auto-detected redaction zones land in the wrong place AND
+ * makes the editor's displayed photo appear stretched/distorted relative to
+ * its layout box.
+ *
+ * Decoding via `createImageBitmap({ imageOrientation: "from-image" })` and
+ * rasterising the bitmap to a canvas produces pixels that are ALREADY upright.
+ * Re-encoding those pixels as JPEG drops the EXIF orientation flag (the
+ * orientation is now in the pixel grid itself), so every downstream consumer
+ * — the editor's `<img>`, `naturalWidth`/`Height`, OCR, and the final
+ * `redactToBlob` canvas — shares ONE coordinate system: the upright one the
+ * user actually sees.
+ *
+ * Falls back to the raw object URL when `createImageBitmap` is unavailable
+ * (very old browsers) or the bitmap path throws — in that case we prefer a
+ * working (if mis-oriented) upload over a hard failure. The caller's catch
+ * block handles subsequent load/OCR errors.
+ */
+async function normaliseOrientation(file: File): Promise<string> {
+  if (typeof createImageBitmap !== "function") {
+    return URL.createObjectURL(file);
+  }
+  try {
+    const bitmap = await createImageBitmap(file, {
+      imageOrientation: "from-image",
+    });
+    try {
+      // Paint the upright bitmap to a canvas and re-encode as JPEG. Reusing
+      // the original mime (PNG for screenshots) would avoid one lossy
+      // re-encode; we still pick JPEG because (a) the downstream redactToBlob
+      // already targets JPEG and (b) phone photos are JPEG anyway.
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        // No 2D context — fall back to the raw file (rare).
+        return URL.createObjectURL(file);
+      }
+      // White background so JPEG has no black halo on any alpha edges.
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0);
+      const blob: Blob | null = await new Promise((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", 0.95),
+      );
+      if (!blob) return URL.createObjectURL(file);
+      return URL.createObjectURL(blob);
+    } finally {
+      bitmap.close?.();
+    }
+  } catch {
+    // createImageBitmap can reject on odd/corrupt inputs or in environments
+    // that don't honour imageOrientation. Fall back to the raw file URL so
+    // the flow still functions (orientation may be off, but upload works).
+    return URL.createObjectURL(file);
+  }
 }
