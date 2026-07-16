@@ -128,6 +128,20 @@ describe("isArabicLabelToken", () => {
     expect(isArabicLabelToken("لقب")).toBe(true);
   });
 
+  it("accepts hamza-spelling variants (الإسم / إسم)", () => {
+    // Hamza after the lam (الإسم) and the bare hamza form (إسم) are both
+    // common on Algerian prescriptions; both must be redacted.
+    expect(isArabicLabelToken("الإسم")).toBe(true);
+    expect(isArabicLabelToken("إسم")).toBe(true);
+  });
+
+  it("accepts the patient synonyms (المريض / مريض + plurals)", () => {
+    expect(isArabicLabelToken("المريض")).toBe(true);
+    expect(isArabicLabelToken("مريض")).toBe(true);
+    expect(isArabicLabelToken("المرضى")).toBe(true);
+    expect(isArabicLabelToken("مرضى")).toBe(true);
+  });
+
   it("rejects non-label tokens", () => {
     expect(isArabicLabelToken("محمد")).toBe(false); // a name, not a label
     expect(isArabicLabelToken("")).toBe(false);
@@ -139,6 +153,11 @@ describe("isArabicNamePhrase", () => {
   it("recognises الاسم واللقب (first name and surname)", () => {
     expect(isArabicNamePhrase("الاسم", "واللقب")).toBe(true);
     expect(isArabicNamePhrase("الاسم", "اللقب")).toBe(true);
+  });
+
+  it("recognises the hamza-spelling variant الإسم واللقب", () => {
+    expect(isArabicNamePhrase("الإسم", "واللقب")).toBe(true);
+    expect(isArabicNamePhrase("الإسم", "اللقب")).toBe(true);
   });
 
   it("recognises اسم + لقب variants", () => {
@@ -192,6 +211,18 @@ describe("detectNameZones — French", () => {
     const zones = detectNameZones(words, IMG_W, IMG_H);
     expect(zones).toHaveLength(1);
   });
+
+  it("detects the 'patient' header (bilingual templates)", () => {
+    // Many Algerian templates print "Patient" (FR/EN) as the column header
+    // where the name is written, instead of / alongside "Nom".
+    const words = [
+      word("Patient", 100, 200, 260, 250),
+      word("Benali", 280, 200, 420, 250),
+    ];
+    const zones = detectNameZones(words, IMG_W, IMG_H);
+    expect(zones).toHaveLength(1);
+    expect(zones[0]!.source).toContain("FR:");
+  });
 });
 
 describe("detectNameZones — Arabic", () => {
@@ -222,6 +253,25 @@ describe("detectNameZones — Arabic", () => {
     const zones = detectNameZones(words, IMG_W, IMG_H);
     // الاسم is still matched as a single-token label; واللقب alone is not a label.
     expect(zones).toHaveLength(1);
+  });
+
+  it("detects the patient synonyms المريض / مريض", () => {
+    const wordsPatient = [
+      word("المريض", 600, 200, 760, 250),
+      word("محمد", 780, 200, 900, 250),
+    ];
+    expect(detectNameZones(wordsPatient, IMG_W, IMG_H)).toHaveLength(1);
+
+    const wordsBare = [word("مريض", 600, 200, 760, 250)];
+    expect(detectNameZones(wordsBare, IMG_W, IMG_H)).toHaveLength(1);
+  });
+
+  it("detects the hamza-spelling variants الإسم / إسم", () => {
+    const wordsArticle = [word("الإسم", 600, 200, 760, 250)];
+    expect(detectNameZones(wordsArticle, IMG_W, IMG_H)).toHaveLength(1);
+
+    const wordsBare = [word("إسم", 600, 200, 760, 250)];
+    expect(detectNameZones(wordsBare, IMG_W, IMG_H)).toHaveLength(1);
   });
 });
 

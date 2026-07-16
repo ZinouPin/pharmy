@@ -71,24 +71,36 @@ export function stripTashkeel(s: string): string {
   return s.replace(/[\u064B-\u065F\u0670]/g, "");
 }
 
-/** True if a single OCR token is an Arabic "name" label (الاسم / اسم / اللقب…). */
+/**
+ * True if a single OCR token is an Arabic "name" label (الاسم / اسم / اللقب /
+ * المريض …).
+ *
+ * Covers the spellings seen on real Algerian prescriptions: with and without
+ * the definite article (ال), with and without hamza (إسم vs اسم), and the
+ * "patient" synonyms (المريض / مريض) which many templates use as the column
+ * header where the name is written.
+ */
 export function isArabicLabelToken(text: string): boolean {
   if (!text) return false;
   const t = stripTashkeel(text);
-  return /^(الاسم|الاسماء|اسم|إسم|اللقب|الالقاب|لقب|أسماء)$/.test(t);
+  return /^(الاسم|الإسم|الاسماء|اسم|إسم|اللقب|الالقاب|لقب|أسماء|المريض|المرضى|مريض|مرضى)$/.test(t);
 }
 
 /**
  * True if two adjacent Arabic tokens form a "name" phrase such as
  * الاسم واللقب ("the first name and the surname"). Used to merge a
  * two-token label into one redaction zone.
+ *
+ * Handles both hamza spellings (الاسم / الإسم + اسم / إسم).
  */
 export function isArabicNamePhrase(a: string, b: string): boolean {
   if (!a || !b) return false;
   const ta = stripTashkeel(a);
   const tb = stripTashkeel(b);
   if (ta === "الاسم" && /^و?اللقب$/.test(tb)) return true;
+  if (ta === "الإسم" && /^و?اللقب$/.test(tb)) return true;
   if (ta === "اسم" && /^و?اللقب$/.test(tb)) return true;
+  if (ta === "إسم" && /^و?اللقب$/.test(tb)) return true;
   if (ta === "اسم" && /^و?لقب$/.test(tb)) return true;
   if (ta === "إسم" && /^اللقب$/.test(tb)) return true;
   if (ta === "إسم" && /^و?لقب$/.test(tb)) return true;
@@ -103,15 +115,17 @@ export function isArabicNamePhrase(a: string, b: string): boolean {
  * Mirrors the prototype's `computeAutoBoxes` matching logic, returning the
  * zones to redact instead of drawing them. Handles:
  *  - French labels: `Nom`, `Prénom`, and OCR typos (`norn`, `prenon`, …).
- *  - Arabic single-token labels: `الاسم`, `اسم`, `اللقب`, …
+ *  - The `patient` / `patiente` header (bilingual templates).
+ *  - Arabic single-token labels: `الاسم` / `الإسم`, `اسم` / `إسم`, `اللقب`,
+ *    and the patient synonyms `المريض` / `مريض` (+ plurals).
  *  - Arabic two-token phrases: `الاسم واللقب` (merged into one zone).
  *  - A synthetic "Nom" box above a detected "Prénom" — many templates print
  *    Nom/Prénom on adjacent lines and OCR misses the Nom label; we recover
  *    it by projecting one line-height above the Prénom box.
  *
- * Returns an empty array when no name label is found — the caller MUST treat
- * that as "automatic redaction failed" and block the upload (never sending
- * the original image).
+ * Returns an empty array when no name label is found — the caller treats
+ * that as "no auto-detected zones" and routes the user to the manual draw
+ * editor (never sending the original image).
  */
 export function detectNameZones(
   words: OcrWord[],
@@ -122,7 +136,9 @@ export function detectNameZones(
   const matched: Match[] = [];
   const consumed = new Set<number>();
 
-  // Pass 1 — French labels (Nom / Prénom + OCR typos).
+  // Pass 1 — French / Latin labels (Nom / Prénom + OCR typos, and "patient").
+  // "patient" is included because many bilingual Algerian templates use it as
+  // the column header where the name is written (alongside or instead of Nom).
   words.forEach((w, idx) => {
     const n = normalize(w.text);
     if (
@@ -142,6 +158,9 @@ export function detectNameZones(
       n === "prenorn" ||
       /^prenom/.test(n)
     ) {
+      matched.push({ word: w, kind: "fr" });
+      consumed.add(idx);
+    } else if (n === "patient" || n === "patiente" || n === "patients") {
       matched.push({ word: w, kind: "fr" });
       consumed.add(idx);
     }
