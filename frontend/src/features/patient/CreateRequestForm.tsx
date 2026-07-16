@@ -11,6 +11,7 @@ import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { ProgressBar } from "@/components/ui/progress";
 import { ImageDropzone } from "@/components/patient/image-dropzone";
+import { RedactionEditor } from "@/components/patient/RedactionEditor";
 import { RedactionPreview } from "@/components/patient/RedactionPreview";
 import { WilayaMultiSelect } from "@/components/ui/wilaya-multi-select";
 import { useCreateRequest } from "@/hooks/usePatientRequests";
@@ -162,13 +163,18 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
       return;
     }
     // Privacy gate: route the picked file through redaction. Only the
-    // redacted File reaches the form's `image` value (via onRedacted below);
+    // redacted File reaches the form's `image` value (via confirm() below);
     // the original is never set into the form and never uploaded.
     setPickedOriginal(file);
     setValue("image", null, { shouldValidate: true });
-    redaction.redact(file, (redacted) => {
-      setValue("image", redacted, { shouldValidate: true });
-    });
+    redaction.redact(file);
+  };
+
+  // Called by the <RedactionEditor> on Confirm. Wraps setValue so the form
+  // only ever receives the redacted File (not the original).
+  const onConfirmRedaction = (redacted: File) => {
+    setValue("image", redacted, { shouldValidate: true });
+    redaction.reset();
   };
 
   // While redaction is running, the upload must stay disabled — the form's
@@ -251,13 +257,25 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
         previewAlt={t("patient.newRequest.previewAlt")}
         redactionSlot={
           pickedOriginal ? (
-            <RedactionPreview
-              status={redaction.status}
-              progress={redaction.progress}
-              redactedUrl={redaction.redactedUrl}
-              error={redaction.error}
-              onRetake={() => onFileChange(null)}
-            />
+            redaction.status === "editing" ? (
+              <RedactionEditor
+                imageUrl={redaction.originalUrl ?? ""}
+                imgW={redaction.imgW}
+                imgH={redaction.imgH}
+                zones={redaction.zones}
+                onChange={redaction.setZones}
+                onConfirm={() =>
+                  redaction.confirm((redacted) => onConfirmRedaction(redacted))
+                }
+                onRetake={() => onFileChange(null)}
+              />
+            ) : (
+              <RedactionPreview
+                status={redaction.status}
+                progress={redaction.progress}
+                onRetake={() => onFileChange(null)}
+              />
+            )
           ) : undefined
         }
       />

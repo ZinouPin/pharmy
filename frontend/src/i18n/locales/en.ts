@@ -619,6 +619,20 @@ export const dictionary = {
         progress: "{percent}% — looking for name fields",
         success: "Personal information removed successfully.",
         successHint: "Only this redacted version is uploaded.",
+        // Banners rendered by <RedactionEditor> in the editing phase.
+        manualModeBanner:
+          "We couldn't find a name field automatically. Draw a box over the patient's name (and any other personal info) before uploading.",
+        autoDetectedBanner:
+          "We auto-detected the name fields. Review the boxes below — add, resize, or remove any you don't want shared.",
+        areaLabel: "Redaction area {n}",
+        deleteArea: "Delete this redaction",
+        originalAlt: "Original prescription photo",
+        dragHint:
+          "Drag on the photo to draw a redaction box. Use the corners to resize, or press Delete to remove.",
+        redacting: "Rendering redacted image…",
+        undo: "Undo",
+        clearAll: "Clear all",
+        confirmUpload: "Upload redacted",
         noNameDetectedTitle: "Couldn't redact automatically",
         noNameDetectedBody:
           "We couldn't find a clear name field to redact. Take a clearer, more head-on photo of the prescription and try again.",

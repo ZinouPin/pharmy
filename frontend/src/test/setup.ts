@@ -106,6 +106,63 @@ if (typeof Element !== "undefined" && typeof Element.prototype.scrollIntoView !=
   Element.prototype.scrollIntoView = () => {};
 }
 
+/* --------------------------- Pointer-capture stubs -------------------------- */
+// jsdom doesn't implement the pointer-capture API used by the redaction
+// editor's drag gesture. No-op it so unit tests don't throw. See AGENTS.md
+// ("test/setup.ts polyfills — ResizeObserver, scrollIntoView, pointer capture").
+if (typeof Element !== "undefined") {
+  const proto = Element.prototype as unknown as {
+    setPointerCapture?: (pointerId: number) => void;
+    releasePointerCapture?: (pointerId: number) => void;
+    hasPointerCapture?: (pointerId: number) => boolean;
+  };
+  if (typeof proto.setPointerCapture !== "function") {
+    proto.setPointerCapture = () => {};
+  }
+  if (typeof proto.releasePointerCapture !== "function") {
+    proto.releasePointerCapture = () => {};
+  }
+  if (typeof proto.hasPointerCapture !== "function") {
+    proto.hasPointerCapture = () => false;
+  }
+}
+
+/* --------------------- getBoundingClientRect default --------------------- */
+// jsdom's default getBoundingClientRect returns all-zero dimensions, which
+// makes the redaction editor's viewport math (cw/ch) collapse to 0. The
+// RedactionEditor tests document a 1000×800 default viewport; install it
+// here so individual tests don't have to. Individual tests (e.g. the
+// letterbox-mapping test) can still override per-element via vi.spyOn.
+if (typeof Element !== "undefined") {
+  const proto = Element.prototype as unknown as {
+    getBoundingClientRect?: () => DOMRect;
+  };
+  if (typeof proto.getBoundingClientRect === "function" && !(proto as { __viewportStubbed?: boolean }).__viewportStubbed) {
+    const original = proto.getBoundingClientRect;
+    proto.getBoundingClientRect = function (this: Element): DOMRect {
+      // Use the original when an element has been laid out (jsdom sets
+      // non-zero width/height when the element has children in the
+      // render tree). Fall back to the 1000×800 test viewport otherwise.
+      const rect = original.call(this);
+      if (rect.width > 0 || rect.height > 0) return rect;
+      return {
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        right: 1000,
+        bottom: 800,
+        width: 1000,
+        height: 800,
+        toJSON() {
+          return {};
+        },
+      } as DOMRect;
+    };
+    (proto as { __viewportStubbed?: boolean }).__viewportStubbed = true;
+  }
+}
+
 /* --------------------------- ReadableStream polyfill ------------------------ */
 // jsdom doesn't implement ReadableStream. The F7 SSE client uses it to parse
 // the notification stream; tests construct a Response whose body is a

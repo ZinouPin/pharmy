@@ -1,14 +1,12 @@
 /**
- * Inline redaction status + preview, shown in place of the plain image
- * preview while `useRedactPrescription` is active.
+ * Inline redaction status, shown in place of the picker while the OCR pass
+ * runs or the redact-to-blob step finalizes.
  *
- * Three states render here:
- *  - ocr-running / redacting → spinner + progress + "Analyzing…"
- *  - done → success banner + the redacted image preview
- *  - error → danger banner (no-name-detected / ocr-failed), upload blocked
+ * The hybrid state machine renders the <RedactionEditor> during the `editing`
+ * phase directly in the parent; this component handles the busy/done states
+ * and the retake control.
  *
- * The parent owns the Retake/Upload actions; this component just reports
- * status and shows the preview, calling the passed callbacks.
+ * The parent owns the file lifecycle; this component only renders status.
  */
 import { AlertTriangle, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
 
@@ -16,24 +14,17 @@ import { cn } from "@/lib/cn";
 import { ProgressBar } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
-import type {
-  RedactionError,
-  RedactionStatus,
-} from "@/hooks/useRedactPrescription";
+import type { RedactionStatus } from "@/hooks/useRedactPrescription";
 
 export interface RedactionPreviewProps {
   status: RedactionStatus;
   progress: number;
-  redactedUrl: string | null;
-  error: RedactionError | null;
   onRetake: () => void;
 }
 
 export function RedactionPreview({
   status,
   progress,
-  redactedUrl,
-  error,
   onRetake,
 }: RedactionPreviewProps) {
   const { t } = useI18n();
@@ -74,16 +65,6 @@ export function RedactionPreview({
             </p>
           </div>
         </div>
-        {redactedUrl ? (
-          <div className="overflow-hidden rounded-lg border border-border bg-muted/30">
-            {/* eslint-disable-next-line jsx-a11y/img-redundant-alt -- descriptive alt */}
-            <img
-              src={redactedUrl}
-              alt={t("patient.newRequest.redaction.redactedAlt")}
-              className="max-h-80 w-full object-contain"
-            />
-          </div>
-        ) : null}
         <Button type="button" variant="outline" size="sm" onClick={onRetake} leftIcon={<RefreshCw className="h-4 w-4" />}>
           {t("patient.newRequest.redaction.retake")}
         </Button>
@@ -92,14 +73,8 @@ export function RedactionPreview({
   }
 
   if (status === "error") {
-    const title =
-      error === "no-name-detected"
-        ? t("patient.newRequest.redaction.noNameDetectedTitle")
-        : t("patient.newRequest.redaction.ocrFailedTitle");
-    const body =
-      error === "no-name-detected"
-        ? t("patient.newRequest.redaction.noNameDetectedBody")
-        : t("patient.newRequest.redaction.ocrFailedBody");
+    const title = t("patient.newRequest.redaction.ocrFailedTitle");
+    const body = t("patient.newRequest.redaction.ocrFailedBody");
     return (
       <div
         className={cn(

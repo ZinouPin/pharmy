@@ -23,18 +23,37 @@ export interface OcrWord {
   bbox: { x0: number; y0: number; x1: number; y1: number };
 }
 
-/** A horizontal zone to black out (full image width). */
+/**
+ * A zone to black out.
+ *
+ * - Auto-detected zones (OCR match): only `y0`/`h` are set; `redactToBlob`
+ *   paints them as a full-width horizontal band edge-to-edge.
+ * - User-drawn (manual) zones: all four fields are set; `redactToBlob` paints
+ *   a box `[x0, x0+w] x [y0, y0+h]`. A malformed zone (only one of `x0`/`w`)
+ *   falls back to the full-width band — never a zero-width box.
+ */
 export interface RedactionZone {
   /** Top edge, clamped to [0, imgH]. */
   y0: number;
   /** Height in pixels (≥1). */
   h: number;
-  /** Debug label for which pattern matched (FR/AR + text). Not user-facing. */
+  /** Debug label for which pattern matched (FR/AR + text) or "manual". */
   source: string;
+  /** Left edge of a user-drawn box, in image pixels. Undefined = full-width. */
+  x0?: number;
+  /** Width of a user-drawn box, in image pixels. Undefined = full-width. */
+  w?: number;
 }
 
 /** Vertical padding (in line-heights) added above/below each matched label. */
 const VPAD = 5.0;
+
+/** Clamp a number to the inclusive range [lo, hi]. */
+export function clamp(v: number, lo: number, hi: number): number {
+  if (v < lo) return lo;
+  if (v > hi) return hi;
+  return v;
+}
 
 /* ----------------------------- text normalisers ----------------------------- */
 
@@ -310,7 +329,18 @@ export function redactToBlob(
       // on the same visual content even after downscaling.
       const y0 = Math.max(0, Math.round(z.y0 * scale));
       const zoneH = Math.max(1, Math.round(z.h * scale));
-      ctx.fillRect(0, y0, outW, zoneH);
+      // Manual user-drawn zones (both x0 and w present) paint a box;
+      // auto-detected zones (x0/w omitted) paint a full-width band. A
+      // malformed zone (only one of x0/w) falls back to the full-width
+      // band — never a zero-width box (defence in depth: a caller bug
+      // can't silently un-redact a row).
+      if (typeof z.x0 === "number" && typeof z.w === "number") {
+        const x0 = Math.max(0, Math.round(z.x0 * scale));
+        const zoneW = Math.max(1, Math.round(z.w * scale));
+        ctx.fillRect(x0, y0, zoneW, zoneH);
+      } else {
+        ctx.fillRect(0, y0, outW, zoneH);
+      }
     }
     canvas.toBlob(
       (blob) => {

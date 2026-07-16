@@ -110,8 +110,10 @@ describe("requestStateMachine", () => {
   });
 
   it("isDeadlinePassed flips at the deadline", () => {
-    expect(isDeadlinePassed({ ...base, expiresAt: at(1) })).toBe(false);
-    expect(isDeadlinePassed({ ...base, expiresAt: at(-1) })).toBe(true);
+    // 25ms cushion so Date.now() cannot advance past the deadline between the
+    // two `new Date()` reads on slow CI runners (jsdom + vmThreads pool).
+    expect(isDeadlinePassed({ ...base, expiresAt: at(25) })).toBe(false);
+    expect(isDeadlinePassed({ ...base, expiresAt: at(-25) })).toBe(true);
   });
 
   it("toRequestStateInput maps a full request correctly", () => {
