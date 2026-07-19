@@ -14,12 +14,15 @@ import type {
   PaginatedMedicationRequests,
   PharmacyResponseRead,
   RequestStatus,
+  RequestType,
   ResponseStatus,
 } from "@/types/domain";
 
 export interface SearchParams {
   search?: string;
   status?: RequestStatus;
+  /** Request type filter ("prescription" or "medication"). Omit for both. */
+  request_type?: RequestType;
   created_after?: string;
   created_before?: string;
   limit?: number;
@@ -36,6 +39,13 @@ export const requestsApi = {
     with_chifa: boolean;
     /** Prescription type chosen at creation ("full" or "specific"). */
     prescription_mode?: "full" | "specific";
+    /** Request type discriminator. Default "prescription" (the existing
+     *  flow). Set to "medication" for a medication-photo upload, which
+     *  triggers server-side AI validation. */
+    request_type?: RequestType;
+    /** When true, the request enters pending_manual_review for admin moderation.
+     *  Prescription-only — ignored for medication requests. */
+    manual_review?: boolean;
     wilaya_codes: string[];
   }): Promise<MedicationRequestRead> {
     const form = new FormData();
@@ -44,6 +54,12 @@ export const requestsApi = {
     form.set("with_chifa", payload.with_chifa ? "true" : "false");
     if (payload.prescription_mode) {
       form.set("prescription_mode", payload.prescription_mode);
+    }
+    if (payload.request_type) {
+      form.set("request_type", payload.request_type);
+    }
+    if (payload.manual_review) {
+      form.set("manual_review", "true");
     }
     // Repeated key for the list — FastAPI collects into a list[str].
     for (const code of payload.wilaya_codes) form.append("wilaya_codes", code);
@@ -68,6 +84,11 @@ export const requestsApi = {
     with_chifa: boolean;
     /** Prescription type chosen at creation ("full" or "specific"). */
     prescription_mode?: "full" | "specific";
+    /** Request type discriminator. Default "prescription". */
+    request_type?: RequestType;
+    /** When true, the request enters pending_manual_review for admin moderation.
+     *  Prescription-only — ignored for medication requests. */
+    manual_review?: boolean;
     wilaya_codes: string[];
     onProgress?: (progress: UploadProgress) => void;
     signal?: AbortSignal;
@@ -82,6 +103,10 @@ export const requestsApi = {
         ...(payload.prescription_mode
           ? { prescription_mode: payload.prescription_mode }
           : undefined),
+        ...(payload.request_type
+          ? { request_type: payload.request_type }
+          : undefined),
+        ...(payload.manual_review ? { manual_review: "true" } : undefined),
         // Repeated key — sent as one FormData part per code so FastAPI
         // collects it into ``list[str]``.
         wilaya_codes: payload.wilaya_codes,

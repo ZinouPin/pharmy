@@ -11,6 +11,7 @@ import { useAuth, LoginError } from "@/auth";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { ROLE_HOME } from "@/lib/domain";
@@ -123,7 +124,7 @@ export function SessionExpiredDialog() {
                 autoComplete="tel"
                 invalid={invalid}
                 aria-describedby={describedBy}
-                leftAdornment={<Phone className="h-4 w-4" />}
+                startIcon={<Phone className="h-4 w-4" />}
                 {...register("phone")}
               />
             )}
@@ -131,13 +132,12 @@ export function SessionExpiredDialog() {
 
           <Field label={t("auth.login.passwordLabel")} required error={errors.password?.message ? t(errors.password.message) : undefined}>
             {({ id, describedBy, invalid }) => (
-              <Input
+              <PasswordInput
                 id={id}
-                type="password"
                 autoComplete="current-password"
                 invalid={invalid}
                 aria-describedby={describedBy}
-                leftAdornment={<Lock className="h-4 w-4" />}
+                startIcon={<Lock className="h-4 w-4" />}
                 {...register("password")}
               />
             )}

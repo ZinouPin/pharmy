@@ -29,6 +29,9 @@ echo  ==================================
 echo.
 
 REM --- 1) Backend -------------------------------------------------------
+REM Kill any stale process on the backend port so we always get a fresh
+REM window (Windows netstat can show stale LISTENING entries after a kill).
+call :kill_port "%BACKEND_PORT%"
 call :ensure_server "Pharmy Backend"  "%BACKEND_PORT%" "%START_TIMEOUT%" "%BACKEND%" "python -m uvicorn app.main:app --host 0.0.0.0 --port %BACKEND_PORT% --reload"
 if errorlevel 1 (
     echo [ERROR] Backend did not start on port %BACKEND_PORT%.
@@ -62,6 +65,8 @@ echo  ============================================================
 echo.
 echo  If the login page appears, sign in and you'll be redirected to /admin.
 echo  Run stop.bat (or close the service windows) to stop the app.
+echo.
+pause
 endlocal
 exit /b 0
 
@@ -80,9 +85,18 @@ if errorlevel 1 (
 )
 exit /b 0
 
+REM --- kill_port <port> : kill any process listening on the given port ---
+:kill_port
+for /f "tokens=5" %%p in ('
+    netstat -ano ^| findstr ":%~1 " ^| findstr "LISTENING"
+') do (
+    taskkill /F /PID %%p >nul 2>nul
+)
+exit /b 0
+
 REM --- ensure_server <title> <port> <timeout_s> <workdir> <launch_cmd> ---
-REM       Starts the server only if the port is not already listening,
-REM       then waits until it is listening. Returns errorlevel 1 on timeout.
+REM       Starts the server, then waits until it is listening.
+REM       Returns errorlevel 1 on timeout.
 :ensure_server
 set "ES_TITLE=%~1"
 set "ES_PORT=%~2"
@@ -90,16 +104,7 @@ set "ES_TIMEOUT=%~3"
 set "ES_DIR=%~4"
 set "ES_CMD=%~5"
 
-call :is_listening "%ES_PORT%"
-if not errorlevel 1 (
-    echo [skip] %ES_TITLE% already running on port %ES_PORT%.
-    exit /b 0
-)
-
 echo [start] %ES_TITLE% on port %ES_PORT% ...
-REM start /D sets the working directory for the new window WITHOUT embedding
-REM a quoted "cd" path inside the command (which cmd mangles). The window
-REM stays open (/k) so startup errors are visible.
 start "%ES_TITLE%" /D "%ES_DIR%" cmd /k %ES_CMD%
 
 echo [wait]  Waiting for port %ES_PORT% to accept connections ...

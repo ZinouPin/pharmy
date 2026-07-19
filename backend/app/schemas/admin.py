@@ -27,6 +27,10 @@ class DashboardStats(BaseModel):
     pending_pharmacists: int
     active_requests: int
     fulfilled_requests: int
+    pending_manual_reviews: int
+    approved_manual_reviews: int
+    rejected_manual_reviews: int
+    expired_manual_reviews: int
 
 
 class PendingPharmacistRead(BaseModel):
@@ -82,10 +86,11 @@ class PharmacyAdminRead(BaseModel):
     """Row shape for the /admin/pharmacies list.
 
     Joins pharmacist_profiles with users — name + phone identify the account,
-    phone_perk_granted is the togglable privilege, status carries the
-    approval lifecycle (pending/approved/rejected/suspended). ``wilaya_codes``
-    is the list of wilayas the pharmacist wants to receive requests from;
-    empty for legacy pre-feature rows (fail-closed).
+    phone_perk_granted and navigation_perk_granted are the togglable
+    privileges, status carries the approval lifecycle
+    (pending/approved/rejected/suspended). ``wilaya_codes`` is the list of
+    wilayas the pharmacist wants to receive requests from; empty for legacy
+    pre-feature rows (fail-closed).
     """
     user_id: uuid.UUID
     phone: str
@@ -95,6 +100,7 @@ class PharmacyAdminRead(BaseModel):
     wilaya_codes: list[str] = []
     status: str
     phone_perk_granted: bool
+    navigation_perk_granted: bool
     created_at: datetime
 
     @field_validator("wilaya_codes", mode="before")
@@ -110,7 +116,48 @@ class PharmacyPerkResponse(BaseModel):
 
     Carries the resulting state plus the operator-facing message so the admin
     UI can confirm without a follow-up GET.
+
+    Two perk fields (``phone_perk_granted`` and ``navigation_perk_granted``)
+    are always returned so the admin UI can re-render both columns from a
+    single response without a follow-up GET. The message is perk-specific.
     """
     user_id: uuid.UUID
     phone_perk_granted: bool
+    navigation_perk_granted: bool
     message: str
+
+
+class DeleteImpactRead(BaseModel):
+    """Preflight count of what a user deletion will cascade.
+
+    Returned by ``GET /admin/users/{id}/delete-impact`` so the admin UI can
+    show the operator a confirmation dialog with the real numbers (how many
+    requests, responses, notifications, files) BEFORE issuing the DELETE.
+
+    Counts are computed against the live DB at request time — a second
+    ``GET`` will see the same numbers as a first one unless the data
+    changed in between.
+    """
+    medication_requests: int
+    pharmacy_responses: int
+    notifications: int
+    files_to_delete: int
+
+
+class UserDeletedCounts(BaseModel):
+    """Actual counts after a successful DELETE (the audit trail)."""
+    medication_requests: int
+    pharmacy_responses: int
+    notifications: int
+    files_to_delete: int
+
+
+class UserDeleteResponse(BaseModel):
+    """Response envelope for ``DELETE /admin/users/{id}``.
+
+    Carries the success message and the actual cascade counts so the admin
+    UI can show "X requests, Y responses, Z files removed" without a second
+    call.
+    """
+    message: str
+    deleted: UserDeletedCounts

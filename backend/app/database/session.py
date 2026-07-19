@@ -39,6 +39,23 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 
+def _set_sqlite_pragma(dbapi_connection, connection_record):  # noqa: ANN001
+    """Enable FK enforcement on every new SQLite connection.
+
+    SQLite requires ``PRAGMA foreign_keys = ON`` on EACH connection to enforce
+    FK constraints (including CASCADE / SET NULL rules from the model
+    definitions). Without this, deleting a patient whose ``medication_requests``
+    rows reference them via ``ON DELETE CASCADE`` would silently leave the
+    request rows orphaned. Postgres enforces FKs natively, so this is a
+    SQLite-only concern.
+    """
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("PRAGMA foreign_keys=ON")
+    finally:
+        cursor.close()
+
+
 def _build_engine():
     """Build the SQLAlchemy engine with production-safe pool settings."""
     kwargs = {
@@ -50,6 +67,15 @@ def _build_engine():
         kwargs["max_overflow"] = settings.DATABASE_MAX_OVERFLOW
         kwargs["pool_timeout"] = 30  # seconds to wait for a free connection
     return create_engine(settings.DATABASE_URL, **kwargs)
+
+
+# Wire the SQLite PRAGMA hook once at import time. Listening on the Engine
+# class (not the instance) means every SQLite connection — including the
+# test-suite's in-memory ``:memory:`` DBs — gets FK enforcement automatically.
+if settings.DATABASE_URL.startswith("sqlite"):
+    from sqlalchemy import event as _sa_event  # noqa: E402
+
+    _sa_event.listen(Engine, "connect", _set_sqlite_pragma)
 
 
 engine = _build_engine()

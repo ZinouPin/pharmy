@@ -98,7 +98,7 @@ describe("RedactionEditor — privacy gate", () => {
   it("shows the manual-mode banner when no zones exist", () => {
     renderEditor([]);
     expect(
-      screen.getByText(/we couldn't find a name field automatically/i),
+      screen.getByText(/your prescription may be deleted or exposed/i),
     ).toBeInTheDocument();
   });
 

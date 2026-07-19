@@ -49,6 +49,12 @@ export function notificationTarget(
         : role === "pharmacist"
           ? "/pharmacist/profile"
           : "/admin/settings";
+    case "manual_review_approved":
+      return role === "patient" ? "/patient/requests" : null;
+    case "manual_review_rejected":
+      return role === "patient" ? "/patient/requests" : null;
+    case "manual_review_expired":
+      return role === "patient" ? "/patient/requests" : null;
     default:
       return null;
   }

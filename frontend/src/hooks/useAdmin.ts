@@ -13,6 +13,7 @@ import type { AdminUserFilters } from "@/api/admin";
 import { toHttpError } from "@/api/client";
 import type {
   AdminUserDetail,
+  AdminUserListItem,
   PendingPharmacist,
   PharmacyAdmin,
 } from "@/types/domain";
@@ -195,6 +196,53 @@ export function useReactivateUser() {
   });
 }
 
+/** Hard-delete a user (F9.3). Optimistic removal from the list cache. */
+export function useDeleteUser() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) => adminApi.deleteUser(userId),
+    onMutate: async (userId) => {
+      await queryClient.cancelQueries({ queryKey: ["admin", "users"] });
+      const previousLists: Array<[readonly unknown[], AdminUserListItem[]]> = [];
+      // Optimistically remove from every paginated list cache so the row
+      // disappears the moment the admin clicks Delete.
+      queryClient.setQueriesData<AdminUserListItem[]>(
+        { queryKey: ["admin", "users"] },
+        (old) => {
+          if (!old) return old;
+          const next = old.filter((u) => u.id !== userId);
+          previousLists.push([["admin", "users"], old]);
+          return next;
+        },
+      );
+      return { previousLists };
+    },
+    onError: (_err, userId, ctx) => {
+      if (ctx?.previousLists) {
+        for (const [key, value] of ctx.previousLists) {
+          queryClient.setQueryData(key, value);
+        }
+      }
+      const httpError = toHttpError(_err);
+      if (httpError.status === 400) {
+        toast.error("You can't delete this user.");
+      } else if (httpError.status === 404) {
+        toast.error("User no longer exists.");
+      } else {
+        toast.error("Couldn't delete user.");
+      }
+    },
+    onSuccess: () => {
+      toast.success("User deleted.");
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      void queryClient.invalidateQueries({ queryKey: keys.admin.dashboard() });
+      void queryClient.invalidateQueries({ queryKey: keys.admin.pharmacies() });
+    },
+  });
+}
+
 /* ------------------------------------------------------- audit logs */
 
 /** Fetch paginated audit logs. */
@@ -323,6 +371,66 @@ export function useRevokePhonePerk() {
         queryClient.setQueryData(keys.admin.pharmacies(), ctx.previous);
       }
       toast.error("Couldn't revoke phone-disclosure perk.");
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.admin.pharmacies() });
+    },
+  });
+}
+
+export function useGrantNavigationPerk() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) => adminApi.grantNavigationPerk(userId),
+    onMutate: async (userId) => {
+      await queryClient.cancelQueries({ queryKey: keys.admin.pharmacies() });
+      const previous = queryClient.getQueryData<PharmacyAdmin[]>(
+        keys.admin.pharmacies(),
+      );
+      queryClient.setQueryData<PharmacyAdmin[]>(
+        keys.admin.pharmacies(),
+        (old) =>
+          old?.map((p) =>
+            p.user_id === userId ? { ...p, navigation_perk_granted: true } : p,
+          ) ?? [],
+      );
+      return { previous };
+    },
+    onError: (_err, _id, ctx) => {
+      if (ctx?.previous) {
+        queryClient.setQueryData(keys.admin.pharmacies(), ctx.previous);
+      }
+      toast.error("Couldn't grant navigation perk.");
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.admin.pharmacies() });
+    },
+  });
+}
+
+export function useRevokeNavigationPerk() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) => adminApi.revokeNavigationPerk(userId),
+    onMutate: async (userId) => {
+      await queryClient.cancelQueries({ queryKey: keys.admin.pharmacies() });
+      const previous = queryClient.getQueryData<PharmacyAdmin[]>(
+        keys.admin.pharmacies(),
+      );
+      queryClient.setQueryData<PharmacyAdmin[]>(
+        keys.admin.pharmacies(),
+        (old) =>
+          old?.map((p) =>
+            p.user_id === userId ? { ...p, navigation_perk_granted: false } : p,
+          ) ?? [],
+      );
+      return { previous };
+    },
+    onError: (_err, _id, ctx) => {
+      if (ctx?.previous) {
+        queryClient.setQueryData(keys.admin.pharmacies(), ctx.previous);
+      }
+      toast.error("Couldn't revoke navigation perk.");
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: keys.admin.pharmacies() });

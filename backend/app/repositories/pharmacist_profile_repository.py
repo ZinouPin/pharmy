@@ -79,13 +79,16 @@ class PharmacistProfileRepository:
         self,
         *,
         perk: bool | None = None,
+        navigation_perk: bool | None = None,
         limit: int = 100,
         offset: int = 0,
     ) -> list[tuple[User, PharmacistProfile]]:
         """All pharmacists joined with their profile, newest first.
 
-        ``perk``: filter to True (perk granted), False (revoked), or None
-        (all). Used by /admin/pharmacies for the perk-management page.
+        ``perk``: filter to True (phone-perk granted), False (revoked), or
+        None (all). Used by /admin/pharmacies for the phone-perk column.
+        ``navigation_perk``: same filter for the navigation perk. The two
+        filters AND together when both are set.
         """
         query = (
             self.db.query(User, PharmacistProfile)
@@ -97,6 +100,10 @@ class PharmacistProfileRepository:
         )
         if perk is not None:
             query = query.filter(PharmacistProfile.phone_perk_granted == perk)
+        if navigation_perk is not None:
+            query = query.filter(
+                PharmacistProfile.navigation_perk_granted == navigation_perk
+            )
         return (
             query.order_by(User.created_at.desc())
             .offset(offset)

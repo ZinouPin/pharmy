@@ -3,7 +3,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, X } from "lucide-react";
+import { ArrowRight, FileText, Pill, X } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
@@ -52,7 +52,7 @@ export const createRequestSchema = z
       .refine((f): f is File => f instanceof File, "A prescription photo is required.")
       .refine((f) => f instanceof File && f.size > 0, "The selected file is empty.")
       .refine((f) => f instanceof File && f.size <= MAX_IMAGE_BYTES, "Image must be under 10MB."),
-    with_chifa: chifaEnum,
+    with_chifa: chifaEnum.optional().default("without"),
     // Wilaya codes the patient picked to diffuse this request to. At
     // least one is required (the request is invisible to pharmacists
     // outside the chosen set, so picking none would be equivalent to
@@ -105,6 +105,13 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
   // The original file the user picked, kept only so the dropzone renders the
   // redaction UI in place of the picker while redaction runs. NOT uploaded.
   const [pickedOriginal, setPickedOriginal] = useState<File | null>(null);
+  // Top-level request type. Default "prescription" to preserve the existing
+  // flow byte-for-byte. When the patient picks "medication", the form below
+  // renders a different (simpler) shape — no OCR, no redaction, no manual
+  // review, no prescription-mode picker.
+  const [requestType, setRequestType] = useState<"prescription" | "medication">(
+    "prescription",
+  );
 
   const {
     register,
@@ -145,33 +152,10 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
     }
   }, [patientProfile, wilayaCodes.length, setValue]);
 
-  const onFileChange = (file: File | null) => {
-    // Clearing (Retake) — reset the redaction flow and the form field together.
-    if (!file) {
-      redaction.reset();
-      setPickedOriginal(null);
-      setValue("image", null, { shouldValidate: true });
-      return;
-    }
-    // Client-side pre-validation gives instant feedback on type/size before
-    // we spend any CPU on OCR.
-    const result = validateImageFile(file);
-    if (!result.ok) {
-      // Surface the precise client reason; don't start redaction on a bad file.
-      setValue("image", file, { shouldValidate: true });
-      void trigger("image");
-      return;
-    }
-    // Privacy gate: route the picked file through redaction. Only the
-    // redacted File reaches the form's `image` value (via confirm() below);
-    // the original is never set into the form and never uploaded.
-    setPickedOriginal(file);
-    setValue("image", null, { shouldValidate: true });
-    redaction.redact(file);
-  };
-
-  // Called by the <RedactionEditor> on Confirm. Wraps setValue so the form
-  // only ever receives the redacted File (not the original).
+  // Called by the hook when the redacted File is ready — either via the
+  // auto-confirm path (zones detected, no editor shown) or via the manual
+  // path (no zones, user drew boxes, clicked "Upload redacted"). Wraps
+  // setValue so the form only ever receives the redacted File.
   const onConfirmRedaction = (redacted: File) => {
     setValue("image", redacted, { shouldValidate: true });
     // Clear the original FIRST so the dropzone's `file` prop resolves to the
@@ -186,9 +170,61 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
     redaction.reset();
   };
 
+  const onFileChange = (file: File | null) => {
+    // Clearing (Retake) — reset the redaction flow and the form field together.
+    if (!file) {
+      redaction.reset();
+      setPickedOriginal(null);
+      needsManualReviewRef.current = false;
+      setValue("image", null, { shouldValidate: true });
+      return;
+    }
+    // Client-side pre-validation gives instant feedback on type/size before
+    // we spend any CPU on OCR.
+    const result = validateImageFile(file);
+    if (!result.ok) {
+      // Surface the precise client reason; don't start redaction on a bad file.
+      setValue("image", file, { shouldValidate: true });
+      void trigger("image");
+      return;
+    }
+    // Privacy gate: route the picked file through redaction. Only the
+    // redacted File reaches the form's `image` value (via the callback
+    // below); the original is never set into the form and never uploaded.
+    // We pass `onConfirmRedaction` to `redact()` — when zones are
+    // auto-detected, the hook skips the editor entirely and redacts
+    // straight through, calling this callback with the redacted File.
+    setPickedOriginal(file);
+    setValue("image", null, { shouldValidate: true });
+    // Reset the manual-review signal for the new redaction. The effect
+    // above will flip it back to true if the new image also lands in the
+    // manual editor (no zones auto-detected).
+    needsManualReviewRef.current = false;
+    redaction.redact(file, onConfirmRedaction);
+  };
+
   // While redaction is running, the upload must stay disabled — the form's
   // `image` is still null at that point, but we also gate the submit button
   // explicitly so the UX is clear (the button reads "Analyzing…").
+  // When the redaction enters manual editing (OCR detected no zones), the
+  // request must go through admin moderation before it's visible to pharmacists.
+  //
+  // Tracked on a REF (not state) because the redaction hook's
+  // ``onConfirmRedaction`` callback calls ``redaction.reset()`` at the end,
+  // which flips ``status`` back to ``"idle"``. If we used state, that
+  // post-confirm idle would clobber ``needsManualReview`` back to ``false``
+  // right before submit — sending a "manual-drawn" request to the
+  // pharmacist feed with ``manual_review: false``. A ref survives the
+  // post-confirm reset; we reset it explicitly in ``onFileChange`` (new
+  // pick or Retake) and on the "editing" transition.
+  const needsManualReviewRef = useRef(false);
+
+  useEffect(() => {
+    if (redaction.status === "editing" && pickedOriginal) {
+      needsManualReviewRef.current = true;
+    }
+  }, [redaction.status, pickedOriginal]);
+
   const redactionBusy =
     redaction.status === "ocr-running" || redaction.status === "redacting";
 
@@ -201,12 +237,27 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
       const created = await create.mutateAsync({
         image: values.image as File,
         description: values.description?.trim() ? values.description.trim() : undefined,
-        with_chifa: values.with_chifa === "with",
+        // Carte Chifa is a Prescription-only concept. The Medication tab
+        // never collects a value (and the tab switch resets the field),
+        // so we hardcode `false` for medication requests. The backend
+        // also has a server default of false, so this is just a clarity
+        // signal — the row stores `with_chifa=False` either way.
+        with_chifa:
+          requestType === "medication" ? false : values.with_chifa === "with",
         // The Zod schema defaults prescription_mode to "full" so it's
         // always defined here. Send it to the backend so the mode
         // survives the round-trip and the pharmacist/patient surfaces
         // can render the right label.
         prescription_mode: values.prescription_mode,
+        // Request type discriminator. Prescription = the existing flow
+        // (OCR + redaction + optional manual review). Medication = a
+        // server-side AI validation step before going live.
+        request_type: requestType,
+        // When redaction entered manual mode (OCR found no PII zones), the
+        // request must go through admin review before going live. ONLY
+        // meaningful for prescription requests — the backend ignores it
+        // for medication.
+        manual_review: requestType === "prescription" && needsManualReviewRef.current,
         wilaya_codes: values.wilaya_codes,
         signal: controller.signal,
         onProgress: (p) => setProgress(p.percent),
@@ -257,37 +308,99 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
         </div>
       ) : null}
 
-      <ImageDropzone
-        file={pickedOriginal ?? imageFile ?? null}
-        onFileChange={onFileChange}
-        label={t("patient.newRequest.imageLabel")}
-        hint={t("patient.newRequest.imageHint")}
-        error={errors.image?.message}
-        previewAlt={t("patient.newRequest.previewAlt")}
-        redactionSlot={
-          pickedOriginal ? (
-            redaction.status === "editing" ? (
-              <RedactionEditor
-                imageUrl={redaction.originalUrl ?? ""}
-                imgW={redaction.imgW}
-                imgH={redaction.imgH}
-                zones={redaction.zones}
-                onChange={redaction.setZones}
-                onConfirm={() =>
-                  redaction.confirm((redacted) => onConfirmRedaction(redacted))
-                }
-                onRetake={() => onFileChange(null)}
-              />
-            ) : (
-              <RedactionPreview
-                status={redaction.status}
-                progress={redaction.progress}
-                onRetake={() => onFileChange(null)}
-              />
-            )
-          ) : undefined
-        }
-      />
+      {/* Top-level request type tab strip (prescription vs medication).
+          When the patient switches tabs the underlying form state is reset
+          to avoid leaking a half-filled medication file into the prescription
+          dropzone (and vice versa). The prescription tab below is the
+          exact, byte-for-byte existing form; the medication tab is a
+          dedicated, simpler sub-form (see MedicationFields below). */}
+      <fieldset className="flex flex-col gap-2">
+        <legend className="text-sm font-medium text-foreground">
+          {t("patient.newRequest.typeLabel")}
+        </legend>
+        <div
+          role="radiogroup"
+          aria-label={t("patient.newRequest.typeLabel")}
+          className="flex w-full gap-1 rounded-lg border border-border bg-card p-1"
+        >
+          {(["prescription", "medication"] as const).map((value) => {
+            const selected = requestType === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                onClick={() => {
+                  setRequestType(value);
+                  // Clear the form state so a half-typed description / wilaya
+                  // in the previous tab never leaks into the new one. The
+                  // submit handler reads `requestType` so the new tab is
+                  // authoritative for the next post.
+                  setValue("image", null, { shouldValidate: false });
+                  setPickedOriginal(null);
+                  redaction.reset();
+                  needsManualReviewRef.current = false;
+                  setServerError(null);
+                  // The Medication tab does not show a Carte Chifa picker.
+                  // Reset the field so a previous Prescription-tab selection
+                  // (with or without) never silently carries over; the
+                  // submit handler will set with_chifa=false for medication.
+                  setValue("with_chifa", undefined, { shouldValidate: false });
+                }}
+                className={cn(
+                  "flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  selected
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                )}
+              >
+                {value === "prescription" ? (
+                  <FileText className="h-4 w-4" aria-hidden />
+                ) : (
+                  <Pill className="h-4 w-4" aria-hidden />
+                )}
+                {value === "prescription"
+                  ? t("patient.newRequest.typePrescription")
+                  : t("patient.newRequest.typeMedication")}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+
+      {requestType === "prescription" ? (
+        <>
+          <ImageDropzone
+            file={pickedOriginal ?? imageFile ?? null}
+            onFileChange={onFileChange}
+            label={t("patient.newRequest.imageLabel")}
+            hint={t("patient.newRequest.imageHint")}
+            error={errors.image?.message}
+            previewAlt={t("patient.newRequest.previewAlt")}
+            redactionSlot={
+              pickedOriginal ? (
+                redaction.status === "editing" ? (
+                  <RedactionEditor
+                    imageUrl={redaction.originalUrl ?? ""}
+                    imgW={redaction.imgW}
+                    imgH={redaction.imgH}
+                    zones={redaction.zones}
+                    onChange={redaction.setZones}
+                    onConfirm={() => redaction.confirm()}
+                    onRetake={() => onFileChange(null)}
+                  />
+                ) : (
+                  <RedactionPreview
+                    status={redaction.status}
+                    progress={redaction.progress}
+                    onRetake={() => onFileChange(null)}
+                  />
+                )
+              ) : undefined
+            }
+          />
 
       <fieldset className="flex flex-col gap-2">
         <legend className="text-sm font-medium text-foreground">
@@ -398,6 +511,30 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
           <p className="text-xs text-danger">{errors.with_chifa.message}</p>
         ) : null}
       </fieldset>
+        </>
+      ) : (
+        <MedicationFields
+          imageFile={imageFile}
+          onFileChange={(file) => {
+            // Medication tab never runs OCR or redaction — the file goes
+            // straight into the form. The server runs AI validation on
+            // submit (see backend/app/services/medication_validation.py).
+            setValue("image", file, { shouldValidate: true });
+            setServerError(null);
+          }}
+          descriptionValue={descriptionValue}
+          onDescriptionChange={(v) =>
+            setValue("description", v, { shouldValidate: false })
+          }
+          descriptionError={errors.description?.message}
+          wilayaCodes={wilayaCodes}
+          onWilayaChange={(codes) => {
+            userTouchedWilaya.current = true;
+            setValue("wilaya_codes", codes, { shouldValidate: true });
+          }}
+          wilayaError={errors.wilaya_codes?.message}
+        />
+      )}
 
       {(uploading || processing) && !serverError ? (
         <div className="flex flex-col gap-2" aria-live="polite">
@@ -437,10 +574,16 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
           loading={isSubmitting}
           disabled={
             isSubmitting ||
-            redactionBusy ||
-            !withChifa ||
-            wilayaCodes.length === 0 ||
-            (prescriptionMode === "specific" && !descriptionValue.trim())
+            // Prescription tab: also wait for OCR/redaction to finish and
+            // require a description when in "specific" mode, and require a
+            // Chifa choice.
+            (requestType === "prescription" &&
+              (redactionBusy ||
+                (prescriptionMode === "specific" && !descriptionValue.trim()) ||
+                !withChifa)) ||
+            // Both tabs need an image + at least one wilaya.
+            !imageFile ||
+            wilayaCodes.length === 0
           }
           block
           className="sm:w-auto"
@@ -454,5 +597,105 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
         </Button>
       </div>
     </form>
+  );
+}
+
+/* ------------------------------------------------------------ Medication */
+
+/**
+ * Simpler shape for the Medication tab of the create-request form.
+ *
+ * The patient picks a photo of an actual medication product (box, bottle,
+ * package, blister pack) plus the same wilaya + chifa fields the Prescription
+ * tab uses. There is NO:
+ *   - OCR
+ *   - redaction editor
+ *   - manual review (admin never sees these)
+ *   - prescription-mode picker (the photo IS the medication — no need to
+ *     type a name)
+ *
+ * The server runs the configured AI provider on submit and rejects
+ * non-medication images with a 422 (see backend/app/services/medication_validation.py).
+ *
+ * Owns no state of its own — props are controlled by the parent so the
+ * parent can render either this sub-form OR the prescription form under
+ * the same useForm() context.
+ */
+interface MedicationFieldsProps {
+  imageFile: File | null;
+  onFileChange: (file: File | null) => void;
+  descriptionValue: string;
+  onDescriptionChange: (v: string) => void;
+  descriptionError?: string;
+  wilayaCodes: string[];
+  onWilayaChange: (codes: string[]) => void;
+  wilayaError?: string;
+}
+
+function MedicationFields({
+  imageFile,
+  onFileChange,
+  descriptionValue,
+  onDescriptionChange,
+  descriptionError,
+  wilayaCodes,
+  onWilayaChange,
+  wilayaError,
+}: MedicationFieldsProps) {
+  const { t } = useI18n();
+
+  const onDropzoneFileChange = (file: File | null) => {
+    if (!file) {
+      onFileChange(null);
+      return;
+    }
+    // Run the same client-side pre-validation the Prescription tab uses
+    // so the patient sees instant feedback on type/size.
+    const result = validateImageFile(file);
+    onFileChange(result.ok ? file : file); // surface the field error
+  };
+
+  return (
+    <>
+      <ImageDropzone
+        file={imageFile}
+        onFileChange={onDropzoneFileChange}
+        label={t("patient.newRequest.medicationImageLabel")}
+        hint={t("patient.newRequest.medicationImageHint")}
+        error={descriptionError /* no image error in this branch */}
+        previewAlt={t("patient.newRequest.previewAlt")}
+      />
+
+      <Field
+        label={t("patient.newRequest.medicationDescriptionLabel")}
+        hint={t("patient.newRequest.medicationDescriptionHint")}
+        error={descriptionError}
+      >
+        {({ id, describedBy, invalid }) => (
+          <Textarea
+            id={id}
+            placeholder={t("patient.newRequest.medicationDescriptionPlaceholder")}
+            aria-describedby={describedBy}
+            invalid={invalid}
+            maxLength={1000}
+            value={descriptionValue}
+            onChange={(e) => onDescriptionChange(e.target.value)}
+          />
+        )}
+      </Field>
+
+      <WilayaMultiSelect
+        value={wilayaCodes}
+        onChange={onWilayaChange}
+        label={t("patient.newRequest.wilayaLabel")}
+        hint={t("patient.newRequest.wilayaHint")}
+        placeholder={t("auth.registerPharmacist.wilayaPlaceholder")}
+        required
+        error={wilayaError}
+      />
+      {/* No Carte Chifa picker in the Medication flow. The backend stores
+          `with_chifa=False` by default for these rows; pharmacy-side
+          rendering skips the Chifa badge on medication-type requests. */}
+    </>
   );
 }

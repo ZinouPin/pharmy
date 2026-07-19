@@ -20,7 +20,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { LoadingState } from "@/components/ui/spinner";
 import { ErrorState } from "@/components/ui/error-state";
 import { Countdown } from "@/components/ui/countdown";
-import { RequestStatusPill } from "@/components/ui/status-pill";
+import { RequestStatusPill, RequestTypeBadge } from "@/components/ui/status-pill";
 import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
 import { PrescriptionImage } from "@/components/patient/prescription-image";
 import { RequestResponses } from "@/components/patient/request-responses";
@@ -47,8 +47,10 @@ import {
 import { formatDateTime } from "@/lib/time";
 import { cn } from "@/lib/cn";
 import { isFullPrescription } from "@/lib/prescription";
+import { buildGoogleMapsDirectionsUrl } from "@/lib/maps";
 import type { PatientResponseItem } from "@/types/domain";
 import { useI18n } from "@/i18n";
+import { toast } from "sonner";
 
 /**
  * Request detail (F3.5/F3.7/F3.8/F3.9/F3.10/F3.11) — route /patient/request/:id.
@@ -128,9 +130,13 @@ export function PatientRequestDetailPage() {
   const responseCount = responses.data?.responses.length ?? 0;
   const expiredDeadline =
     request.status === "active" && new Date(request.expires_at).getTime() <= Date.now();
-  // Deletable: active or expired. Fulfilled is a completed transaction (locked);
-  // cancelled is terminal and won't appear here anyway.
-  const canDeleteRequest = request.status === "active" || request.status === "expired";
+  // Deletable: active, expired, or pending manual review (the patient can
+  // cancel a request before an admin reviews it). Fulfilled is a completed
+  // transaction (locked); cancelled is terminal and won't appear here anyway.
+  const canDeleteRequest =
+    request.status === "active" ||
+    request.status === "expired" ||
+    request.status === "pending_manual_review";
 
   const onConfirmExtend = async () => {
     if (!id) return;
@@ -143,6 +149,18 @@ export function PatientRequestDetailPage() {
     const target = acceptTarget;
     setAcceptTarget(null);
     await accept.mutateAsync({ responseId: target.id, requestId: id });
+    // Navigation perk (F9.4): if the accepted pharmacy opted in, auto-open
+    // Google Maps directions to its address. We use window.open with
+    // noopener,noreferrer for app-to-app handoff on mobile and a new tab on
+    // desktop. The address comes from the server-populated PatientResponseItem.
+    if (
+      target.navigation_perk_granted === true &&
+      target.pharmacy_address
+    ) {
+      const url = buildGoogleMapsDirectionsUrl(target.pharmacy_address);
+      window.open(url, "_blank", "noopener,noreferrer");
+      toast.success(t("patient.detail.openedMaps"));
+    }
   };
 
   const onConfirmCancelAccept = async () => {
@@ -199,6 +217,7 @@ export function PatientRequestDetailPage() {
               </span>
             )}
             <RequestStatusPill status={request.status} />
+            <RequestTypeBadge requestType={request.request_type} />
           </span>
         }
         back={
@@ -336,7 +355,16 @@ export function PatientRequestDetailPage() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              {request.status === "pending_fulfillment" ? (
+              {request.status === "pending_manual_review" ? (
+                <div
+                  className="mb-4 flex items-start gap-2 rounded-md border border-info/30 bg-info/5 px-3 py-2 text-sm text-foreground"
+                  role="status"
+                  data-testid="pending-manual-review-notice"
+                >
+                  <Clock className="mt-0.5 h-4 w-4 shrink-0 text-info" aria-hidden />
+                  <span>Your prescription is being reviewed by an admin. Pharmacists will be notified once approved.</span>
+                </div>
+              ) : request.status === "pending_fulfillment" ? (
                 <div
                   className="mb-4 flex items-start gap-2 rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-sm text-foreground"
                   role="status"
@@ -371,6 +399,15 @@ export function PatientRequestDetailPage() {
             <CardContent className="flex flex-col gap-3 p-5">
               {request.status === "active" ? (
                 <CountdownBlock expiresAt={request.expires_at} expiredDeadline={expiredDeadline} />
+              ) : request.status === "pending_manual_review" ? (
+                <div className="flex flex-col gap-1">
+                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    Moderation
+                  </span>
+                  <span className="text-sm text-foreground">
+                    An admin is reviewing your redacted prescription.
+                  </span>
+                </div>
               ) : (
                 <div className="flex flex-col gap-1">
                   <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -385,7 +422,11 @@ export function PatientRequestDetailPage() {
                 {formatDateTime(request.created_at)}
               </MetaRow>
               <MetaRow icon={<Clock className="h-3.5 w-3.5" />} label={t("patient.detail.status")}>
-                {request.status === "active" ? "Active" : request.status}
+                {request.status === "active"
+                  ? "Active"
+                  : request.status === "pending_manual_review"
+                    ? "Under review"
+                    : request.status}
               </MetaRow>
               <MetaRow icon={<Timer className="h-3.5 w-3.5" />} label="Extensions">
                 {request.extension_count > 0

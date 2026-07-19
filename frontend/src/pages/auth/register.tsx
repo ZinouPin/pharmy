@@ -4,11 +4,12 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useState } from "react";
 import { toast } from "sonner";
-import { ArrowRight, CheckCircle2, Eye, EyeOff, Lock, Phone, User2 } from "lucide-react";
+import { ArrowRight, CheckCircle2, Lock, Phone, User2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Brand } from "@/components/layout/brand";
 import { Container } from "@/components/layout/container";
@@ -38,7 +39,6 @@ export function RegisterPage() {
   const navigate = useNavigate();
   const { login } = useAuth();
   const { t } = useI18n();
-  const [showPassword, setShowPassword] = useState(false);
   const [done, setDone] = useState(false);
 
   const {
@@ -94,7 +94,7 @@ export function RegisterPage() {
           </Container>
         </header>
         <main className="flex flex-1 items-center justify-center px-4 py-10">
-          <Container size="sm">
+        <Container size="md">
             <Card>
               <CardContent className="flex flex-col items-center gap-4 p-8 text-center">
                 <span className="flex h-14 w-14 items-center justify-center rounded-full bg-success/10 text-success">
@@ -142,7 +142,7 @@ export function RegisterPage() {
                   placeholder={t("auth.register.namePlaceholder")}
                   invalid={invalid}
                   aria-describedby={describedBy}
-                  leftAdornment={<User2 className="h-4 w-4" />}
+                  startIcon={<User2 className="h-4 w-4" />}
                   {...register("name")}
                 />
               )}
@@ -157,7 +157,7 @@ export function RegisterPage() {
                   placeholder={t("auth.login.phonePlaceholder")}
                   invalid={invalid}
                   aria-describedby={describedBy}
-                  leftAdornment={<Phone className="h-4 w-4" />}
+                  startIcon={<Phone className="h-4 w-4" />}
                   {...register("phone")}
                 />
               )}
@@ -170,25 +170,13 @@ export function RegisterPage() {
               error={tr(errors.password?.message)}
             >
               {({ id, describedBy, invalid }) => (
-                <Input
+                <PasswordInput
                   id={id}
-                  type={showPassword ? "text" : "password"}
                   autoComplete="new-password"
                   placeholder={t("auth.login.passwordPlaceholder")}
                   invalid={invalid}
                   aria-describedby={describedBy}
-                  leftAdornment={<Lock className="h-4 w-4" />}
-                  rightAdornment={
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((v) => !v)}
-                      className="text-muted-foreground hover:text-foreground"
-                      aria-label={showPassword ? "Hide password" : "Show password"}
-                      tabIndex={-1}
-                    >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  }
+                  startIcon={<Lock className="h-4 w-4" />}
                   {...register("password")}
                 />
               )}
@@ -196,14 +184,13 @@ export function RegisterPage() {
 
             <Field label={t("auth.register.confirmLabel")} required error={tr(errors.confirm?.message)}>
               {({ id, describedBy, invalid }) => (
-                <Input
+                <PasswordInput
                   id={id}
-                  type={showPassword ? "text" : "password"}
                   autoComplete="new-password"
                   placeholder={t("auth.login.passwordPlaceholder")}
                   invalid={invalid}
                   aria-describedby={describedBy}
-                  leftAdornment={<Lock className="h-4 w-4" />}
+                  startIcon={<Lock className="h-4 w-4" />}
                   {...register("confirm")}
                 />
               )}

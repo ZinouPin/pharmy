@@ -83,8 +83,8 @@ export interface AuthContextValue extends AuthState {
   /** Authenticate with phone/password; returns the user on success.
    *  Throws LoginError on any rejection (401/423/403/503/etc). */
   login: (phone: string, password: string) => Promise<AuthUser>;
-  /** Clear the local session (does NOT invalidate other tokens). */
-  logout: () => void;
+  /** Clear the local session and revoke the current refresh session on the server. */
+  logout: () => Promise<void>;
   /** Server-side logout-all: bumps token_version, then clears locally. */
   logoutAll: () => Promise<void>;
   /** Patch the in-memory user (e.g. after a status change notification). */
@@ -184,7 +184,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [applySession],
   );
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    try {
+      await authApi.logout();
+    } catch {
+      // Best-effort; clear locally regardless.
+    }
     clearSession();
   }, [clearSession]);
 

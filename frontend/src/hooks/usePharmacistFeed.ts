@@ -26,6 +26,7 @@ import type {
   PharmacistAnalytics,
   PharmacyResponseRead,
   RequestStatus,
+  RequestType,
   ResponseStatus,
 } from "@/types/domain";
 import { toPharmacistHistoryItem, toPharmacistRequestView } from "@/lib/pharmacist";
@@ -36,6 +37,8 @@ import type { PharmacistHistoryItem, PharmacistRequestView } from "@/lib/pharmac
 export interface FeedFilters {
   search?: string;
   status?: RequestStatus;
+  /** Request type filter ("prescription" or "medication"). Omit for both. */
+  requestType?: RequestType;
   createdAfter?: string;
   createdBefore?: string;
 }
@@ -52,6 +55,7 @@ function searchParams(filters: FeedFilters, page: number) {
   const params: Record<string, string | number | undefined> = {
     search: filters.search?.trim() || undefined,
     status: filters.status,
+    request_type: filters.requestType,
     created_after: filters.createdAfter || undefined,
     created_before: filters.createdBefore || undefined,
     limit: FEED_PAGE_SIZE,

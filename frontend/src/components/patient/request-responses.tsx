@@ -1,4 +1,4 @@
-import { CheckCircle2, MapPin, ThumbsDown } from "lucide-react";
+import { CheckCircle2, MapPin, Navigation, ThumbsDown } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import { formatRelative } from "@/lib/time";
@@ -124,8 +124,20 @@ export function RequestResponses({
                     data-testid="response-pharmacy-block"
                   >
                     {r.pharmacy_name ? (
-                      <span className="text-sm font-medium text-foreground">
-                        {t("patient.detail.pharmacyNameLabel")}: {r.pharmacy_name}
+                      <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground">
+                        <span>
+                          {t("patient.detail.pharmacyNameLabel")}: {r.pharmacy_name}
+                        </span>
+                        {r.navigation_perk_granted ? (
+                          <span
+                            className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary"
+                            title={t("patient.detail.directionsAvailable")}
+                            data-testid="response-navigation-icon"
+                          >
+                            <Navigation className="h-3 w-3" aria-hidden />
+                            {t("patient.detail.directionsBadge")}
+                          </span>
+                        ) : null}
                       </span>
                     ) : null}
                     {r.pharmacy_address ? (

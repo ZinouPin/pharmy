@@ -29,6 +29,12 @@ class PatientResponseItem(BaseModel):
     the wire shape is stable; the frontend gates its reveal on
     ``response_status == "YES"``. Pharmacist user-level identity (id,
     phone) remains hidden on every row.
+
+    The ``navigation_perk_granted`` flag is exposed ONLY for YES responses
+    (gated the same way as pharmacy_name/address) so the patient sees a
+    directions icon only when the pharmacy has agreed to be visible AND
+    has opted in. A NO response carries the flag as ``None`` — the patient
+    learns neither the pharmacy identity nor its perk state.
     """
 
     id: uuid.UUID
@@ -36,6 +42,7 @@ class PatientResponseItem(BaseModel):
     created_at: datetime
     pharmacy_name: str | None = None
     pharmacy_address: str | None = None
+    navigation_perk_granted: bool | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

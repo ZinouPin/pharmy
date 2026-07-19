@@ -36,12 +36,14 @@ EXPECTED_ONDELETE = {
     ("pharmacy_responses", "pharmacist_id"): "CASCADE",
     ("pharmacist_profiles", "user_id"): "CASCADE",
     ("notifications", "user_id"): "CASCADE",
+    ("refresh_sessions", "user_id"): "CASCADE",
     # SET NULL — preserve history when the referenced row is removed.
     ("medication_requests", "accepted_response_id"): "SET NULL",
     ("medication_requests", "fulfilled_by_response_id"): "SET NULL",
     ("login_attempts", "user_id"): "SET NULL",
     ("audit_logs", "actor_user_id"): "SET NULL",
     ("system_settings", "updated_by"): "SET NULL",
+    ("medication_requests", "manual_review_locked_by"): "SET NULL",
 }
 
 

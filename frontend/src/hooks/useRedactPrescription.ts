@@ -2,23 +2,35 @@
  * useRedactPrescription — client-side PII redaction for prescription uploads.
  *
  * State machine that drives the hybrid privacy flow (per AGENTS.md, Phase F9.2):
- *   idle → ocr-running → editing → done
+ *   idle → ocr-running → editing → done          (manual mode, no zones found)
+ *                     ↘ redacting → done         (auto-confirm, zones found)
  *                              ↘ error (ocr-failed | image-failed)
  *
  *   - The ORIGINAL image is loaded for the OCR pass.
- *   - On OCR success (whether zones are auto-detected or not) the flow lands
- *     in `editing`: zones may be auto-populated from OCR or empty, and the
- *     caller renders <RedactionEditor> so the user can add/delete/draw zones.
- *   - The original image + its object URL are KEPT ALIVE across the `editing`
- *     phase so the editor's `redactToBlob` can read from the same Image.
- *   - On `confirm(onRedacted)` the canvas runs through `redactToBlob`, the
- *     resulting File is delivered, and the original resources are released.
+ *   - On OCR success, two paths are possible:
+ *     (a) ZONES DETECTED + caller passed `onRedacted` to `redact()`:
+ *         auto-confirm path. The flow skips the editing phase entirely and
+ *         goes directly `ocr-running → redacting → done`, then calls
+ *         `onRedacted(redactedFile)`. The user never sees the editor.
+ *     (b) NO ZONES DETECTED, or no `onRedacted` provided:
+ *         manual mode. The flow lands in `editing` with `zones: []` (or the
+ *         detected zones, if the caller wants to pre-review before
+ *         confirming). The caller renders <RedactionEditor>; the user adds
+ *         / removes / draws boxes, then clicks "Upload redacted" which
+ *         calls `confirm()`.
+ *   - The original image + its object URL are KEPT ALIVE across the
+ *     `editing` and `redacting` phases so the canvas can read from the
+ *     same Image. Released on done/error.
+ *   - `confirm()` uses the `onRedacted` callback stored on `redact()` — it
+ *     takes no parameter. (The editor calls `confirm()`; the auto path
+ *     calls the shared `runRedaction` helper directly.)
  *   - Empty zones on confirm are a no-op (privacy gate) — no File is
  *     delivered, status stays in `editing` so the user can draw boxes.
  *
  * Privacy contract:
  *  - The original File is NEVER handed to the caller. Only the redacted File
- *    is delivered via `onRedacted` (and only on confirm-with-zones).
+ *    is delivered via `onRedacted` (and only on confirm-with-zones, either
+ *    auto or manual).
  *  - The `no-name-detected` hard-block from the old flow is REMOVED — empty
  *    detection now routes to `editing` with `zones: []` so the user draws.
  *  - No second OCR pass: detection runs once on the original; the redacted
@@ -58,14 +70,21 @@ export interface UseRedactPrescriptionResult {
   /** Current zone list (auto-detected + any manual additions/removals). */
   zones: RedactionZone[];
   error: RedactionError | null;
-  /** Start the OCR pass for a picked file. No-op unless status is idle. */
-  redact: (file: File) => void;
+  /** Start the OCR pass for a picked file. No-op unless status is idle.
+   *  If `onRedacted` is provided AND zones are auto-detected, the flow
+   *  SKIPS the editing phase and auto-redacts → calls `onRedacted(file)`
+   *  with the redacted File. If no zones are detected (or no callback is
+   *  provided), the flow enters the manual editing phase and the caller
+   *  must call `confirm()` after the user has reviewed/drawn zones. */
+  redact: (file: File, onRedacted?: (redacted: File) => void) => void;
   /** Replace the zone list (called by the redaction editor as the user
    *  adds / removes / resizes zones). */
   setZones: (next: RedactionZone[]) => void;
-  /** Render the redacted canvas and deliver the File via `onRedacted`.
-   *  No-op if `zones` is empty (privacy gate). */
-  confirm: (onRedacted: (redacted: File) => void) => void;
+  /** Render the redacted canvas and deliver the File via the callback
+   *  stored on `redact()`. No-op if `zones` is empty (privacy gate) or
+   *  if no callback was registered (i.e. the form forgot to pass one to
+   *  `redact()`). */
+  confirm: () => void;
   /** Discard the current redaction and return to idle. */
   reset: () => void;
 }
@@ -83,6 +102,10 @@ export function useRedactPrescription(): UseRedactPrescriptionResult {
   // cleanup always sees the latest values without re-rendering on every tick.
   const workerRef = useRef<Worker | null>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
+  // The `onRedacted` callback registered by the caller on `redact()`. Stored
+  // on a ref so both the auto-confirm path (inside `redact`) and the manual
+  // `confirm()` call can invoke it without re-passing it. Cleared by `reset()`.
+  const onRedactedRef = useRef<((redacted: File) => void) | null>(null);
 
   /** Release the OCR-side resources (worker). Safe to call anytime. */
   const releaseWorker = useCallback(async () => {
@@ -121,13 +144,52 @@ export function useRedactPrescription(): UseRedactPrescriptionResult {
     setImgW(0);
     setImgH(0);
     setError(null);
+    onRedactedRef.current = null;
     void releaseAll();
   }, [releaseAll, releaseOriginalUrl]);
 
+  /**
+   * Shared redaction pipeline: takes the decoded image + zone list, draws
+   * the redacted canvas, encodes the result as a File, and either calls
+   * `onRedacted(file)` on success or transitions to the `error` state on
+   * failure. Extracted so the auto-confirm path (inside `redact`) and the
+   * manual `confirm()` flow share one implementation.
+   */
+  const runRedaction = useCallback(
+    async (image: HTMLImageElement, zonesToRedact: RedactionZone[]) => {
+      // Defaults: JPEG at quality 0.85, downscaled to 2048px on the
+      // longest edge. Keeps the output under the 10 MB
+      // MAX_IMAGE_BYTES cap (phone photos encoded losslessly as PNG
+      // would blow past it) while preserving prescription legibility.
+      const result = await redactToBlob(image, zonesToRedact, {
+        maxDim: 2048,
+        quality: 0.85,
+        mime: "image/jpeg",
+      });
+      if (!result) {
+        setStatus("error");
+        setError("image-failed");
+        return null;
+      }
+      const ext = result.mime === "image/png" ? "png" : "jpg";
+      return new File(
+        [result.blob],
+        `prescription-redacted.${ext}`,
+        { type: result.mime },
+      );
+    },
+    [],
+  );
+
   const redact = useCallback(
-    (file: File) => {
+    (file: File, onRedacted?: (redacted: File) => void) => {
       // Guard against double-invocation mid-flow.
       if (status !== "idle") return;
+
+      // Store the callback so the manual `confirm()` path can invoke it
+      // later, AND so the auto-confirm path below can use it after
+      // detection. `reset()` clears it.
+      onRedactedRef.current = onRedacted ?? null;
 
       setStatus("ocr-running");
       setProgress(0);
@@ -136,7 +198,7 @@ export function useRedactPrescription(): UseRedactPrescriptionResult {
 
       // Fire-and-forget async pipeline. It self-manages status/error state
       // and releases the worker in its finally block; the original URL is
-      // kept on a ref so the editing phase can read it.
+      // kept on a ref so the editing/redacting phase can read it.
       void (async () => {
         let image: HTMLImageElement | null = null;
         let originalUrl: string | null = null;
@@ -187,78 +249,80 @@ export function useRedactPrescription(): UseRedactPrescriptionResult {
             bbox: w.bbox,
           }));
 
-          // 3. Detect name zones. Empty array is OK (per AGENTS.md hybrid
-          //    flow) — the user draws their own boxes in the editor.
+          // 3. Detect name zones.
           const detected = detectNameZones(words, natW, natH);
-          setZones(detected);
-          setStatus("editing");
 
           // Release the worker now — we no longer need OCR. The original
-          // Image stays alive in imageRef for the editor + confirm path.
+          // Image stays alive in imageRef for the editing/confirm path.
           await releaseWorker();
+
+          // 4. AUTO-CONFIRM PATH: if zones were detected AND the caller
+          //    registered an `onRedacted` callback, skip the editing phase
+          //    entirely. The user never sees the editor — the OCR-detected
+          //    zones are trusted, the photo is redacted immediately, and
+          //    the resulting File is handed to the caller. If the user
+          //    wants to review/edit, they can use Retake and re-pick.
+          if (detected.length > 0 && onRedactedRef.current) {
+            setZones(detected);
+            setStatus("redacting");
+            const redactedFile = await runRedaction(image, detected);
+            if (redactedFile) {
+              setStatus("done");
+              onRedactedRef.current(redactedFile);
+            }
+            return;
+          }
+
+          // 5. MANUAL PATH: no zones (or no callback) — enter editing.
+          setZones(detected);
+          setStatus("editing");
         } catch {
           // Revoke the URL we created (if still local).
           releaseOriginalUrl(originalUrl);
           setStatus("error");
           setError("ocr-failed");
         } finally {
-          // Intentionally a no-op now; the worker is released on the success
-          // path and on the error path we don't have a worker to release
-          // (it was either never created or the createWorker call itself
-          // failed). imageRef is kept — the editor needs the Image.
+          // Worker is released on the success path (above) and on the
+          // error path we don't have a worker to release (it was either
+          // never created or the createWorker call itself failed).
+          // imageRef is kept — the editor/confirm path may still need it.
         }
       })();
     },
-    [status, releaseWorker, releaseOriginalUrl],
+    [status, releaseWorker, releaseOriginalUrl, runRedaction],
   );
 
-  const confirm = useCallback(
-    (onRedacted: (redacted: File) => void) => {
-      // Privacy gate: refuse to produce a redacted file with zero zones.
-      if (zones.length === 0) return;
-      if (status !== "editing") return;
+  const confirm = useCallback(() => {
+    // Privacy gate: refuse to produce a redacted file with zero zones.
+    if (zones.length === 0) return;
+    if (status !== "editing") return;
+    // No-op if the caller didn't register an `onRedacted` callback on
+    // `redact()`. The form is expected to pass one; this guard prevents
+    // silently producing an unclaimable redacted File.
+    if (!onRedactedRef.current) return;
 
-      const image = imageRef.current;
-      if (!image) {
+    const image = imageRef.current;
+    if (!image) {
+      setStatus("error");
+      setError("image-failed");
+      return;
+    }
+
+    setStatus("redacting");
+    // Fire-and-forget: render the redacted canvas and deliver the File.
+    void (async () => {
+      try {
+        const redactedFile = await runRedaction(image, zones);
+        if (redactedFile) {
+          setStatus("done");
+          onRedactedRef.current?.(redactedFile);
+        }
+      } catch {
         setStatus("error");
         setError("image-failed");
-        return;
       }
-
-      setStatus("redacting");
-      // Fire-and-forget: render the redacted canvas and deliver the File.
-      void (async () => {
-        try {
-          // Defaults: JPEG at quality 0.85, downscaled to 2048px on the
-          // longest edge. Keeps the output under the 10 MB
-          // MAX_IMAGE_BYTES cap (phone photos encoded losslessly as PNG
-          // would blow past it) while preserving prescription legibility.
-          const result = await redactToBlob(image, zones, {
-            maxDim: 2048,
-            quality: 0.85,
-            mime: "image/jpeg",
-          });
-          if (!result) {
-            setStatus("error");
-            setError("image-failed");
-            return;
-          }
-          const ext = result.mime === "image/png" ? "png" : "jpg";
-          const redactedFile = new File(
-            [result.blob],
-            `prescription-redacted.${ext}`,
-            { type: result.mime },
-          );
-          setStatus("done");
-          onRedacted(redactedFile);
-        } catch {
-          setStatus("error");
-          setError("image-failed");
-        }
-      })();
-    },
-    [zones, status],
-  );
+    })();
+  }, [zones, status, runRedaction]);
 
   // Release the original URL on unmount (the worker is released via
   // releaseWorker -> releaseAll).

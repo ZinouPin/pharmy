@@ -68,7 +68,15 @@ export const authApi = {
     });
   },
 
-  /** POST /auth/logout-all — invalidates every outstanding token. */
+  /** POST /auth/logout — revokes the current refresh session. */
+  logout(): Promise<{ detail: string }> {
+    return http<{ detail: string }>({
+      method: "POST",
+      url: "/auth/logout",
+    });
+  },
+
+  /** POST /auth/logout-all — invalidates every outstanding token + all refresh sessions. */
   logoutAll(): Promise<{ detail: string }> {
     return http<{ detail: string }>({
       method: "POST",

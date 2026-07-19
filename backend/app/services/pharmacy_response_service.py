@@ -221,16 +221,23 @@ class PharmacyResponseService:
 
         items: list[PatientResponseItem] = []
         for r in rows:
-            # Privacy: only YES responses expose which pharmacy replied.
+            # Privacy: only YES responses expose which pharmacy replied AND
+            # whether the pharmacy has the navigation perk (mirrors the
+            # pharmacy_name/address gating). A NO response reveals neither
+            # identity nor perk state.
             if r.response_status == "YES":
                 profile = profiles_by_user.get(r.pharmacist_id)
                 pharmacy_name = profile.pharmacy_name if profile is not None else None
                 pharmacy_address = (
                     profile.pharmacy_address if profile is not None else None
                 )
+                navigation_perk_granted = (
+                    profile.navigation_perk_granted if profile is not None else None
+                )
             else:
                 pharmacy_name = None
                 pharmacy_address = None
+                navigation_perk_granted = None
             items.append(
                 PatientResponseItem.model_validate(
                     {
@@ -239,6 +246,7 @@ class PharmacyResponseService:
                         "created_at": r.created_at,
                         "pharmacy_name": pharmacy_name,
                         "pharmacy_address": pharmacy_address,
+                        "navigation_perk_granted": navigation_perk_granted,
                     }
                 )
             )

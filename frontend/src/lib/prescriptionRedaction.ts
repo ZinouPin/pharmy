@@ -46,7 +46,7 @@ export interface RedactionZone {
 }
 
 /** Vertical padding (in line-heights) added above/below each matched label. */
-const VPAD = 5.0;
+const VPAD = 3.0;
 
 /** Clamp a number to the inclusive range [lo, hi]. */
 export function clamp(v: number, lo: number, hi: number): number {
@@ -103,6 +103,7 @@ export function normalizeArabic(s: string): string {
       /[\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g,
       "",
     )
+    .replace(/[\s\p{P}]+/gu, "")
     .replace(/[\u0622\u0623\u0625\u0671\u0672\u0673\u0675]/g, "\u0627");
 }
 
@@ -120,7 +121,7 @@ export function normalizeArabic(s: string): string {
 export function isArabicLabelToken(text: string): boolean {
   if (!text) return false;
   const t = normalizeArabic(text);
-  return /^(الاسم|الاسماء|اسم|اللقب|الالقاب|لقب|اسماء|المريض|المرضى|مريض|مرضى)$/.test(t);
+  return /^(الاسم|الاسماء|اسم|اللقب|الالقاب|لقب|اسماء|المريض|المرضى|مريض|مرضى|اسمالمريض|إسمالمريض)$/.test(t);
 }
 
 /**
@@ -140,6 +141,7 @@ export function isArabicNamePhrase(a: string, b: string): boolean {
   if (ta === "الاسم" && /^و?اللقب$/.test(tb)) return true;
   if (ta === "اسم" && /^و?اللقب$/.test(tb)) return true;
   if (ta === "اسم" && /^و?لقب$/.test(tb)) return true;
+  if (ta === "اسم" && tb === "المريض") return true;
   return false;
 }
 
@@ -203,13 +205,13 @@ export function detectNameZones(
   });
 
   // Pass 2 — Arabic labels (single token, or a two-token phrase merged in place).
+  // PHRASE-FIRST order: a pair like "اسم" + "المريض" has each half as a
+  // label token in its own right, so if the single-token check runs first
+  // it consumes both halves separately and the phrase merge is skipped.
+  // Checking the phrase first lets the merge consume both indices before
+  // the single-token pass can split them into two zones.
   words.forEach((w, idx) => {
     if (consumed.has(idx)) return;
-    if (isArabicLabelToken(w.text)) {
-      matched.push({ word: w, kind: "ar" });
-      consumed.add(idx);
-      return;
-    }
     const next = words[idx + 1];
     if (next && !consumed.has(idx + 1) && isArabicNamePhrase(w.text, next.text)) {
       const { x0, y0, x1, y1 } = w.bbox;
@@ -231,7 +233,13 @@ export function detectNameZones(
         matched.push({ word: merged, kind: "ar" });
         consumed.add(idx);
         consumed.add(idx + 1);
+        return;
       }
+    }
+    if (isArabicLabelToken(w.text)) {
+      matched.push({ word: w, kind: "ar" });
+      consumed.add(idx);
+      return;
     }
   });
 

@@ -18,6 +18,18 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str
     JWT_ALGORITHM: str
     ACCESS_TOKEN_EXPIRE_MINUTES: int
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 30
+    REFRESH_COOKIE_NAME: str = "pharmy_refresh"
+    REFRESH_COOKIE_SECURE: bool = True
+    REFRESH_COOKIE_SAMESITE: str = "lax"
+    REFRESH_COOKIE_PATH: str = "/auth"
+    # Refresh-token pepper: a dedicated HMAC key for SHA-256 hashing of refresh
+    # tokens before storage. MUST be >= 32 chars in production. When left empty
+    # (dev/test only), hash_refresh_token falls back to JWT_SECRET_KEY.
+    # Rotating JWT_SECRET_KEY is safe. Rotating REFRESH_TOKEN_PEPPER is the
+    # documented way to force-logout every user (it invalidates every stored
+    # refresh-session hash).
+    REFRESH_TOKEN_PEPPER: str = ""
     UPLOAD_DIR: str
     FRONTEND_URL: str
     # Maintenance endpoints are disabled by default (empty secret => 403).
@@ -68,6 +80,11 @@ class Settings(BaseSettings):
     # 0 disables the cap (not recommended).
     MAX_SSE_CONNECTIONS_PER_USER: int = 5
 
+    # --- Refresh-token rate limiting (H3) ---
+    # Maximum refresh-token rotations per IP within the window.
+    REFRESH_RATE_LIMIT: int = 30
+    REFRESH_RATE_WINDOW_SECONDS: int = 60
+
     # --- Trusted hosts (ENG-003) ---
     # Comma-separated allowed Host header values:
     #   - In production this MUST be set (startup fails otherwise).
@@ -89,6 +106,13 @@ class Settings(BaseSettings):
     NOTIFICATION_RETENTION_SECONDS: int = 90 * 24 * 3600  # 90 days
     # Run the data-retention cleanup job every N seconds. 0 disables.
     SCHEDULER_CLEANUP_INTERVAL_SECONDS: int = 86400  # daily
+    # --- Prescription image retention (Phase F9.2) ---
+    # Auto-delete on-disk prescription photos older than this (seconds). The DB
+    # row is NEVER touched; only the file bytes are removed. The
+    # ``/requests/{id}/image`` route returns 410 Gone once the file is gone.
+    # Default 24h10m (matches the request TTL + 10-minute grace window).
+    # 0 disables the sweep entirely.
+    PRESCRIPTION_IMAGE_RETENTION_SECONDS: int = 24 * 3600 + 10 * 60
 
     # --- Deployment environment (ENG-003) ---
     # "development" (default) auto-allows localhost/127.0.0.1/::1 when
@@ -132,6 +156,14 @@ class Settings(BaseSettings):
     LOG_FORMAT: str = "json"
     LOG_LEVEL: str = "INFO"
 
+    # --- Manual review moderation ---
+    # How long a pending-manual-review request lives before auto-expiry (hours).
+    MANUAL_REVIEW_TTL_HOURS: int = 24
+    # How long an admin's review lock lasts without a heartbeat (minutes).
+    MANUAL_REVIEW_LOCK_TTL_MINUTES: int = 15
+    # How often the scheduler sweeps for expired manual reviews (seconds). 0 disables.
+    SCHEDULER_MANUAL_REVIEW_EXPIRE_INTERVAL_SECONDS: int = 300
+
     # --- Prometheus metrics (Phase F9.1 Part 1) ---
     # Master switch for the /metrics endpoint.  When False the endpoint is
     # not mounted and any request to /metrics returns 404.  The metric
@@ -143,6 +175,25 @@ class Settings(BaseSettings):
     # (no separate listener); this setting is purely for documentation and
     # for the Prometheus job definition in prometheus.yml.
     METRICS_PORT: int = 9090
+
+    # --- Medication-image AI validation (see AGENTS.md) ---
+    # Provider selector for the medication-only AI validation step. Empty
+    # (the default) disables validation: medication create requests are
+    # accepted without an AI check. Set to "gemini" or "openrouter" in
+    # production to require the check. Switching providers requires NO
+    # code change — only this env var + AI_API_KEY + (optionally) AI_MODEL.
+    AI_PROVIDER: str = ""
+    # API key for the configured provider. Must be set when AI_PROVIDER is
+    # non-empty; the startup validator will refuse to boot otherwise.
+    AI_API_KEY: str = ""
+    # Model id forwarded to the provider. Default per provider:
+    #   gemini     -> "gemini-1.5-flash"
+    #   openrouter -> "google/gemini-2.0-flash-001"
+    AI_MODEL: str = ""
+    # Total request timeout (seconds) for one AI call. Keep generous — a
+    # 5 MB JPEG sent over a slow connection routinely takes a few seconds
+    # end-to-end.
+    AI_TIMEOUT_SECONDS: int = 30
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -344,6 +395,33 @@ def validate_security_config() -> None:
         raise SettingsError(
             f"ACCESS_TOKEN_EXPIRE_MINUTES must be > 0 "
             f"(got {settings.ACCESS_TOKEN_EXPIRE_MINUTES})."
+        )
+    if settings.REFRESH_TOKEN_EXPIRE_DAYS <= 0:
+        raise SettingsError(
+            f"REFRESH_TOKEN_EXPIRE_DAYS must be > 0 "
+            f"(got {settings.REFRESH_TOKEN_EXPIRE_DAYS})."
+        )
+
+    # Refresh-token pepper: required in production; must be strong.
+    pepper = settings.REFRESH_TOKEN_PEPPER
+    if pepper:
+        if pepper in _INSECURE_JWT_SECRETS:
+            raise SettingsError(
+                "REFRESH_TOKEN_PEPPER is set to a known insecure placeholder "
+                f"({pepper!r}). Generate a strong random secret, e.g. "
+                "`python -c \"import secrets; print(secrets.token_urlsafe(48))\"`."
+            )
+        if len(pepper) < _JWT_MIN_SECRET_LENGTH:
+            raise SettingsError(
+                "REFRESH_TOKEN_PEPPER must be at least "
+                f"{_JWT_MIN_SECRET_LENGTH} characters (got {len(pepper)}). "
+                "Use a strong random secret of >= 48 chars."
+            )
+    elif settings.ENVIRONMENT == "production":
+        raise SettingsError(
+            "REFRESH_TOKEN_PEPPER is required in production. "
+            "Set it to a strong random secret (>= 48 chars), "
+            "e.g. `python -c \"import secrets; print(secrets.token_urlsafe(48))\"`."
         )
 
     # Upload directory: must exist or be creatable so the first upload does

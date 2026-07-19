@@ -4,6 +4,7 @@ import {
   Building,
   CheckCheck,
   ClipboardList,
+  Eye,
   History,
   Home,
   Plus,
@@ -33,6 +34,7 @@ const map: Record<NavItem["icon"], ComponentType<LucideProps>> = {
   "user-check": UserCheck,
   "bar-chart": BarChart3,
   building: Building,
+  eye: Eye,
 };
 
 export function NavIcon({ name, ...props }: { name: NavItem["icon"] } & LucideProps) {

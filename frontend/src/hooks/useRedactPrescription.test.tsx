@@ -2,11 +2,16 @@
  * useRedactPrescription tests.
  *
  * Mocks tesseract.js (real OCR isn't viable in unit tests) and the canvas
- * (jsdom has no getContext). Pins the new hybrid state machine:
- *  - detect-with-zones → editing
- *  - detect-empty → editing with [] (NOT error; this is the regression fix)
- *  - confirm renders the redacted blob and delivers it
- *  - the original Image is released after confirm
+ * (jsdom has no getContext). Pins the hybrid state machine:
+ *  - detect-with-zones + onRedacted → auto-confirm (redacting → done, callback
+ *    fires with the redacted File; the editing phase is SKIPPED)
+ *  - detect-empty → editing with [] (NOT error; the user draws their own
+ *    boxes manually)
+ *  - detect-with-zones + NO onRedacted → editing (legacy/manual mode for
+ *    forms that haven't opted into auto-confirm yet)
+ *  - manual confirm() renders the redacted blob and delivers it via the
+ *    callback registered on `redact()`
+ *  - confirm is a no-op when no zones exist (privacy gate)
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
@@ -80,12 +85,47 @@ function installImageMock(w = 100, h = 100) {
   };
 }
 
-describe("useRedactPrescription — detect phase", () => {
+describe("useRedactPrescription — auto-confirm path", () => {
   beforeEach(() => {
     mRecognize.mockReset();
   });
 
-  it("transitions to editing with detected zones when a name label is found", async () => {
+  it("auto-redacts and calls onRedacted when a name label is found", async () => {
+    // The new default: when zones are auto-detected AND the caller passed
+    // an `onRedacted` callback, the hook SKIPS the editing phase entirely
+    // and goes straight ocr-running → redacting → done, firing the
+    // callback with the redacted File. The user never sees the editor.
+    mRecognize.mockResolvedValue({
+      data: {
+        words: [
+          { text: "Nom", bbox: { x0: 10, y0: 10, x1: 40, y1: 30 } },
+        ],
+      },
+    });
+    const restoreImage = installImageMock(1000, 800);
+    const { result } = renderHook(() => useRedactPrescription());
+    const onRedacted = vi.fn();
+
+    act(() => {
+      result.current.redact(fakeImageFile(), onRedacted);
+    });
+
+    // The editing phase is never entered — we go straight to done.
+    await waitFor(() => expect(result.current.status).toBe("done"));
+    expect(result.current.status).not.toBe("editing");
+    expect(onRedacted).toHaveBeenCalledTimes(1);
+    const delivered = onRedacted.mock.calls[0]![0] as File;
+    expect(delivered).toBeInstanceOf(File);
+    expect(delivered.type).toBe("image/jpeg");
+    expect(result.current.error).toBeNull();
+    restoreImage();
+  });
+
+  it("falls back to editing when zones are found but no callback was provided", async () => {
+    // Backwards-compat: if the caller did NOT pass `onRedacted` (legacy
+    // forms, or forms that want manual control), the hook falls back to
+    // the old behaviour — enter the editing phase with the detected
+    // zones, and let the caller decide when to confirm().
     mRecognize.mockResolvedValue({
       data: {
         words: [
@@ -97,7 +137,7 @@ describe("useRedactPrescription — detect phase", () => {
     const { result } = renderHook(() => useRedactPrescription());
 
     act(() => {
-      result.current.redact(fakeImageFile());
+      result.current.redact(fakeImageFile()); // no onRedacted
     });
 
     await waitFor(() => expect(result.current.status).toBe("editing"));
@@ -105,6 +145,12 @@ describe("useRedactPrescription — detect phase", () => {
     expect(result.current.error).toBeNull();
     expect(result.current.originalUrl).not.toBeNull();
     restoreImage();
+  });
+});
+
+describe("useRedactPrescription — manual path (no zones detected)", () => {
+  beforeEach(() => {
+    mRecognize.mockReset();
   });
 
   it("transitions to editing with EMPTY zones (NOT error) when no label is found", async () => {
@@ -123,7 +169,7 @@ describe("useRedactPrescription — detect phase", () => {
     const { result } = renderHook(() => useRedactPrescription());
 
     act(() => {
-      result.current.redact(fakeImageFile());
+      result.current.redact(fakeImageFile(), vi.fn());
     });
 
     await waitFor(() => expect(result.current.status).toBe("editing"));
@@ -134,30 +180,32 @@ describe("useRedactPrescription — detect phase", () => {
   });
 });
 
-describe("useRedactPrescription — confirm phase", () => {
+describe("useRedactPrescription — manual confirm()", () => {
   beforeEach(() => {
     mRecognize.mockReset();
   });
 
-  it("confirm renders the redacted blob and delivers a File", async () => {
+  it("confirm() renders the redacted blob and delivers via the stored callback", async () => {
+    // No zones detected → user is in the manual editing phase. They draw
+    // a box via setZones, then call confirm() (no args). The hook uses
+    // the callback stored on redact() to deliver the redacted File.
     mRecognize.mockResolvedValue({ data: { words: [] } });
     const restoreImage = installImageMock(1000, 800);
     const { result } = renderHook(() => useRedactPrescription());
+    const onRedacted = vi.fn();
 
     act(() => {
-      result.current.redact(fakeImageFile());
+      result.current.redact(fakeImageFile(), onRedacted);
     });
     await waitFor(() => expect(result.current.status).toBe("editing"));
 
-    // User draws a box via setZones, then confirms.
-    const onRedacted = vi.fn();
     act(() => {
       result.current.setZones([
         { y0: 50, h: 100, x0: 100, w: 200, source: "manual" },
       ]);
     });
     act(() => {
-      result.current.confirm(onRedacted);
+      result.current.confirm(); // no args — uses the stored onRedacted
     });
 
     await waitFor(() => expect(result.current.status).toBe("done"));
@@ -170,23 +218,49 @@ describe("useRedactPrescription — confirm phase", () => {
     restoreImage();
   });
 
-  it("confirm is a no-op when no zones exist (privacy gate)", async () => {
+  it("confirm() is a no-op when no zones exist (privacy gate)", async () => {
+    mRecognize.mockResolvedValue({ data: { words: [] } });
+    const restoreImage = installImageMock(1000, 800);
+    const { result } = renderHook(() => useRedactPrescription());
+    const onRedacted = vi.fn();
+
+    act(() => {
+      result.current.redact(fakeImageFile(), onRedacted);
+    });
+    await waitFor(() => expect(result.current.status).toBe("editing"));
+
+    act(() => {
+      result.current.confirm(); // zones still []
+    });
+    // Status must NOT move to done/redacting with empty zones.
+    expect(result.current.status).toBe("editing");
+    expect(onRedacted).not.toHaveBeenCalled();
+    restoreImage();
+  });
+
+  it("confirm() is a no-op when no callback was registered on redact()", async () => {
+    // Defensive: if a form forgets to pass an onRedacted callback to
+    // redact() but still wires up the editor's onConfirm, confirm() must
+    // not silently produce an unclaimable redacted File.
     mRecognize.mockResolvedValue({ data: { words: [] } });
     const restoreImage = installImageMock(1000, 800);
     const { result } = renderHook(() => useRedactPrescription());
 
     act(() => {
-      result.current.redact(fakeImageFile());
+      result.current.redact(fakeImageFile()); // no onRedacted
     });
     await waitFor(() => expect(result.current.status).toBe("editing"));
 
-    const onRedacted = vi.fn();
     act(() => {
-      result.current.confirm(onRedacted); // zones still []
+      result.current.setZones([
+        { y0: 50, h: 100, x0: 100, w: 200, source: "manual" },
+      ]);
     });
-    // Status must NOT move to done/redacting with empty zones.
+    act(() => {
+      result.current.confirm();
+    });
+    // Status must NOT move to done/redacting without a callback.
     expect(result.current.status).toBe("editing");
-    expect(onRedacted).not.toHaveBeenCalled();
     restoreImage();
   });
 });

@@ -4,6 +4,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, field_validator
 
 from app.schemas.user import UserPublic, UserWithPhoneRead
+from app.types import RequestType
 
 
 class MedicationRequestRead(BaseModel):
@@ -41,6 +42,9 @@ class MedicationRequestRead(BaseModel):
     # patient-fulfilled loop at 2 — the third confirm attempt returns
     # 409. Undo doesn't decrement.
     fulfillment_cycles: int = 0
+    # Request type discriminator (see app.types.RequestType). Always
+    # populated; legacy rows are read back as the default "prescription".
+    request_type: RequestType = "prescription"
     created_at: datetime
 
     @field_validator("wilaya_codes", mode="before")
@@ -76,6 +80,9 @@ class MedicationRequestFeedItem(BaseModel):
     prescription_mode: str | None = None
     wilaya_codes: list[str] = []
     fulfillment_cycles: int = 0
+    # Request type discriminator. The pharmacist feed renders a different
+    # icon per type, but the DTO shape is identical.
+    request_type: RequestType = "prescription"
 
 
 class MedicationRequestPublicItem(BaseModel):
@@ -105,6 +112,10 @@ class MedicationRequestPublicItem(BaseModel):
     prescription_mode: str | None = None
     wilaya_codes: list[str] = []
     fulfillment_cycles: int = 0
+    # Request type discriminator — the privacy-safe pharmacist DTO carries
+    # it so the feed can render distinct icons/tabs without a separate
+    # endpoint or a client-side discriminator.
+    request_type: RequestType = "prescription"
     patient: UserPublic | UserWithPhoneRead
 
     @field_validator("wilaya_codes", mode="before")

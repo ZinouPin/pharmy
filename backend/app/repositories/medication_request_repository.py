@@ -613,6 +613,7 @@ class MedicationRequestRepository:
         limit: int = 100,
         offset: int = 0,
         pharmacist_wilaya_codes: list[str] | None = None,
+        request_type: str | None = None,
     ) -> list[MedicationRequest]:
         """Search and filter medication requests.
 
@@ -623,8 +624,17 @@ class MedicationRequestRepository:
         requests whose ``wilaya_codes`` share at least one code with the
         pharmacist's. ``None`` or an empty list disables the filter (used
         by tests + the admin-shaped paths that don't carry a viewer).
+
+        ``request_type``, when provided, narrows the result to one type
+        ("prescription" or "medication"). The pharmacist feed uses this
+        to power the "Prescription" / "Medication" tabs; ``None`` keeps
+        the existing behaviour (both types returned).
         """
         query = self.db.query(MedicationRequest)
+
+        # Type filter — single equality on the indexed request_type column.
+        if request_type is not None:
+            query = query.filter(MedicationRequest.request_type == request_type)
 
         # Default visibility: only active requests unless a specific status is requested
         if status is None:

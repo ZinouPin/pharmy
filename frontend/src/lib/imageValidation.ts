@@ -6,11 +6,12 @@
  * instant, friendly message. The backend remains authoritative (defence in
  * depth) — these are client-side UX guards only.
  *
- *   allowed types: image/jpeg, image/png, image/webp
+ *   allowed types: image/jpeg, image/png, image/webp, image/heic, image/heif
+ *   allowed exts:  .jpg .jpeg .png .webp .jfif .heic .heif
  *   max size:      10 MB
  */
-export const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
-export const ALLOWED_IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp"] as const;
+export const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"] as const;
+export const ALLOWED_IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "jfif", "heic", "heif"] as const;
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 export type ImageValidationError =
@@ -29,8 +30,8 @@ export interface ImageValidationResult {
 
 const MESSAGES: Record<ImageValidationError, string> = {
   missing: "Please choose a prescription photo.",
-  wrongType: "Image must be JPG, PNG, or WEBP.",
-  wrongExtension: "Image must be a .jpg, .png, or .webp file.",
+  wrongType: "Image must be JPG, PNG, WEBP, HEIC, or HEIF.",
+  wrongExtension: "Image must be a .jpg, .png, .webp, .jfif, .heic, or .heif file.",
   tooLarge: "Image must be under 10MB.",
 };
 

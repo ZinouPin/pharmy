@@ -5,6 +5,7 @@ import { History, Plus, Search } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/empty-state";
 import { RequestCard } from "@/components/patient/request-card";
 import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
@@ -121,31 +122,24 @@ export function PatientRequestsPage() {
 
       {/* Search + sort */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
-          <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden
-          />
-          <Input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("patient.myRequests.searchPlaceholder")}
-            className="pl-9"
-            aria-label={t("patient.myRequests.searchPlaceholder")}
-          />
-        </div>
-        <label className="flex items-center gap-2 text-sm text-muted-foreground">
-          <span className="sr-only">Sort</span>
-          <select
-            value={sort}
-            onChange={(e) => setSort(e.target.value as Sort)}
-            className="h-10 rounded-md border border-input bg-card px-3 text-sm text-foreground focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background focus-visible:outline-none"
-          >
-            <option value="newest">{t("patient.myRequests.sortNewest")}</option>
-            <option value="oldest">{t("patient.myRequests.sortOldest")}</option>
-          </select>
-        </label>
+        <Input
+          type="search"
+          className="flex-1"
+          startIcon={<Search className="h-4 w-4" />}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t("patient.myRequests.searchPlaceholder")}
+          aria-label={t("patient.myRequests.searchPlaceholder")}
+        />
+        <Select
+          value={sort}
+          onChange={(e) => setSort(e.target.value as Sort)}
+          aria-label={t("patient.myRequests.sortLabel")}
+          className="sm:w-auto"
+        >
+          <option value="newest">{t("patient.myRequests.sortNewest")}</option>
+          <option value="oldest">{t("patient.myRequests.sortOldest")}</option>
+        </Select>
       </div>
 
       {/* Body */}

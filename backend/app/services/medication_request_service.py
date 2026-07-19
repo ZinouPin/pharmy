@@ -1,3 +1,4 @@
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -122,6 +123,10 @@ from app.services.audit_log_service import (
     ENTITY_MEDICATION_REQUEST,
     AuditLogService,
 )
+from app.services.medication_validation import (
+    MedicationValidationError,
+    get_provider as get_medication_provider,
+)
 from app.services.notification_service import (
     TYPE_ACCEPTANCE_CANCELLED,
     TYPE_ACCEPTANCE_PENDING,
@@ -132,6 +137,7 @@ from app.services.notification_service import (
     TYPE_REQUEST_FULFILLED,
     NotificationService,
 )
+from app.types import REQUEST_TYPE_DEFAULT, RequestType, REQUEST_TYPES
 
 # Notification copy for the fulfilment-reversed flow. Sent to the party
 # that did NOT click undo so they're alerted the request is open again.
@@ -176,10 +182,12 @@ ACCEPTANCE_CANCELLED_PHARMACIST_MESSAGE = (
 )
 
 # Business rules
-ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
-ALLOWED_IMAGE_EXTS = {"jpg", "jpeg", "png", "webp"}
+ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"}
+ALLOWED_IMAGE_EXTS = {"jpg", "jpeg", "png", "webp", "jfif", "heic", "heif"}
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
 REQUEST_TTL_HOURS = 24
+
+logger = logging.getLogger(__name__)
 UPLOAD_SUBDIR = "medication_requests"
 MAX_PAGE_SIZE = 100
 
@@ -223,7 +231,21 @@ class MedicationRequestService:
         with_chifa: bool = False,
         prescription_mode: str | None = None,
         wilaya_codes: list[str] | tuple[str, ...] | None = None,
+        manual_review: bool = False,
+        request_type: RequestType = REQUEST_TYPE_DEFAULT,
     ) -> MedicationRequest:
+        # --- validate the request_type discriminator -----------------------
+        # The router already enforces {"prescription", "medication"} but the
+        # service is the last line of defence: an invalid value here would
+        # either 500 (bad INSERT) or silently land in the wrong column
+        # default. Mirrors the ``prescription_mode`` pattern.
+        if request_type not in REQUEST_TYPES:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    "request_type must be 'prescription' or 'medication'."
+                ),
+            )
         # --- validate + normalise the wilaya target set --------------------
         # The patient must pick at least one wilaya; the request is invisible
         # to pharmacists who don't share a wilaya with the request. Codes
@@ -248,19 +270,40 @@ class MedicationRequestService:
         self._enforce_upload_limits(patient)
 
         image_path = self._save_image(image)
+
+        # Medication-only AI validation. Runs AFTER the image is saved (the
+        # provider reads from storage) and BEFORE the DB insert (so a
+        # rejection cleans up the file and never creates a row). A ``None``
+        # provider means AI validation is disabled in this environment
+        # (dev / CI / tests); the request proceeds unchanged — this is the
+        # documented "off" mode and never silently bypasses a configured
+        # provider. Errors from the configured provider are converted to
+        # 503 so the patient sees a retry-friendly message.
+        if request_type == "medication":
+            self._run_medication_ai_validation(image_path)
+
         now = datetime.now(timezone.utc)
+        if manual_review:
+            status = "pending_manual_review"
+            expires_at = now + timedelta(hours=settings.MANUAL_REVIEW_TTL_HOURS)
+        else:
+            status = "active"
+            expires_at = now + timedelta(hours=REQUEST_TTL_HOURS)
         request = MedicationRequest(
             patient_id=patient.id,
             image_path=image_path,
             description=description,
-            status="active",
-            expires_at=now + timedelta(hours=REQUEST_TTL_HOURS),
+            status=status,
+            expires_at=expires_at,
             extension_count=0,
+            request_type=request_type,
         )
         request.created_at = utcnow()
         request.with_chifa = with_chifa
         request.prescription_mode = prescription_mode
         request.wilaya_codes = wilaya_csv
+        if manual_review:
+            request.manual_review_expires_at = expires_at
         created = self.repo.create(request)
         # Audit (best-effort; never breaks request creation).
         self.audit.log_action(
@@ -282,19 +325,27 @@ class MedicationRequestService:
         # has_intersection is False and they're skipped — they must re-save
         # their profile to start receiving requests, by design (fail-closed;
         # see AGENTS.md).
-        notifier = NotificationService(self.db)
-        for pharm, profile in PharmacistProfileRepository(
-            self.db
-        ).list_approved_with_profiles():
-            pharm_codes = csv_to_codes(profile.wilaya_codes)
-            if not has_intersection(request_wilaya_codes, pharm_codes):
-                continue
-            notifier.notify_user(
-                user_id=pharm.id,
-                type_=TYPE_NEW_REQUEST,
-                title=NEW_REQUEST_TITLE,
-                message=NEW_REQUEST_MESSAGE,
-            )
+        #
+        # ``manual_review=True`` requests stay in ``pending_manual_review``
+        # and are invisible to pharmacists until the admin approves them.
+        # The notification for those is fired from
+        # ``ManualReviewService.approve`` / ``approve_with_edit`` (see the
+        # status lifecycle in AGENTS.md). Sending it here as well would
+        # double-notify AND leak the request's existence before moderation.
+        if not manual_review:
+            notifier = NotificationService(self.db)
+            for pharm, profile in PharmacistProfileRepository(
+                self.db
+            ).list_approved_with_profiles():
+                pharm_codes = csv_to_codes(profile.wilaya_codes)
+                if not has_intersection(request_wilaya_codes, pharm_codes):
+                    continue
+                notifier.notify_user(
+                    user_id=pharm.id,
+                    type_=TYPE_NEW_REQUEST,
+                    title=NEW_REQUEST_TITLE,
+                    message=NEW_REQUEST_MESSAGE,
+                )
         # Single commit of the request + audit + notifications (repos are
         # transaction-neutral; they flush only). The audit is savepoint-protected,
         # so its failure is swallowed and cannot block this commit.
@@ -395,7 +446,7 @@ class MedicationRequestService:
         if ctype not in ALLOWED_IMAGE_TYPES:
             raise HTTPException(
                 status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-                detail=f"Unsupported image type '{ctype}'. Allowed: jpg, jpeg, png, webp.",
+                detail=f"Unsupported image type '{ctype}'. Allowed: jpg, jpeg, png, webp, heic, heif.",
             )
 
         # Validate extension as a secondary defense
@@ -403,7 +454,7 @@ class MedicationRequestService:
         if ext not in ALLOWED_IMAGE_EXTS:
             raise HTTPException(
                 status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-                detail="Image must be jpg, jpeg, png, or webp.",
+                detail="Image must be jpg, jpeg, png, webp, jfif, heic, or heif.",
             )
 
         # Read and size-check (single read into memory; 10 MB cap is safe)
@@ -484,6 +535,59 @@ class MedicationRequestService:
 
         # Return a relative path (portable across machines / deployments)
         return f"{UPLOAD_SUBDIR}/{filename}"
+
+    def _run_medication_ai_validation(self, image_path: str) -> None:
+        """Run the configured AI provider on a medication-photo upload.
+
+        Behaviour matrix:
+          * Provider NOT configured (AI_PROVIDER=""): skip silently. This
+            matches the existing "off" mode for cache + maintenance and
+            lets dev/CI run without an API key.
+          * Provider returns ``True``: pass. The request is created.
+          * Provider returns ``False``: 422 with a friendly message. The
+            file is best-effort deleted so we don't leak a rejected
+            photo on disk.
+          * Provider raises :class:`MedicationValidationError` (timeout,
+            transport error, non-2xx, malformed body, missing key, ...):
+            503 so the patient sees a retry-friendly message. The file
+            is also cleaned up — a half-failed validation never leaves
+            a row in the DB but a stuck file would be worse.
+
+        The provider is resolved at call time (NOT cached) so changing
+        ``AI_PROVIDER`` only requires a restart. The same provider
+        object can be re-used across requests — its only state is the
+        API key + model name, which never changes at runtime.
+        """
+        provider = get_medication_provider()
+        if provider is None:
+            # AI validation disabled. Documented in AGENTS.md: this is
+            # the dev/CI default. Production must set AI_PROVIDER to
+            # require a check; we don't gate on ENVIRONMENT here so
+            # the behaviour is uniform.
+            return
+        try:
+            valid = provider.validate(image_path)
+        except MedicationValidationError as exc:
+            # Provider failed. Clean up the saved file and surface a 503.
+            self._safe_unlink_relative(image_path)
+            logger.warning("Medication AI validation failed: %s", exc)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=(
+                    "We couldn't verify your medication photo right now. "
+                    "Please try again in a moment."
+                ),
+            ) from exc
+        if not valid:
+            self._safe_unlink_relative(image_path)
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    "The image you uploaded doesn't look like a medication "
+                    "product. Please upload a clear photo of a medication "
+                    "box, bottle, package, or blister pack."
+                ),
+            )
 
     # --- retrieval ---
 
@@ -680,19 +784,19 @@ class MedicationRequestService:
                 detail="You are not authorized to view this image.",
             )
 
-        # 3. Existence check via Storage. The key is server-generated at
-        #    write time, but the storage backend is responsible for its own
-        #    traversal / escape protection (see ``Storage._resolve`` and
-        #    ``LocalStorage._resolve``).
+        # 3. Return the key. The route decides between 200 (file present),
+        #    410 (file was auto-deleted by the retention sweep — Phase F9.2),
+        #    and 404 (authorization failed — already raised above). We do NOT
+        #    raise 404 here for a missing file because that would mask the
+        #    410 branch and break the retention contract.
         from app.core.storage import get_storage
 
         key = request.image_path
-        if not get_storage().exists(key):
+        if not key:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Image file not found.",
             )
-
         return key
 
     def _pharmacist_may_view_request(
@@ -1492,6 +1596,7 @@ class MedicationRequestService:
         created_before: datetime | None = None,
         limit: int = 100,
         offset: int = 0,
+        request_type: str | None = None,
     ) -> list[MedicationRequest] | list[MedicationRequestPublicItem]:
         """Search and filter medication requests.
 
@@ -1506,6 +1611,10 @@ class MedicationRequestService:
         pharmacist with no wilaya_codes set (NULL in the DB) sees nothing
         here (fail-closed) — they must re-save their profile to opt in.
 
+        ``request_type`` narrows the result to one type ("prescription" or
+        "medication"). The pharmacist feed uses this for the per-type
+        tabs; ``None`` keeps the existing behaviour (both types).
+
         Note: the parameter is named ``status_filter`` (not ``status``) to
         avoid shadowing the ``fastapi.status`` module used for HTTP status
         codes elsewhere in this file.
@@ -1518,6 +1627,14 @@ class MedicationRequestService:
                     f"Valid: {sorted(self.VALID_SEARCH_STATUSES)}."
                 ),
             )
+        if request_type is not None and request_type not in REQUEST_TYPES:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"Invalid request_type '{request_type}'. "
+                    f"Valid: {sorted(REQUEST_TYPES)}."
+                ),
+            )
         pharmacist_codes = self._viewer_wilaya_codes(viewer)
         rows = self.repo.search_requests(
             search=search,
@@ -1527,6 +1644,7 @@ class MedicationRequestService:
             limit=limit,
             offset=offset,
             pharmacist_wilaya_codes=pharmacist_codes,
+            request_type=request_type,
         )
         if viewer is None or viewer.role != "pharmacist":
             return rows

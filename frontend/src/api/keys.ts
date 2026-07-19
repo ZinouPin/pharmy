@@ -117,5 +117,9 @@ export const keys = {
       limit?: number;
       offset?: number;
     }) => ["admin", "pharmacies", params] as const,
+    manualReviews: (limit: number, offset: number) =>
+      ["admin", "manual-reviews", { limit, offset }] as const,
+    manualReviewDetail: (id: string) =>
+      ["admin", "manual-reviews", "detail", id] as const,
   },
 } as const;

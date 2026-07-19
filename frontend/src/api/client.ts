@@ -4,16 +4,10 @@
  * Contract:
  *  - baseURL:    VITE_API_URL (default "/api")
  *  - Auth:       Bearer token read from tokenStore (sync) on every request.
- *  - 401:        clear token + redirect to /login (unless the call WAS login)
- *  - 403:        route to access-denied, except for known status signals
- *                ("Account suspended", "Pharmacist account not approved") which
- *                are surfaced for the UI to handle role/status gating.
+ *  - 401:        try a silent refresh first; on failure, clear token + show dialog.
+ *  - 403:        route to access-denied, except for known status signals.
  *  - 503:        redirect to /maintenance for non-admin traffic.
  *  - 5xx other:  rethrow; UI shows a toast with the request_id.
- *
- * Side effects (navigation, logout, toasts) are delegated to a runtime
- * `HttpHandlers` registry that the app wires up at boot. This keeps the client
- * free of React/router imports (no circular deps) and testable in isolation.
  */
 import axios, {
   AxiosError,
@@ -27,17 +21,13 @@ import type { ApiErrorPayload } from "@/types/domain";
 
 const baseURL = import.meta.env.VITE_API_URL ?? "/api";
 
-/**
- * Internal request flag. When true, the response interceptor skips its global
- * side effects (onUnauthorized / onForbidden / onServerError) for that request
- * and just rejects with HttpError for the caller to handle.
- *
- * Used by role-resolution probes: a wrong-role probe legitimately returns 403,
- * which is NOT a real "permission denied" and must not fire a toast.
- */
 declare module "axios" {
   export interface AxiosRequestConfig {
     _silent?: boolean;
+    /** Prevents the refresh interceptor from retrying this request. */
+    _retry?: boolean;
+    /** Prevents the refresh interceptor from attempting a refresh for this 401. */
+    _noRefresh?: boolean;
   }
 }
 
@@ -50,13 +40,9 @@ export const api: AxiosInstance = axios.create({
 /* ------------------------------------------- handler registry (DI) */
 
 export interface HttpHandlers {
-  /** Called when a request fails with 401 (token invalid/expired). */
   onUnauthorized: (error: HttpError) => void;
-  /** Called when a request fails with 403 for reasons other than status gating. */
   onForbidden: (error: HttpError) => void;
-  /** Called when the platform is in maintenance mode (503). */
   onMaintenance: (error: HttpError) => void;
-  /** Called for any other network/server error; may show a toast. */
   onServerError: (error: HttpError) => void;
 }
 
@@ -76,12 +62,10 @@ export function configureHttp(next: Partial<HttpHandlers>): void {
 
 /* ----------------------------------------------------------- error type */
 
-/** Normalized HTTP error surfaced to the UI. */
 export class HttpError extends Error {
   readonly status: number;
   readonly requestId?: string;
   readonly payload?: ApiErrorPayload;
-  /** True if the request was retried/is unrecoverable (e.g. network). */
   readonly isNetwork: boolean;
 
   constructor(
@@ -120,25 +104,56 @@ export function toHttpError(err: unknown): HttpError {
   );
 }
 
-/* ----------------------------------------------- response normalization */
-
 function normalize(error: AxiosError): HttpError {
   return toHttpError(error);
+}
+
+/* ------------------------------------------------ refresh single-flight */
+
+let refreshPromise: Promise<string | null> | null = null;
+
+/**
+ * Attempt a silent token refresh by POST /auth/refresh (cookie-sent).
+ * Returns the new access token, or null if refresh failed.
+ */
+async function attemptRefresh(): Promise<string | null> {
+  if (refreshPromise) return refreshPromise;
+
+  refreshPromise = (async () => {
+    try {
+      const resp = await api.post<{ access_token: string; token_type: string }>(
+        "/auth/refresh",
+        {},
+        {
+          _silent: true,
+          _noRefresh: true,
+          // The HttpOnly cookie is sent automatically by the browser.
+          withCredentials: true,
+        },
+      );
+      const newToken = resp.data.access_token;
+      tokenStore.set(newToken);
+      return newToken;
+    } catch {
+      tokenStore.clear();
+      return null;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
 }
 
 /* ------------------------------------------------- request interceptor */
 
 api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-  // Only attach the stored token if the caller hasn't set one explicitly.
-  // resolveCurrentUser() probes a freshly-obtained token BEFORE it's persisted
-  // to the store, so it passes the token per-request; we must not overwrite it.
   if (!config.headers.has("Authorization")) {
     const token = tokenStore.get();
     if (token) {
       config.headers.set("Authorization", `Bearer ${token}`);
     }
   }
-  // Attach a per-request id for support correlation (backend echoes it).
   if (!config.headers.has("X-Request-ID")) {
     let uuid: string;
     if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -158,9 +173,7 @@ api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 
 /* ------------------------------------------------ response interceptor */
 
-// Endpoints that should NOT trigger a global 401 -> /login redirect, because
-// they are the authentication calls themselves.
-const AUTH_ENDPOINTS = ["/auth/login", "/auth/login/oauth"];
+const AUTH_ENDPOINTS = ["/auth/login", "/auth/login/oauth", "/auth/refresh"];
 
 function isAuthCall(url: string | undefined): boolean {
   return !!url && AUTH_ENDPOINTS.some((e) => url.includes(e));
@@ -168,31 +181,51 @@ function isAuthCall(url: string | undefined): boolean {
 
 api.interceptors.response.use(
   (response) => response,
-  (error: AxiosError) => {
+  async (error: AxiosError) => {
     const httpError = normalize(error);
     const url = error.config?.url;
     const silent = error.config?._silent === true;
+    const retry = error.config?._retry === true;
+    const noRefresh = error.config?._noRefresh === true;
 
-    // 401 — token missing/invalid/expired (except the login call itself).
+    // 401 — token expired/invalid.
     if (httpError.status === 401) {
-      // Silent requests (e.g. role probes) skip the global redirect/clear side
-      // effect; the caller handles it. Non-silent auth-path behaviour unchanged.
-      if (!isAuthCall(url) && !silent) {
+      // Auth calls that fail must not trigger refresh (would loop).
+      if (isAuthCall(url) || silent) {
+        return Promise.reject(httpError);
+      }
+
+      // Already retried once after a refresh — give up.
+      if (retry) {
         tokenStore.clear();
         handlers.onUnauthorized(httpError);
+        return Promise.reject(httpError);
       }
+
+      // Attempt a silent refresh.
+      if (!noRefresh) {
+        const newToken = await attemptRefresh();
+        if (newToken && error.config) {
+          // Retry the original request with the new token.
+          error.config._retry = true;
+          error.config.headers.set("Authorization", `Bearer ${newToken}`);
+          return api.request(error.config);
+        }
+      }
+
+      // Refresh failed — session is truly expired.
+      tokenStore.clear();
+      handlers.onUnauthorized(httpError);
       return Promise.reject(httpError);
     }
 
-    // 503 — maintenance mode (non-admin UIs leave the app).
+    // 503 — maintenance mode.
     if (httpError.status === 503) {
       if (!silent) handlers.onMaintenance(httpError);
       return Promise.reject(httpError);
     }
 
-    // 403 — forbidden. Status-gating signals (suspended / not-approved) are
-    // surfaced to the caller; everything else routes to access-denied.
-    // Silent requests (role-resolution probes) skip the global handler.
+    // 403 — forbidden.
     if (httpError.status === 403) {
       if (!silent) handlers.onForbidden(httpError);
       return Promise.reject(httpError);
@@ -208,7 +241,6 @@ api.interceptors.response.use(
 
 /* ------------------------------------------------- typed request helper */
 
-/** Convenience wrapper that returns response.data typed, throwing HttpError. */
 export async function http<T>(
   config: AxiosRequestConfig,
 ): Promise<T> {

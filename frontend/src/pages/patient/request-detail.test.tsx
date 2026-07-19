@@ -68,6 +68,7 @@ function makeRequest(overrides: Partial<MedicationRequestRead> = {}): Medication
     fulfilled_by_response_id: null,
     with_chifa: false,
     prescription_mode: "full",
+    request_type: "prescription",
     wilaya_codes: ["19"],
     fulfillment_cycles: 0,
     created_at: new Date(Date.now() - 60_000).toISOString(),

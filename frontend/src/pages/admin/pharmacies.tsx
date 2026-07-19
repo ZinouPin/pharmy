@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   MapPin,
+  Navigation,
   PhoneOff,
   Phone,
   Search,
@@ -11,6 +12,8 @@ import {
 
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -23,6 +26,8 @@ import {
   useClientFilter,
   useGrantPhonePerk,
   useRevokePhonePerk,
+  useGrantNavigationPerk,
+  useRevokeNavigationPerk,
 } from "@/hooks/useAdmin";
 import { useI18n } from "@/i18n";
 import { USER_STATUS_META } from "@/lib/domain";
@@ -36,10 +41,12 @@ export function AdminPharmaciesPage() {
   const { wilayas } = useWilayas();
   const [search, setSearch] = useState("");
   const [perkFilter, setPerkFilter] = useState<boolean | undefined>(undefined);
+  const [navPerkFilter, setNavPerkFilter] = useState<boolean | undefined>(undefined);
   const [offset, setOffset] = useState(0);
 
   const { data: pharmacies, isLoading, isError, refetch } = useAdminPharmacies({
     perk: perkFilter,
+    navigationPerk: navPerkFilter,
     limit: PAGE_SIZE,
     offset,
   });
@@ -48,9 +55,11 @@ export function AdminPharmaciesPage() {
 
   const grant = useGrantPhonePerk();
   const revoke = useRevokePhonePerk();
+  const grantNav = useGrantNavigationPerk();
+  const revokeNav = useRevokeNavigationPerk();
 
   const [pendingAction, setPendingAction] = useState<{
-    type: "grant" | "revoke";
+    type: "grant" | "revoke" | "grantNav" | "revokeNav";
     pharmacy: PharmacyAdmin;
   } | null>(null);
 
@@ -64,10 +73,25 @@ export function AdminPharmaciesPage() {
     [resetOffset],
   );
 
+  const handleNavPerkChange = useCallback(
+    (val: string) => {
+      setNavPerkFilter(val === "" ? undefined : val === "true");
+      resetOffset();
+    },
+    [resetOffset],
+  );
+
   const confirmAction = () => {
     if (!pendingAction) return;
     const { type, pharmacy } = pendingAction;
-    const fn = type === "grant" ? grant.mutateAsync : revoke.mutateAsync;
+    const fn =
+      type === "grant"
+        ? grant.mutateAsync
+        : type === "revoke"
+          ? revoke.mutateAsync
+          : type === "grantNav"
+            ? grantNav.mutateAsync
+            : revokeNav.mutateAsync;
     void fn(pharmacy.user_id).then(() => setPendingAction(null));
   };
 
@@ -88,21 +112,21 @@ export function AdminPharmaciesPage() {
       {/* Filters */}
       <Card>
         <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <input
-              type="search"
-              className="h-9 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              placeholder={t("admin.pharmacies.searchPlaceholder")}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              aria-label="Search pharmacies"
-            />
-          </div>
-          <div className="flex items-center gap-1.5">
+          <Input
+            type="search"
+            className="flex-1"
+            size="sm"
+            startIcon={<Search className="h-4 w-4" />}
+            placeholder={t("admin.pharmacies.searchPlaceholder")}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-label="Search pharmacies"
+          />
+          <div className="flex flex-wrap items-center gap-1.5">
             <label className="text-xs font-medium text-muted-foreground">{t("admin.pharmacies.perkFilterLabel")}</label>
-            <select
-              className="h-9 rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            <Select
+              selectSize="sm"
+              className="w-auto min-w-[120px]"
               value={perkFilter === undefined ? "" : String(perkFilter)}
               onChange={(e) => handlePerkChange(e.target.value)}
               aria-label={t("admin.pharmacies.perkFilterLabel")}
@@ -110,7 +134,19 @@ export function AdminPharmaciesPage() {
               <option value="">{t("admin.pharmacies.all")}</option>
               <option value="true">{t("admin.pharmacies.grantedOnly")}</option>
               <option value="false">{t("admin.pharmacies.revokedOnly")}</option>
-            </select>
+            </Select>
+            <label className="ml-2 text-xs font-medium text-muted-foreground">{t("admin.pharmacies.navPerkFilterLabel")}</label>
+            <Select
+              selectSize="sm"
+              className="w-auto min-w-[120px]"
+              value={navPerkFilter === undefined ? "" : String(navPerkFilter)}
+              onChange={(e) => handleNavPerkChange(e.target.value)}
+              aria-label={t("admin.pharmacies.navPerkFilterLabel")}
+            >
+              <option value="">{t("admin.pharmacies.all")}</option>
+              <option value="true">{t("admin.pharmacies.grantedOnly")}</option>
+              <option value="false">{t("admin.pharmacies.revokedOnly")}</option>
+            </Select>
           </div>
         </CardContent>
       </Card>
@@ -144,6 +180,7 @@ export function AdminPharmaciesPage() {
                     <th className="px-4 py-3 text-left font-medium text-muted-foreground">Wilayas</th>
                     <th className="px-4 py-3 text-left font-medium text-muted-foreground">{t("admin.pharmacies.status")}</th>
                     <th className="px-4 py-3 text-left font-medium text-muted-foreground">{t("admin.pharmacies.perk")}</th>
+                    <th className="px-4 py-3 text-left font-medium text-muted-foreground">{t("admin.pharmacies.navPerk")}</th>
                     <th className="px-4 py-3 text-right font-medium text-muted-foreground">{t("admin.users.actions")}</th>
                   </tr>
                 </thead>
@@ -181,12 +218,21 @@ export function AdminPharmaciesPage() {
                           </Badge>
                         </td>
                         <td className="px-4 py-3">
-                          <div className="flex items-center justify-end gap-1">
+                          <Badge
+                            tone={p.navigation_perk_granted ? "success" : "neutral"}
+                            variant="soft"
+                          >
+                            <Navigation className="mr-1 inline h-3 w-3" aria-hidden />
+                            {p.navigation_perk_granted ? t("admin.pharmacies.granted") : t("admin.pharmacies.revoked")}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap items-center justify-end gap-1">
                             {p.phone_perk_granted ? (
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                aria-label={`Revoke perk for ${p.pharmacy_name}`}
+                                aria-label={`Revoke phone perk for ${p.pharmacy_name}`}
                                 onClick={() => setPendingAction({ type: "revoke", pharmacy: p })}
                               >
                                 <PhoneOff className="h-4 w-4 text-danger" aria-hidden />
@@ -196,12 +242,34 @@ export function AdminPharmaciesPage() {
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                aria-label={`Grant perk for ${p.pharmacy_name}`}
+                                aria-label={`Grant phone perk for ${p.pharmacy_name}`}
                                 disabled={p.status !== "approved"}
                                 onClick={() => setPendingAction({ type: "grant", pharmacy: p })}
                               >
                                 <Phone className="h-4 w-4 text-success" aria-hidden />
                                 <span className="ml-1">{t("admin.pharmacies.grant")}</span>
+                              </Button>
+                            )}
+                            {p.navigation_perk_granted ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`Revoke navigation perk for ${p.pharmacy_name}`}
+                                onClick={() => setPendingAction({ type: "revokeNav", pharmacy: p })}
+                              >
+                                <Navigation className="h-4 w-4 text-danger" aria-hidden />
+                                <span className="ml-1">{t("admin.pharmacies.revokeNav")}</span>
+                              </Button>
+                            ) : (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`Grant navigation perk for ${p.pharmacy_name}`}
+                                disabled={p.status !== "approved"}
+                                onClick={() => setPendingAction({ type: "grantNav", pharmacy: p })}
+                              >
+                                <Navigation className="h-4 w-4 text-success" aria-hidden />
+                                <span className="ml-1">{t("admin.pharmacies.grantNav")}</span>
                               </Button>
                             )}
                           </div>
@@ -265,6 +333,30 @@ export function AdminPharmaciesPage() {
         confirmLabel={t("admin.pharmacies.revoke")}
         tone="danger"
         loading={revoke.isPending}
+        onConfirm={confirmAction}
+      />
+
+      {/* Grant navigation perk confirmation */}
+      <ConfirmDialog
+        open={pendingAction?.type === "grantNav"}
+        onOpenChange={(o) => !o && setPendingAction(null)}
+        title={t("admin.pharmacies.grantNavConfirmTitle")}
+        description={t("admin.pharmacies.grantNavConfirmBody")}
+        confirmLabel={t("admin.pharmacies.grantNav")}
+        tone="success"
+        loading={grantNav.isPending}
+        onConfirm={confirmAction}
+      />
+
+      {/* Revoke navigation perk confirmation */}
+      <ConfirmDialog
+        open={pendingAction?.type === "revokeNav"}
+        onOpenChange={(o) => !o && setPendingAction(null)}
+        title={t("admin.pharmacies.revokeNavConfirmTitle")}
+        description={t("admin.pharmacies.revokeNavConfirmBody")}
+        confirmLabel={t("admin.pharmacies.revokeNav")}
+        tone="danger"
+        loading={revokeNav.isPending}
         onConfirm={confirmAction}
       />
     </div>

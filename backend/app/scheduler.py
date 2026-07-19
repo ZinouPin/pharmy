@@ -1,8 +1,10 @@
 """In-process scheduler for periodic background jobs.
 
-Runs two jobs:
+Runs three jobs:
   * expire_requests — marks active medication requests whose 24h window has
     elapsed as 'expired' (atomic bulk UPDATE).
+  * expire_manual_reviews — deletes pending-manual-review requests past
+    their deadline and notifies the patient.
   * retention_cleanup — purges aged login_attempts and read notifications
     so the tables stay bounded (Phase 12 O11).
 
@@ -87,6 +89,18 @@ def _retention_cleanup_job() -> None:
     _run_with_metrics("retention_cleanup", _retention_cleanup_impl)
 
 
+def _expire_manual_reviews_impl(db) -> None:
+    from app.services.manual_review_service import ManualReviewService
+
+    count = ManualReviewService(db).expire_manual_reviews()
+    if count:
+        logger.info("scheduler: expired %d manual reviews", count)
+
+
+def _expire_manual_reviews_job() -> None:
+    _run_with_metrics("expire_manual_reviews", _expire_manual_reviews_impl)
+
+
 def start_scheduler() -> BackgroundScheduler | None:
     """Start the background scheduler if either job is enabled.
 
@@ -97,11 +111,14 @@ def start_scheduler() -> BackgroundScheduler | None:
 
     expire_interval = settings.SCHEDULER_EXPIRE_INTERVAL_SECONDS
     cleanup_interval = settings.SCHEDULER_CLEANUP_INTERVAL_SECONDS
+    manual_review_interval = settings.SCHEDULER_MANUAL_REVIEW_EXPIRE_INTERVAL_SECONDS
 
     if (not expire_interval or expire_interval <= 0) and (
         not cleanup_interval or cleanup_interval <= 0
+    ) and (
+        not manual_review_interval or manual_review_interval <= 0
     ):
-        logger.info("scheduler: disabled (both intervals <=0)")
+        logger.info("scheduler: disabled (all intervals <=0)")
         _current_scheduler = None
         return None
 
@@ -117,6 +134,17 @@ def start_scheduler() -> BackgroundScheduler | None:
             coalesce=True,
             # Allow a missed tick up to 5 minutes to still fire (catches a
             # brief stall). Older missed runs are dropped, not piled up.
+            misfire_grace_time=300,
+        )
+        jobs += 1
+    if manual_review_interval and manual_review_interval > 0:
+        scheduler.add_job(
+            _expire_manual_reviews_job,
+            trigger=IntervalTrigger(seconds=manual_review_interval),
+            id="expire_manual_reviews",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
             misfire_grace_time=300,
         )
         jobs += 1
@@ -152,14 +180,18 @@ def scheduler_status() -> dict[str, Any]:
     """Report scheduler state for the /health readiness endpoint."""
     expire_interval = settings.SCHEDULER_EXPIRE_INTERVAL_SECONDS
     cleanup_interval = settings.SCHEDULER_CLEANUP_INTERVAL_SECONDS
+    manual_review_interval = settings.SCHEDULER_MANUAL_REVIEW_EXPIRE_INTERVAL_SECONDS
     enabled = (expire_interval and expire_interval > 0) or (
         cleanup_interval and cleanup_interval > 0
+    ) or (
+        manual_review_interval and manual_review_interval > 0
     )
     if not enabled:
         return {
             "enabled": False,
             "expire_interval_seconds": expire_interval,
             "cleanup_interval_seconds": cleanup_interval,
+            "manual_review_expire_interval_seconds": manual_review_interval,
         }
     running = _current_scheduler is not None and _current_scheduler.running
     return {
@@ -167,5 +199,6 @@ def scheduler_status() -> dict[str, Any]:
         "running": bool(running),
         "expire_interval_seconds": expire_interval,
         "cleanup_interval_seconds": cleanup_interval,
+        "manual_review_expire_interval_seconds": manual_review_interval,
         "jobs": [j.id for j in (_current_scheduler.get_jobs() if _current_scheduler else [])],
     }

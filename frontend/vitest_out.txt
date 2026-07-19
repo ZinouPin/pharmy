@@ -1,0 +1,275 @@
+
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.9 [39m[90mC:/Users/ZN/Desktop/pharmy/frontend[39m
+
+ [32m✓[39m src/lib/prescriptionRedaction.test.ts [2m([22m[2m41 tests[22m[2m)[22m[90m 44[2mms[22m[39m
+ [32m✓[39m src/lib/crossTab.test.ts [2m([22m[2m11 tests[22m[2m)[22m[90m 55[2mms[22m[39m
+ [32m✓[39m src/components/patient/RedactionEditor.test.tsx [2m([22m[2m14 tests[22m[2m)[22m[33m 310[2mms[22m[39m
+[90mstderr[2m | src/components/patient/RedactionEditor.test.tsx[2m > [22m[2mRedactionEditor — drawing a new zone[2m > [22m[2madds a zone when dragging starts on the IMAGE (not the empty surface)
+[22m[39mWarning: An update to RedactionEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RedactionEditor (C:\Users\ZN\Desktop\pharmy\frontend\src\components\patient\RedactionEditor.tsx:15:3)
+    at I18nProvider (C:\Users\ZN\Desktop\pharmy\frontend\src\i18n\index.tsx:35:25)
+Warning: An update to RedactionEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RedactionEditor (C:\Users\ZN\Desktop\pharmy\frontend\src\components\patient\RedactionEditor.tsx:15:3)
+    at I18nProvider (C:\Users\ZN\Desktop\pharmy\frontend\src\i18n\index.tsx:35:25)
+Warning: An update to RedactionEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RedactionEditor (C:\Users\ZN\Desktop\pharmy\frontend\src\components\patient\RedactionEditor.tsx:15:3)
+    at I18nProvider (C:\Users\ZN\Desktop\pharmy\frontend\src\i18n\index.tsx:35:25)
+
+[90mstderr[2m | src/components/patient/RedactionEditor.test.tsx[2m > [22m[2mRedactionEditor — drawing a new zone[2m > [22m[2madds a zone on pointer drag from the empty surface
+[22m[39mWarning: An update to RedactionEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RedactionEditor (C:\Users\ZN\Desktop\pharmy\frontend\src\components\patient\RedactionEditor.tsx:15:3)
+    at I18nProvider (C:\Users\ZN\Desktop\pharmy\frontend\src\i18n\index.tsx:35:25)
+Warning: An update to RedactionEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RedactionEditor (C:\Users\ZN\Desktop\pharmy\frontend\src\components\patient\RedactionEditor.tsx:15:3)
+    at I18nProvider (C:\Users\ZN\Desktop\pharmy\frontend\src\i18n\index.tsx:35:25)
+Warning: An update to RedactionEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RedactionEditor (C:\Users\ZN\Desktop\pharmy\frontend\src\components\patient\RedactionEditor.tsx:15:3)
+    at I18nProvider (C:\Users\ZN\Desktop\pharmy\frontend\src\i18n\index.tsx:35:25)
+
+[90mstderr[2m | src/components/patient/RedactionEditor.test.tsx[2m > [22m[2mRedactionEditor — drawing a new zone[2m > [22m[2mdiscards a drag smaller than the minimum size
+[22m[39mWarning: An update to RedactionEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RedactionEditor (C:\Users\ZN\Desktop\pharmy\frontend\src\components\patient\RedactionEditor.tsx:15:3)
+    at I18nProvider (C:\Users\ZN\Desktop\pharmy\frontend\src\i18n\index.tsx:35:25)
+Warning: An update to RedactionEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RedactionEditor (C:\Users\ZN\Desktop\pharmy\frontend\src\components\patient\RedactionEditor.tsx:15:3)
+    at I18nProvider (C:\Users\ZN\Desktop\pharmy\frontend\src\i18n\index.tsx:35:25)
+Warning: An update to RedactionEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RedactionEditor (C:\Users\ZN\Desktop\pharmy\frontend\src\components\patient\RedactionEditor.tsx:15:3)
+    at I18nProvider (C:\Users\ZN\Desktop\pharmy\frontend\src\i18n\index.tsx:35:25)
+
+[90mstderr[2m | src/components/patient/RedactionEditor.test.tsx[2m > [22m[2mRedactionEditor — letterbox mapping (the zoom/misalignment bug)[2m > [22m[2mmaps pointer coords through the letterbox offset (no cropping)
+[22m[39mWarning: An update to RedactionEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RedactionEditor (C:\Users\ZN\Desktop\pharmy\frontend\src\components\patient\RedactionEditor.tsx:15:3)
+    at I18nProvider (C:\Users\ZN\Desktop\pharmy\frontend\src\i18n\index.tsx:35:25)
+Warning: An update to RedactionEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RedactionEditor (C:\Users\ZN\Desktop\pharmy\frontend\src\components\patient\RedactionEditor.tsx:15:3)
+    at I18nProvider (C:\Users\ZN\Desktop\pharmy\frontend\src\i18n\index.tsx:35:25)
+Warning: An update to RedactionEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RedactionEditor (C:\Users\ZN\Desktop\pharmy\frontend\src\components\patient\RedactionEditor.tsx:15:3)
+    at I18nProvider (C:\Users\ZN\Desktop\pharmy\frontend\src\i18n\index.tsx:35:25)
+
+ [32m✓[39m src/hooks/useAdmin.test.tsx [2m([22m[2m25 tests[22m[2m)[22m[33m 395[2mms[22m[39m
+ [32m✓[39m src/hooks/useRedactPrescription.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 557[2mms[22m[39m
+ [32m✓[39m src/api/client.test.ts [2m([22m[2m19 tests[22m[2m)[22m[90m 26[2mms[22m[39m
+ [32m✓[39m src/hooks/useRespondToRequest.test.tsx [2m([22m[2m8 tests[22m[2m)[22m[90m 74[2mms[22m[39m
+ [32m✓[39m src/hooks/useNotifications.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[90m 54[2mms[22m[39m
+ [32m✓[39m src/hooks/useNotificationStream.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[90m 109[2mms[22m[39m
+ [32m✓[39m src/hooks/usePatientRequests.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[90m 221[2mms[22m[39m
+ [32m✓[39m src/lib/requestStateMachine.test.ts [2m([22m[2m17 tests[22m[2m)[22m[90m 13[2mms[22m[39m
+[90mstderr[2m | src/pages/admin/notifications.test.tsx[2m > [22m[2mAdminNotificationsPage[2m > [22m[2mrenders the unread badge count
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ [32m✓[39m src/pages/admin/notifications.test.tsx [2m([22m[2m12 tests[22m[2m)[22m[33m 359[2mms[22m[39m
+[90mstderr[2m | src/hooks/useObjectUrl.test.tsx[2m > [22m[2museObjectUrl[2m > [22m[2mstarts in loading state when a path is given
+[22m[39mWarning: An update to TestComponent inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at TestComponent (C:\Users\ZN\Desktop\pharmy\frontend\node_modules\@testing-library\react\dist\pure.js:328:5)
+
+[90mstderr[2m | src/pages/patient/request-detail.test.tsx[2m > [22m[2mPatientRequestDetailPage — confirm/undo fulfilment buttons[2m > [22m[2mshows the 'I received my medication' button on pending_fulfillment
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ [32m✓[39m src/pages/patient/request-detail.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[90m 265[2mms[22m[39m
+[90mstderr[2m | src/pages/admin/users.test.tsx[2m > [22m[2mAdminUsersPage[2m > [22m[2mrenders loading skeletons initially
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ [32m✓[39m src/hooks/useObjectUrl.test.tsx [2m([22m[2m9 tests[22m[2m)[22m[33m 712[2mms[22m[39m
+ [32m✓[39m src/integration/cross-tab.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[90m 40[2mms[22m[39m
+ [32m✓[39m src/lib/pharmacist.test.ts [2m([22m[2m10 tests[22m[2m)[22m[90m 9[2mms[22m[39m
+ [32m✓[39m src/pages/admin/users.test.tsx [2m([22m[2m13 tests[22m[2m)[22m[33m 679[2mms[22m[39m
+[90mstderr[2m | src/pages/admin/approvals.test.tsx[2m > [22m[2mAdminApprovalsPage[2m > [22m[2mrenders loading skeletons initially
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+[90mstderr[2m | src/pages/admin/user-detail.test.tsx[2m > [22m[2mAdminUserDetailPage[2m > [22m[2mrenders loading skeleton initially
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ [32m✓[39m src/pages/admin/approvals.test.tsx [2m([22m[2m9 tests[22m[2m)[22m[33m 581[2mms[22m[39m
+ [32m✓[39m src/lib/sseClient.test.ts [2m([22m[2m8 tests[22m[2m)[22m[90m 17[2mms[22m[39m
+ [32m✓[39m src/pages/admin/user-detail.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 652[2mms[22m[39m
+ [32m✓[39m src/components/ui/wilaya-multi-select.test.tsx [2m([22m[2m14 tests[22m[2m)[22m[33m 935[2mms[22m[39m
+[90mstderr[2m | src/pages/admin/audit.test.tsx[2m > [22m[2mAdminAuditPage[2m > [22m[2mrenders loading skeletons initially
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+[90mstderr[2m | src/pages/admin/pharmacist-detail.test.tsx[2m > [22m[2mAdminPharmacistDetailPage[2m > [22m[2mrenders loading skeleton initially
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+[90mstderr[2m | src/routes/admin-guards.test.tsx[2m > [22m[2madmin route guards (F5.10)[2m > [22m[2mredirects anonymous users to /login
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ [32m✓[39m src/routes/admin-guards.test.tsx [2m([22m[2m12 tests[22m[2m)[22m[90m 40[2mms[22m[39m
+ [32m✓[39m src/pages/admin/pharmacist-detail.test.tsx [2m([22m[2m9 tests[22m[2m)[22m[33m 377[2mms[22m[39m
+ [32m✓[39m src/pages/admin/audit.test.tsx [2m([22m[2m11 tests[22m[2m)[22m[33m 621[2mms[22m[39m
+[90mstderr[2m | src/pages/pharmacist/responses.test.tsx[2m > [22m[2mPharmacistResponsesPage[2m > [22m[2mshows an empty state when the pharmacist has no responses
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ [32m✓[39m src/pages/pharmacist/responses.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[90m 149[2mms[22m[39m
+[90mstderr[2m | src/pages/admin/dashboard.test.tsx[2m > [22m[2mAdminDashboardPage[2m > [22m[2mrenders skeleton loading state initially
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ [32m✓[39m src/components/patient/prescription-image.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[90m 123[2mms[22m[39m
+[90mstderr[2m | src/components/pharmacist/feed-item.test.tsx[2m > [22m[2mFeedItem[2m > [22m[2mrenders the description, status and a countdown for active requests
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ [32m✓[39m src/components/pharmacist/feed-item.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[90m 83[2mms[22m[39m
+ [32m✓[39m src/pages/admin/dashboard.test.tsx [2m([22m[2m9 tests[22m[2m)[22m[33m 361[2mms[22m[39m
+[90mstderr[2m | src/pages/admin/system.test.tsx[2m > [22m[2mAdminSystemPage[2m > [22m[2mrenders the page title
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+[90mstderr[2m | src/pages/pharmacist/feed.test.tsx[2m > [22m[2mPharmacistFeedPage[2m > [22m[2mshows skeletons while loading
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ [32m✓[39m src/pages/pharmacist/feed.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[90m 183[2mms[22m[39m
+ [32m✓[39m src/pages/admin/system.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[90m 210[2mms[22m[39m
+ [32m✓[39m src/hooks/useExtendRequest.test.tsx [2m([22m[2m1 test[22m[2m)[22m[90m 36[2mms[22m[39m
+ [32m✓[39m src/components/patient/RequestResponses.test.tsx [2m([22m[2m1 test[22m[2m)[22m[90m 53[2mms[22m[39m
+ [32m✓[39m src/hooks/useCountdownExpiry.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[90m 23[2mms[22m[39m
+ [32m✓[39m src/components/pharmacist/response-controls.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 1175[2mms[22m[39m
+   [33m[2m✓[22m[39m ResponseControls[2m > [22mopens a confirmation dialog and submits YES on confirm [33m1091[2mms[22m[39m
+ [32m✓[39m src/components/ui/input.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[90m 101[2mms[22m[39m
+ [32m✓[39m src/components/ui/password-input.test.tsx [2m([22m[2m9 tests[22m[2m)[22m[33m 320[2mms[22m[39m
+ [32m✓[39m src/components/ui/field.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[90m 68[2mms[22m[39m
+ [32m✓[39m src/lib/imageValidation.test.ts [2m([22m[2m9 tests[22m[2m)[22m[90m 20[2mms[22m[39m
+ [32m✓[39m src/pages/pharmacist/analytics.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[90m 75[2mms[22m[39m
+ [32m✓[39m src/features/patient/CreateRequestForm.test.ts [2m([22m[2m10 tests[22m[2m)[22m[90m 17[2mms[22m[39m
+ [32m✓[39m src/lib/uploadErrors.test.ts [2m([22m[2m11 tests[22m[2m)[22m[90m 7[2mms[22m[39m
+ [32m✓[39m src/components/ui/select.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[90m 53[2mms[22m[39m
+ [32m✓[39m src/hooks/useFilePreview.test.tsx [2m([22m[2m1 test[22m[2m)[22m[90m 20[2mms[22m[39m
+ [32m✓[39m src/lib/time.test.ts [2m([22m[2m12 tests[22m[2m)[22m[90m 6[2mms[22m[39m
+ [32m✓[39m src/components/ui/icon-button.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[90m 298[2mms[22m[39m
+ [32m✓[39m src/components/ui/textarea.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[90m 39[2mms[22m[39m
+ [32m✓[39m src/components/ui/field-group.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[90m 50[2mms[22m[39m
+ [32m✓[39m src/lib/features.test.ts [2m([22m[2m14 tests[22m[2m)[22m[90m 5[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m48 passed[39m[22m[90m (48)[39m
+[2m      Tests [22m [1m[32m440 passed[39m[22m[90m (440)[39m
+[2m   Start at [22m 01:18:18
+[2m   Duration [22m 13.03s[2m (transform 1.46s, setup 8.92s, collect 9.72s, tests 10.62s, environment 2.78s, prepare 6.79s)[22m
+

@@ -62,7 +62,8 @@ export type RequestStatus =
   | "pending_fulfillment"
   | "fulfilled"
   | "expired"
-  | "cancelled";
+  | "cancelled"
+  | "pending_manual_review";
 
 /**
  * Prescription type the patient chose when creating the request.
@@ -74,6 +75,17 @@ export type RequestStatus =
  * description-presence heuristic (see @/lib/prescription) for those.
  */
 export type PrescriptionMode = "full" | "specific";
+
+/**
+ * Request type discriminator. Two types share the same row table:
+ *  - "prescription": the existing flow (OCR + redaction + manual review).
+ *    Default for every legacy row; no client opt-in needed.
+ *  - "medication": a photo of an actual medication product, validated
+ *    server-side by an AI call. No OCR, no redaction, no manual review.
+ * Both types share the same lifecycle, image column, wilaya filter,
+ * and CASCADE rules. See AGENTS.md "Medication request type".
+ */
+export type RequestType = "prescription" | "medication";
 
 /** Full detail — only returned to the owning patient. */
 export interface MedicationRequestRead {
@@ -100,6 +112,9 @@ export interface MedicationRequestRead {
    *  pharmacist). Capped at 2 — the 3rd confirm attempt returns 409
    *  on the backend. Undo doesn't decrement. */
   fulfillment_cycles: number;
+  /** Request type discriminator. Always populated by the backend
+   *  (legacy rows default to "prescription"). */
+  request_type: RequestType;
   created_at: string;
 }
 
@@ -114,6 +129,9 @@ export interface MedicationRequestFeedItem {
   prescription_mode: PrescriptionMode | null;
   wilaya_codes: string[];
   fulfillment_cycles: number;
+  /** Request type discriminator. Drives the per-type icon on the
+   *  pharmacist feed. */
+  request_type: RequestType;
 }
 
 /** Identity-safe public projection for pharmacy-facing surfaces (id only).
@@ -144,6 +162,9 @@ export interface MedicationRequestPublicItem {
    *  Empty for legacy pre-feature rows. */
   wilaya_codes: string[];
   fulfillment_cycles: number;
+  /** Request type discriminator. Drives the per-type icon on the
+   *  pharmacist feed and the per-type tab filter. */
+  request_type: RequestType;
   created_at: string;
   patient: UserPublic | UserWithPhoneRead;
 }
@@ -172,13 +193,20 @@ export interface PharmacyResponseRead {
  *  anonymised so the patient never learns which pharmacy declined.
  *  The fields stay on the schema with `null` values for NO rows so the
  *  wire shape is stable; the frontend gates its reveal on response_status.
- *  Pharmacist user-level identity (id, phone) is always hidden. */
+ *  Pharmacist user-level identity (id, phone) is always hidden.
+ *
+ *  ``navigation_perk_granted`` follows the same privacy boundary: True on
+ *  YES responses from perked pharmacies, None on NO responses (so the
+ *  patient never learns the perk state of an anonymous NO). When True,
+ *  the patient sees a navigation icon and Google Maps directions
+ *  auto-open on accept. */
 export interface PatientResponseItem {
   id: string;
   response_status: ResponseStatus;
   created_at: string;
   pharmacy_name?: string | null;
   pharmacy_address?: string | null;
+  navigation_perk_granted?: boolean | null;
 }
 
 export interface PatientRequestResponses {
@@ -207,7 +235,10 @@ export type NotificationType =
   | "acceptance_pending"
   | "fulfillment_confirmed"
   | "fulfillment_reversed"
-  | "acceptance_cancelled";
+  | "acceptance_cancelled"
+  | "manual_review_approved"
+  | "manual_review_rejected"
+  | "manual_review_expired";
 
 export interface NotificationRead {
   id: string;
@@ -250,6 +281,10 @@ export interface AdminDashboardStats {
   pending_pharmacists: number;
   active_requests: number;
   fulfilled_requests: number;
+  pending_manual_reviews: number;
+  approved_manual_reviews: number;
+  rejected_manual_reviews: number;
+  expired_manual_reviews: number;
 }
 
 /* ------------------------------------------------------------- Analytics */
@@ -329,11 +364,91 @@ export interface PharmacyAdmin {
   wilaya_codes: string[];
   status: UserStatus;
   phone_perk_granted: boolean;
+  /** When True, the patient who accepts this pharmacy's YES response gets
+   *  a navigation icon on the response card and Google Maps directions
+   *  auto-open on accept. Admin-managed; defaults to False. */
+  navigation_perk_granted: boolean;
   created_at: string;
 }
 
 export interface PharmacyPerkResponse {
   user_id: string;
   phone_perk_granted: boolean;
+  navigation_perk_granted: boolean;
   message: string;
+}
+
+/* -------------------------------------------------- Admin user deletion */
+
+/** Preflight count of what a user deletion will cascade (F9.3). */
+export interface DeleteImpact {
+  medication_requests: number;
+  pharmacy_responses: number;
+  notifications: number;
+  files_to_delete: number;
+}
+
+/** Actual counts after a successful DELETE (the audit trail). */
+export interface UserDeletedCounts {
+  medication_requests: number;
+  pharmacy_responses: number;
+  notifications: number;
+  files_to_delete: number;
+}
+
+/** Response envelope for ``DELETE /admin/users/{id}``. */
+export interface UserDeleteResponse {
+  message: string;
+  deleted: UserDeletedCounts;
+}
+
+/* -------------------------------------------- Manual review moderation */
+
+export interface LockStatus {
+  locked_by: string | null;
+  locked_by_name: string | null;
+  lock_expires_at: string | null;
+  is_current_admin: boolean;
+  message?: string | null;
+}
+
+export interface ManualReviewListItem {
+  id: string;
+  patient_name: string;
+  patient_phone: string;
+  submitted_at: string;
+  waiting_seconds: number;
+  expires_at: string;
+  seconds_remaining: number;
+  lock: LockStatus;
+}
+
+export interface ManualReviewDetail {
+  id: string;
+  patient_name: string;
+  patient_phone: string;
+  submitted_at: string;
+  expires_at: string;
+  seconds_remaining: number;
+  description: string | null;
+  lock: LockStatus;
+  image_path: string;
+}
+
+export interface ManualReviewListResponse {
+  items: ManualReviewListItem[];
+  total: number;
+}
+
+export interface ManualReviewApprovedResponse {
+  message: string;
+  request_id: string;
+  status: string;
+}
+
+export interface ManualReviewRedactResponse {
+  message: string;
+  request_id: string;
+  image_path: string;
+  status: string;
 }

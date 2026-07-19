@@ -33,6 +33,12 @@ describe("validateImageFile", () => {
     expect(validateImageFile(file({ name: "a.webp", type: "image/webp" })).ok).toBe(true);
   });
 
+  it("accepts JFIF and HEIC/HEIF", () => {
+    expect(validateImageFile(file({ name: "a.jfif", type: "image/jpeg" })).ok).toBe(true);
+    expect(validateImageFile(file({ name: "a.heic", type: "image/heic" })).ok).toBe(true);
+    expect(validateImageFile(file({ name: "a.heif", type: "image/heif" })).ok).toBe(true);
+  });
+
   it("rejects an unsupported content type (e.g. PDF)", () => {
     const result = validateImageFile(file({ name: "rx.pdf", type: "application/pdf" }));
     expect(result.ok).toBe(false);
@@ -64,6 +70,8 @@ describe("validateImageFile", () => {
     expect(ALLOWED_IMAGE_TYPES).toContain("image/jpeg");
     expect(ALLOWED_IMAGE_TYPES).toContain("image/png");
     expect(ALLOWED_IMAGE_TYPES).toContain("image/webp");
+    expect(ALLOWED_IMAGE_TYPES).toContain("image/heic");
+    expect(ALLOWED_IMAGE_TYPES).toContain("image/heif");
   });
 });
 

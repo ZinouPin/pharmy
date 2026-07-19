@@ -42,7 +42,7 @@ export function SearchToolbar({
           }}
           placeholder={placeholder}
           aria-label={ariaLabel}
-          leftAdornment={<Search className="h-4 w-4" />}
+          startIcon={<Search className="h-4 w-4" />}
         />
       </div>
       {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}

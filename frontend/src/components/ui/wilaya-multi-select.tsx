@@ -237,24 +237,24 @@ export function WilayaMultiSelect({
       ) : null}
 
       {value.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-2">
           {value.map((code) => {
             const w = findWilaya(wilayas, code);
             return (
               <span
                 key={code}
-                className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+                className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1.5 text-sm font-medium text-primary"
               >
-                <MapPin className="h-3 w-3" aria-hidden />
+                <MapPin className="h-4 w-4" aria-hidden />
                 {w?.name_fr ?? code}
                 <button
                   type="button"
                   onClick={() => remove(code)}
                   disabled={disabled}
                   aria-label={`Remove ${w?.name_fr ?? code}`}
-                  className="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full text-primary/70 hover:bg-primary/20 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                  className="ml-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full text-primary/70 hover:bg-primary/20 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                 >
-                  <X className="h-3 w-3" aria-hidden />
+                  <X className="h-3.5 w-3.5" aria-hidden />
                 </button>
               </span>
             );
@@ -284,15 +284,16 @@ export function WilayaMultiSelect({
         aria-controls={open ? listboxId : undefined}
         aria-describedby={described || undefined}
         className={cn(
-          "flex h-9 w-full items-center justify-between rounded-md border bg-background px-3 text-sm shadow-sm transition-all duration-150",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "flex h-12 w-full items-center justify-between rounded-input border border-input bg-card px-4 text-sm shadow-sm transition-all duration-fast ease-standard",
+          "hover:border-ring/50",
+          "focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background",
           open && "border-primary/30 ring-2 ring-primary/[0.12]",
-          invalid ? "border-danger" : "border-input",
-          disabled ? "cursor-not-allowed opacity-50" : "hover:bg-muted/40",
+          invalid ? "border-danger" : "",
+          disabled ? "cursor-not-allowed opacity-50" : "",
         )}
       >
-        <span className="flex items-center gap-2 text-muted-foreground">
-          <MapPin className="h-4 w-4" aria-hidden />
+        <span className="flex items-center gap-2 text-sm text-muted-foreground">
+          <MapPin className="h-5 w-5" aria-hidden />
           {isLoading
             ? "Loading wilayas\u2026"
             : loadError
@@ -303,7 +304,7 @@ export function WilayaMultiSelect({
         </span>
         <ChevronDown
           className={cn(
-            "h-4 w-4 text-muted-foreground transition-transform",
+            "h-5 w-5 text-muted-foreground transition-transform",
             open && "rotate-180",
           )}
           aria-hidden

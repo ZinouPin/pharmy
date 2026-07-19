@@ -21,6 +21,20 @@ class _Sig:
     prefixes: tuple[bytes, ...]
 
 
+# --- Secondary constants ---------------------------------------------------
+
+# WEBP needs the secondary 'WEBP' tag at offset 8 in addition to RIFF.
+_WEBP_SECONDARY_OFFSET = 8
+_WEBP_SECONDARY = b"WEBP"
+
+# HEIC/HEIF brands — any ISOBMFF file with ftyp box + one of these brands.
+# The first 4 bytes are a big-endian size (variable), bytes 4-7 = "ftyp",
+# bytes 8-11 = the brand. Because the size prefix varies, we cannot use a
+# fixed startswith check; HEIC is detected as a fallback in detect_content_type
+# when no standard signature matches.
+_HEIC_BRANDS = {b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1"}
+
+
 _SIGNATURES: tuple[_Sig, ...] = (
     _Sig("image/png",  (b"\x89PNG\r\n\x1a\n",)),
     _Sig("image/jpeg", (b"\xff\xd8\xff",)),
@@ -29,9 +43,17 @@ _SIGNATURES: tuple[_Sig, ...] = (
     _Sig("application/pdf", (b"%PDF",)),
 )
 
-# WEBP needs the secondary 'WEBP' tag at offset 8 in addition to RIFF.
-_WEBP_SECONDARY_OFFSET = 8
-_WEBP_SECONDARY = b"WEBP"
+
+def _detect_heic(data: bytes) -> bool:
+    """Check if data is a HEIC/HEIF file (ftyp box + known brand)."""
+    if len(data) < 12:
+        return False
+    # Bytes 4-7 must be "ftyp".
+    if data[4:8] != b"ftyp":
+        return False
+    # Bytes 8-11 must be a known HEIC/HEIF brand.
+    brand = data[8:12]
+    return brand in _HEIC_BRANDS
 
 
 def detect_content_type(data: bytes) -> str | None:
@@ -40,6 +62,10 @@ def detect_content_type(data: bytes) -> str | None:
     Conservative: returns None when the bytes match no known signature, so the
     caller can reject. Treats short inputs (fewer than the longest prefix) as
     unmatched rather than guessing.
+
+    HEIC/HEIF detection is a fallback after the main signature loop because
+    the ISOBMFF format uses a variable-length size field at offset 0 that
+    cannot be matched with a fixed startswith prefix.
     """
     if not data:
         return None
@@ -55,6 +81,9 @@ def detect_content_type(data: bytes) -> str | None:
                     # RIFF but not WEBP (e.g. WAV) -> not an image.
                     return None
                 return sig.detected
+    # Fallback: check for HEIC/HEIF (ISOBMFF format).
+    if _detect_heic(data):
+        return "image/heic"
     return None
 
 
@@ -64,6 +93,8 @@ _DECLARED_TO_ACCEPTABLE = {
     "image/png": {"image/png"},
     "image/jpeg": {"image/jpeg"},
     "image/webp": {"image/webp"},
+    "image/heic": {"image/heic"},
+    "image/heif": {"image/heic"},
     "application/pdf": {"application/pdf"},
 }
 

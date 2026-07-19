@@ -28,6 +28,8 @@ os.environ["TRUSTED_HOSTS"] = "*"  # bypass host validation in tests
 os.environ["MAINTENANCE_SECRET"] = ""  # maintenance endpoints disabled
 os.environ["SCHEDULER_EXPIRE_INTERVAL_SECONDS"] = "0"  # no in-process scheduler
 os.environ["UPLOAD_DIR"] = ""  # set per-test below via settings override
+os.environ["AI_PROVIDER"] = ""  # medication AI validation off by default
+os.environ["AI_API_KEY"] = ""
 
 # Small brute-force limits so tests run fast.
 os.environ["LOGIN_MAX_IP_FAILURES"] = "10"
@@ -61,6 +63,7 @@ import app.models.notification  # noqa: E402, F401
 import app.models.audit_log  # noqa: E402, F401
 import app.models.login_attempt  # noqa: E402, F401
 import app.models.upload_attempt  # noqa: E402, F401
+import app.models.refresh_session  # noqa: E402, F401
 
 from app.main import app  # noqa: E402
 

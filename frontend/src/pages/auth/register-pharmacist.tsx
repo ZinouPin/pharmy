@@ -7,8 +7,6 @@ import { toast } from "sonner";
 import {
   ArrowRight,
   Building2,
-  Eye,
-  EyeOff,
   FileText,
   Lock,
   MapPin,
@@ -20,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Brand } from "@/components/layout/brand";
@@ -78,7 +77,6 @@ export function RegisterPharmacistPage() {
   const { login } = useAuth();
   const { t } = useI18n();
   const [fileName, setFileName] = useState<string | null>(null);
-  const [showPassword, setShowPassword] = useState(false);
 
   const {
     register,
@@ -198,7 +196,7 @@ export function RegisterPharmacistPage() {
                         autoComplete="name"
                         invalid={invalid}
                         aria-describedby={describedBy}
-                        leftAdornment={<User2 className="h-4 w-4" />}
+                        startIcon={<User2 className="h-4 w-4" />}
                         {...register("name")}
                       />
                     )}
@@ -211,7 +209,7 @@ export function RegisterPharmacistPage() {
                         autoComplete="tel"
                         invalid={invalid}
                         aria-describedby={describedBy}
-                        leftAdornment={<Phone className="h-4 w-4" />}
+                        startIcon={<Phone className="h-4 w-4" />}
                         {...register("phone")}
                       />
                     )}
@@ -224,25 +222,13 @@ export function RegisterPharmacistPage() {
                   error={tr(errors.password?.message)}
                 >
                   {({ id, describedBy, invalid }) => (
-                    <Input
+                    <PasswordInput
                       id={id}
-                      type={showPassword ? "text" : "password"}
                       autoComplete="new-password"
                       placeholder={t("auth.login.passwordPlaceholder")}
                       invalid={invalid}
                       aria-describedby={describedBy}
-                      leftAdornment={<Lock className="h-4 w-4" />}
-                      rightAdornment={
-                        <button
-                          type="button"
-                          onClick={() => setShowPassword((v) => !v)}
-                          className="text-muted-foreground hover:text-foreground"
-                          aria-label={showPassword ? "Hide password" : "Show password"}
-                          tabIndex={-1}
-                        >
-                          {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                        </button>
-                      }
+                      startIcon={<Lock className="h-4 w-4" />}
                       {...register("password")}
                     />
                   )}
@@ -253,14 +239,13 @@ export function RegisterPharmacistPage() {
                   error={tr(errors.confirm?.message)}
                 >
                   {({ id, describedBy, invalid }) => (
-                    <Input
+                    <PasswordInput
                       id={id}
-                      type={showPassword ? "text" : "password"}
                       autoComplete="new-password"
                       placeholder={t("auth.login.passwordPlaceholder")}
                       invalid={invalid}
                       aria-describedby={describedBy}
-                      leftAdornment={<Lock className="h-4 w-4" />}
+                      startIcon={<Lock className="h-4 w-4" />}
                       {...register("confirm")}
                     />
                   )}
@@ -282,7 +267,7 @@ export function RegisterPharmacistPage() {
                       id={id}
                       invalid={invalid}
                       aria-describedby={describedBy}
-                      leftAdornment={<Building2 className="h-4 w-4" />}
+                      startIcon={<Building2 className="h-4 w-4" />}
                       {...register("pharmacy_name")}
                     />
                   )}

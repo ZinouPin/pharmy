@@ -114,13 +114,16 @@ export function PatientDashboardView({ stats }: PatientDashboardViewProps) {
       <section aria-label="Request summary" className="grid grid-cols-3 gap-3">
         {statCards.map((s) => (
           <Card key={s.key}>
-            <CardContent className="flex flex-col gap-2 p-4">
+            <CardContent className="flex flex-col gap-3 p-5">
               <span
-                className={cn("flex h-9 w-9 items-center justify-center rounded-full", s.ring)}
+                className={cn(
+                  "flex h-16 w-full items-center justify-center rounded-xl",
+                  s.ring,
+                )}
               >
-                <s.icon className={cn("h-4 w-4", s.tone)} aria-hidden />
+                <s.icon className={cn("h-8 w-8", s.tone)} aria-hidden />
               </span>
-              <span className="text-2xl font-bold tabular-nums leading-none sm:text-3xl">
+              <span className="text-3xl font-bold tabular-nums leading-none sm:text-4xl">
                 {s.value}
               </span>
               <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">

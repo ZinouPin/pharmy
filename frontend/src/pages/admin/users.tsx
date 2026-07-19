@@ -7,18 +7,27 @@ import {
   Search,
   ShieldOff,
   ShieldCheck,
+  Trash2,
   Users,
 } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
-import { useAdminUsers, useSuspendUser, useReactivateUser, useClientFilter } from "@/hooks/useAdmin";
+import {
+  useAdminUsers,
+  useSuspendUser,
+  useReactivateUser,
+  useDeleteUser,
+  useClientFilter,
+} from "@/hooks/useAdmin";
 import { useAuth } from "@/auth";
 import { useI18n } from "@/i18n";
 import { formatDateTime } from "@/lib/time";
@@ -49,9 +58,10 @@ export function AdminUsersPage() {
 
   const suspend = useSuspendUser();
   const reactivate = useReactivateUser();
+  const deleteUser = useDeleteUser();
 
   const [pendingAction, setPendingAction] = useState<{
-    type: "suspend" | "reactivate";
+    type: "suspend" | "reactivate" | "delete";
     user: AdminUserListItem;
   } | null>(null);
 
@@ -78,6 +88,14 @@ export function AdminUsersPage() {
     [currentUser],
   );
 
+  // Delete is forbidden on self and on admin accounts (backend enforces both;
+  // the UI mirrors so admins don't see a button that will 400).
+  const canDelete = useCallback(
+    (u: AdminUserListItem) =>
+      currentUser?.id !== u.id && u.role !== "admin",
+    [currentUser],
+  );
+
   const handleSuspend = useCallback((u: AdminUserListItem) => {
     setPendingAction({ type: "suspend", user: u });
   }, []);
@@ -86,9 +104,17 @@ export function AdminUsersPage() {
     setPendingAction({ type: "reactivate", user: u });
   }, []);
 
+  const handleDelete = useCallback((u: AdminUserListItem) => {
+    setPendingAction({ type: "delete", user: u });
+  }, []);
+
   const confirmAction = () => {
     if (!pendingAction) return;
     const { type, user } = pendingAction;
+    if (type === "delete") {
+      void deleteUser.mutateAsync(user.id).then(() => setPendingAction(null));
+      return;
+    }
     const fn = type === "suspend" ? suspend.mutateAsync : reactivate.mutateAsync;
     void fn(user.id).then(() => setPendingAction(null));
   };
@@ -110,17 +136,16 @@ export function AdminUsersPage() {
       {/* Filters */}
       <Card>
         <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <input
-              type="search"
-              className="h-9 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              placeholder={t("admin.users.searchPlaceholder")}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              aria-label="Search users"
-            />
-          </div>
+          <Input
+            type="search"
+            className="flex-1"
+            size="sm"
+            startIcon={<Search className="h-4 w-4" />}
+            placeholder={t("admin.users.searchPlaceholder")}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-label="Search users"
+          />
           <div className="flex gap-2">
             <FilterSelect
               label={t("admin.users.roleLabel")}
@@ -225,6 +250,17 @@ export function AdminUsersPage() {
                                 <ShieldCheck className="h-4 w-4 text-success" aria-hidden />
                               </Button>
                             ) : null}
+                            {canDelete(u) ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`Delete ${u.phone}`}
+                                onClick={() => handleDelete(u)}
+                                title={t("admin.users.deleteHint")}
+                              >
+                                <Trash2 className="h-4 w-4 text-danger" aria-hidden />
+                              </Button>
+                            ) : null}
                           </div>
                         </td>
                       </tr>
@@ -288,6 +324,18 @@ export function AdminUsersPage() {
         loading={reactivate.isPending}
         onConfirm={confirmAction}
       />
+
+      {/* Delete confirmation */}
+      <ConfirmDialog
+        open={pendingAction?.type === "delete"}
+        onOpenChange={(o) => !o && setPendingAction(null)}
+        title={t("admin.users.deleteConfirmTitle")}
+        description={t("admin.users.deleteConfirmBody")}
+        confirmLabel={t("admin.users.delete")}
+        tone="danger"
+        loading={deleteUser.isPending}
+        onConfirm={confirmAction}
+      />
     </div>
   );
 }
@@ -308,8 +356,9 @@ function FilterSelect<T extends string>({
   return (
     <div className="flex items-center gap-1.5">
       <label className="text-xs font-medium text-muted-foreground">{label}</label>
-      <select
-        className="h-9 rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      <Select
+        selectSize="sm"
+        className="w-auto min-w-[120px]"
         value={value ?? ""}
         onChange={(e) => onChange(e.target.value ? (e.target.value as T) : undefined)}
         aria-label={label}
@@ -319,7 +368,7 @@ function FilterSelect<T extends string>({
             {o.label}
           </option>
         ))}
-      </select>
+      </Select>
     </div>
   );
 }

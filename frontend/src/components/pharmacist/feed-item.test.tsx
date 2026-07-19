@@ -17,6 +17,7 @@ function view(overrides: Partial<PharmacistRequestView> = {}): PharmacistRequest
     createdAt: new Date(Date.now() - 60 * 1000).toISOString(),
     patientPhone: null,
     prescriptionMode: null,
+    requestType: "prescription",
     ...overrides,
   };
 }

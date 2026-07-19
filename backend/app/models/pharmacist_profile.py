@@ -40,6 +40,14 @@ class PharmacistProfile(Base):
     phone_perk_granted: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=func.false()
     )
+    # Navigation perk — admin-managed privilege flag. When True, the patient
+    # who accepts this pharmacy's YES response gets a navigation icon on the
+    # response card and Google Maps directions auto-open on accept. Uses
+    # ``pharmacy_address`` as the destination (no lat/lng needed; Google
+    # handles geocoding). Defaults to False; admins must opt in.
+    navigation_perk_granted: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=func.false()
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

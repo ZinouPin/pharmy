@@ -5,6 +5,7 @@ import { toHttpError } from "@/api/client";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -17,10 +18,18 @@ import {
 } from "@/hooks/usePharmacistFeed";
 import { cn } from "@/lib/cn";
 import type { PharmacistRequestView } from "@/lib/pharmacist";
-import type { RequestStatus } from "@/types/domain";
+import type { RequestStatus, RequestType } from "@/types/domain";
 import { useI18n } from "@/i18n";
 
 type StatusFilter = RequestStatus | "all";
+type TypeFilter = RequestType | "all";
+
+/** Per-type tab strip options. The "all" option is implicit (no filter). */
+const TYPE_OPTIONS: { value: TypeFilter; labelKey: string }[] = [
+  { value: "all", labelKey: "pharmacist.feed.typeAll" },
+  { value: "prescription", labelKey: "requestType.prescription" },
+  { value: "medication", labelKey: "requestType.medication" },
+];
 
 const STATUS_OPTIONS: { value: StatusFilter; labelKey: string }[] = [
   { value: "all", labelKey: "pharmacist.feed.statusAll" },
@@ -42,6 +51,7 @@ export function PharmacistFeedPage() {
 
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
+  const [type, setType] = useState<TypeFilter>("all");
   const [after, setAfter] = useState("");
   const [before, setBefore] = useState("");
   const [maxPage, setMaxPage] = useState(0);
@@ -54,6 +64,7 @@ export function PharmacistFeedPage() {
     setApplied({
       search: search.trim() || undefined,
       status: status === "all" ? undefined : status,
+      requestType: type === "all" ? undefined : type,
       createdAfter: after || undefined,
       createdBefore: before || undefined,
     });
@@ -62,6 +73,7 @@ export function PharmacistFeedPage() {
   const clearFilters = () => {
     setSearch("");
     setStatus("all");
+    setType("all");
     setAfter("");
     setBefore("");
     setApplied({});
@@ -69,7 +81,11 @@ export function PharmacistFeedPage() {
   };
 
   const hasFilters = Boolean(
-    applied.search || applied.status || applied.createdAfter || applied.createdBefore,
+    applied.search ||
+      applied.status ||
+      applied.requestType ||
+      applied.createdAfter ||
+      applied.createdBefore,
   );
 
   return (
@@ -81,6 +97,44 @@ export function PharmacistFeedPage() {
       />
 
       <PageHeader title={t("pharmacist.feed.title")} description={t("pharmacist.feed.subtitle")} />
+
+      {/* Request type tab strip (prescription vs medication). Mirrors the
+          patient-side create form's two-tab layout. State is local — no
+          URL persistence — so a refresh resets to "all" (the same as
+          every other filter on this page). */}
+      <div
+        role="radiogroup"
+        aria-label={t("pharmacist.feed.typeFilterLabel")}
+        className="inline-flex w-fit rounded-md border border-border bg-card p-1"
+      >
+        {TYPE_OPTIONS.map((o) => {
+          const selected = type === o.value;
+          return (
+            <button
+              key={o.value}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => {
+                setType(o.value);
+                setMaxPage(0);
+                setApplied((prev) => ({
+                  ...prev,
+                  requestType: o.value === "all" ? undefined : o.value,
+                }));
+              }}
+              className={cn(
+                "rounded px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                selected
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {t(o.labelKey)}
+            </button>
+          );
+        })}
+      </div>
 
       {/* Search + filters */}
       <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
@@ -105,10 +159,9 @@ export function PharmacistFeedPage() {
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
             <span>{t("pharmacist.feed.statusFilterLabel")}</span>
-            <select
+            <Select
               value={status}
               onChange={(e) => setStatus(e.target.value as StatusFilter)}
-              className="h-10 rounded-md border border-input bg-card px-3 text-sm text-foreground focus:ring-2 focus:ring-ring focus-visible:outline-none"
               aria-label={t("pharmacist.feed.statusFilterLabel")}
             >
               {STATUS_OPTIONS.map((o) => (
@@ -116,7 +169,7 @@ export function PharmacistFeedPage() {
                   {t(o.labelKey)}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
 
           <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">

@@ -1,54 +1,95 @@
 import { type ReactNode, useId } from "react";
+import { AlertCircle, Check } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import { Label } from "@/components/ui/label";
 
-/**
- * Field — composes a Label + control + helper/error text with correct aria
- * wiring. Use it to wrap any input for consistent accessible forms.
- *
- *   <Field label="Email" error={errors.email?.message}>
- *     <Input id="email" ... />
- *   </Field>
- */
+export interface FieldRenderArgs {
+  id: string;
+  describedBy?: string;
+  invalid: boolean;
+  valid: boolean;
+}
+
 export interface FieldProps {
   label: string;
-  /** Optional "required" indicator (renders a *). */
+  /** Renders a required "*" indicator. */
   required?: boolean;
-  /** Hint shown beneath the field when there is no error. */
+  /** Renders an "(optional)" hint when the field is not required. */
+  optional?: boolean;
+  /** Hint shown beneath the field when there is no error/success. */
   hint?: ReactNode;
   /** Error message; when present, overrides the hint and sets aria-invalid. */
   error?: ReactNode;
-  /** The control element. Should forward id + aria-describedby. */
-  children: (props: { id: string; describedBy?: string; invalid: boolean }) => ReactNode;
+  /** Success message; when present, shown with a success style + check icon. */
+  success?: ReactNode;
+  /**
+   * Control element. Two accepted forms:
+   *  - render-prop: `(args) => <Input id={args.id} aria-describedby={args.describedBy} invalid={args.invalid} />`
+   *  - plain element: a single ReactNode that already forwards `id`/`aria-describedby`
+   *    (e.g. when the control is self-managed). The label still points at `autoId`.
+   */
+  children: ReactNode | ((args: FieldRenderArgs) => ReactNode);
   className?: string;
+  /** Visual density. "tight" reduces vertical rhythm for compact forms. */
+  density?: "comfortable" | "tight";
 }
 
-export function Field({ label, required, hint, error, children, className }: FieldProps) {
+export function Field({
+  label,
+  required,
+  optional,
+  hint,
+  error,
+  success,
+  children,
+  className,
+  density = "comfortable",
+}: FieldProps) {
   const autoId = useId();
   const id = `field-${autoId}`;
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
+  const successId = `${id}-success`;
   const invalid = Boolean(error);
-  const describedBy = invalid ? errorId : hint ? hintId : undefined;
+  const valid = Boolean(success) && !invalid;
+  const describedBy = invalid
+    ? errorId
+    : valid
+      ? successId
+      : hint
+        ? hintId
+        : undefined;
 
   return (
-    <div className={cn("flex flex-col gap-1.5", className)}>
-      <Label htmlFor={id}>
+    <div className={cn("flex flex-col", density === "tight" ? "gap-1" : "gap-1.5", className)}>
+      <Label htmlFor={id} className={density === "tight" ? "text-xs" : "text-sm"}>
         {label}
         {required ? (
           <span className="ml-0.5 text-danger" aria-hidden>
             *
           </span>
+        ) : optional ? (
+          <span className="ml-1 text-xs font-normal text-muted-foreground" aria-hidden>
+            (optional)
+          </span>
         ) : null}
       </Label>
-      {children({ id, describedBy, invalid })}
+      {typeof children === "function"
+        ? children({ id, describedBy, invalid, valid })
+        : children}
       {invalid ? (
-        <p id={errorId} role="alert" className="text-sm text-danger">
+        <p id={errorId} role="alert" className="flex items-center gap-1 text-xs font-medium text-danger">
+          <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden />
           {error}
         </p>
+      ) : valid ? (
+        <p id={successId} className="flex items-center gap-1 text-xs font-medium text-success">
+          <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          {success}
+        </p>
       ) : hint ? (
-        <p id={hintId} className="text-sm text-muted-foreground">
+        <p id={hintId} className="text-xs text-muted-foreground">
           {hint}
         </p>
       ) : null}

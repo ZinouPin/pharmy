@@ -217,7 +217,7 @@ export const ImageDropzone = forwardRef<HTMLButtonElement, ImageDropzoneProps>(
           ref={browseInputRef}
           id={browseInputId}
           type="file"
-          accept="image/jpeg,image/png,image/webp"
+          accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
           className="sr-only"
           tabIndex={-1}
           onChange={(e) => pickFromEvent(e.target.files)}
@@ -226,7 +226,7 @@ export const ImageDropzone = forwardRef<HTMLButtonElement, ImageDropzoneProps>(
         <input
           id={cameraInputId}
           type="file"
-          accept="image/jpeg,image/png,image/webp"
+          accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
           capture="environment"
           className="sr-only"
           tabIndex={-1}

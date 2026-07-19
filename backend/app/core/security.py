@@ -1,3 +1,6 @@
+import hashlib
+import secrets
+
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -17,6 +20,28 @@ def hash_password(password: str) -> str:
 def verify_password(password: str, hashed: str) -> bool:
     """Verify a plaintext password against a bcrypt hash."""
     return pwd_context.verify(password, hashed)
+
+
+def generate_refresh_token() -> str:
+    """Generate a cryptographically random refresh token (256 bits, hex)."""
+    return f"phr_{secrets.token_hex(32)}"
+
+
+def hash_refresh_token(token: str) -> str:
+    """Hash a refresh token using SHA-256 for storage.
+
+    Uses the dedicated REFRESH_TOKEN_PEPPER to prevent rainbow-table attacks
+    on the stored hashes.  When REFRESH_TOKEN_PEPPER is empty (development
+    convenience), falls back to JWT_SECRET_KEY — see the deployment docs for
+    the rotation contract.
+
+    Rotating JWT_SECRET_KEY is safe.  Rotating REFRESH_TOKEN_PEPPER
+    invalidates every stored refresh-session hash (a documented force-logout).
+    """
+    pepper = settings.REFRESH_TOKEN_PEPPER or settings.JWT_SECRET_KEY
+    return hashlib.sha256(
+        (token + pepper).encode("utf-8")
+    ).hexdigest()
 
 
 def create_access_token(

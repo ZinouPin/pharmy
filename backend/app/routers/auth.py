@@ -1,6 +1,6 @@
 import re
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
@@ -15,15 +15,40 @@ from app.services.auth_service import AuthService
 from app.services.pharmacist_registration_service import (
     PharmacistRegistrationService,
 )
+from app.services.refresh_token_service import RefreshTokenService
 from app.services.upload_rate_limiter import (
     UploadRateLimiter,
     UploadRateLimitConfig,
 )
+from app.services.refresh_rate_limiter import RefreshRateLimiter
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 _PHONE_REGEX = re.compile(r"^0\d{9}$")
+
+
+def _set_refresh_cookie(response: Response, raw_token: str) -> None:
+    """Set the HttpOnly refresh token cookie on the response."""
+    max_age = settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400
+    secure = settings.REFRESH_COOKIE_SECURE and settings.ENVIRONMENT != "development"
+    response.set_cookie(
+        key=settings.REFRESH_COOKIE_NAME,
+        value=raw_token,
+        max_age=max_age,
+        httponly=True,
+        secure=secure,
+        samesite=settings.REFRESH_COOKIE_SAMESITE,
+        path=settings.REFRESH_COOKIE_PATH,
+    )
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    """Clear the refresh token cookie."""
+    response.delete_cookie(
+        key=settings.REFRESH_COOKIE_NAME,
+        path=settings.REFRESH_COOKIE_PATH,
+    )
 
 
 @router.post(
@@ -51,28 +76,10 @@ def register_pharmacist(
     password: str = Form(..., min_length=8, max_length=255),
     pharmacy_name: str = Form(...),
     pharmacy_address: str = Form(...),
-    # ``wilaya_codes`` is sent as repeated ``wilaya_codes`` form fields (one
-    # per code). FastAPI collects them into a list automatically. We require
-    # at least one; the service layer re-validates the codes against the
-    # canonical Algeria list.
     wilaya_codes: list[str] = Form(..., min_length=1),
     proof_document: UploadFile = File(...),
     db: Session = Depends(get_db),
 ) -> UserRead:
-    """Register a pharmacist with proof document (multipart/form-data).
-
-    Objective 3 — creates the User (status=pending) AND PharmacistProfile in
-    one transaction, so the pharmacist appears in the admin pending queue and
-    can be approved end-to-end.
-
-    Phone is the login key. Regex is re-validated as defence-in-depth in case
-    the Form parser is bypassed.
-
-    F7.1 Part 3 — the anonymous document upload is rate-limited per hashed IP
-    and per submitted phone BEFORE the file is touched, so an attacker cannot
-    exhaust disk by repeatedly POSTing large proof documents. Returns 429 +
-    ``Retry-After`` when the limit is exceeded.
-    """
     if not _PHONE_REGEX.match(phone or ""):
         from fastapi import HTTPException
 
@@ -80,8 +87,6 @@ def register_pharmacist(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="A valid phone number is required.",
         )
-    # Rate-limit the anonymous upload (per hashed-IP and per submitted phone).
-    # Raw IP is never stored — only the salted hash (see hash_client_ip).
     UploadRateLimiter(db).enforce(
         UploadRateLimitConfig(
             kind="pharmacist_registration",
@@ -107,6 +112,7 @@ def register_pharmacist(
 def login(
     credentials: UserLogin,
     request: Request,
+    response: Response,
     db: Session = Depends(get_db),
 ) -> Token:
     service = AuthService(db)
@@ -116,16 +122,21 @@ def login(
         client_ip=get_client_ip(request),
     )
     access_token = service.create_access_token(user)
+
+    refresh_svc = RefreshTokenService(db)
+    raw_refresh, _ = refresh_svc.issue_session(
+        user, user_agent=request.headers.get("user-agent")
+    )
+    _set_refresh_cookie(response, raw_refresh)
+    db.commit()
+
     return Token(access_token=access_token, token_type="bearer")
 
 
-# OAuth2 password flow variant for Swagger UI "Authorize" button.
-# Shares validation logic with the JSON /login endpoint above. The OAuth2 spec
-# names the user-identifier field ``username``; we bind it to the new phone
-# login key. The Swagger UI label is overridden client-side.
 @router.post("/login/oauth", response_model=Token, include_in_schema=False)
 def login_oauth(
     request: Request,
+    response: Response,
     form: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db),
 ) -> Token:
@@ -136,19 +147,92 @@ def login_oauth(
         client_ip=get_client_ip(request),
     )
     access_token = service.create_access_token(user)
+
+    refresh_svc = RefreshTokenService(db)
+    raw_refresh, _ = refresh_svc.issue_session(
+        user, user_agent=request.headers.get("user-agent")
+    )
+    _set_refresh_cookie(response, raw_refresh)
+    db.commit()
+
     return Token(access_token=access_token, token_type="bearer")
+
+
+@router.post("/refresh", response_model=Token)
+def refresh(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> Token:
+    """Exchange a refresh token (from HttpOnly cookie) for a new access token.
+    
+    Rotates the refresh token: the old one is revoked and a new one is issued.
+    On success, sets a fresh HttpOnly cookie with the new refresh token.
+    """
+    raw_token = request.cookies.get(settings.REFRESH_COOKIE_NAME)
+    if not raw_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="No refresh token provided",
+        )
+
+    # Rate-limit check (H3): keyed by hashed IP before any DB work.
+    ip_hash = hash_client_ip(get_client_ip(request))
+    if ip_hash is not None:
+        RefreshRateLimiter.check(ip_hash)
+
+    refresh_svc = RefreshTokenService(db)
+    try:
+        access_token, _user, raw_new = refresh_svc.refresh_access_token(
+            raw_token, user_agent=request.headers.get("user-agent")
+        )
+    except HTTPException:
+        _clear_refresh_cookie(response)
+        raise
+
+    _set_refresh_cookie(response, raw_new)
+    db.commit()
+
+    return Token(access_token=access_token, token_type="bearer")
+
+
+@router.post("/logout", status_code=status.HTTP_200_OK)
+def logout(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict:
+    """Revoke the current refresh session and clear the cookie.
+
+    The owner check on the refresh session is defense-in-depth (the cookie
+    is HttpOnly). If the caller presents a valid access token but a refresh
+    cookie that belongs to a different user, the session is NOT revoked and
+    a 403 is returned.
+    """
+    raw_token = request.cookies.get(settings.REFRESH_COOKIE_NAME)
+    if raw_token:
+        ok = RefreshTokenService(db).revoke_session(raw_token, user.id)
+        if not ok:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Cannot revoke this session.",
+            )
+    _clear_refresh_cookie(response)
+    db.commit()
+    return {"detail": "Logged out."}
 
 
 @router.post("/logout-all", status_code=status.HTTP_200_OK)
 def logout_all(
+    request: Request,
+    response: Response,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> dict:
-    """Invalidate every outstanding access token for the current user.
-
-    Objective 6 — bumps ``users.token_version``; any previously issued JWT
-    (whose embedded ``ver`` is now stale) is rejected on the next request by
-    get_current_user.
-    """
+    """Invalidate every outstanding access token and all refresh sessions."""
     AuthService(db).invalidate_user_tokens(user)
+    RefreshTokenService(db).revoke_all_for_user(user.id)
+    _clear_refresh_cookie(response)
+    db.commit()
     return {"detail": "All sessions invalidated."}

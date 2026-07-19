@@ -19,6 +19,7 @@ import type {
   MedicationRequestRead,
   PharmacistAnalytics,
   RequestStatus,
+  RequestType,
   ResponseStatus,
 } from "@/types/domain";
 import type { PrescriptionModeField } from "@/lib/prescription";
@@ -37,6 +38,10 @@ export { isFullPrescription } from "@/lib/prescription";
  * ``prescriptionMode`` is the wire-level field from the backend. NULL for
  * legacy pre-feature rows; the helpers in ``@/lib/prescription`` fall back to
  * a description-presence heuristic for those.
+ *
+ * ``requestType`` is the medication vs prescription discriminator
+ * (see AGENTS.md "Medication request type"). Always populated by the backend;
+ * legacy rows default to "prescription".
  */
 export interface PharmacistRequestView {
   id: string;
@@ -49,6 +54,7 @@ export interface PharmacistRequestView {
   createdAt: string;
   patientPhone: string | null;
   prescriptionMode: PrescriptionModeField;
+  requestType: RequestType;
 }
 
 /**
@@ -99,6 +105,7 @@ export function toPharmacistRequestView(
     createdAt: item.created_at,
     patientPhone: "phone" in item.patient ? item.patient.phone : null,
     prescriptionMode: item.prescription_mode ?? null,
+    requestType: item.request_type,
   };
 }
 
@@ -128,6 +135,7 @@ export function toPharmacistHistoryItem(
     responseStatus: response?.response_status ?? null,
     responseCreatedAt: response?.created_at ?? null,
     prescriptionMode: item.prescription_mode ?? null,
+    requestType: item.request_type,
     patientPhone: null,
   };
 }

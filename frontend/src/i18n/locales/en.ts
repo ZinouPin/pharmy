@@ -235,6 +235,11 @@ export const dictionary = {
     admin: "Admin",
   },
 
+  requestType: {
+    prescription: "Prescription",
+    medication: "Medication",
+  },
+
   admin: {
     settings: {
       title: "Settings",
@@ -308,13 +313,18 @@ export const dictionary = {
       view: "View",
       suspend: "Suspend",
       reactivate: "Reactivate",
+      delete: "Delete",
+      deleteHint: "Permanently delete this user",
       selfSuspend: "You can’t suspend yourself",
       suspendConfirmTitle: "Suspend this user?",
       suspendConfirmBody: "They’ll be signed out and lose access until reactivated.",
       reactivateConfirmTitle: "Reactivate this user?",
       reactivateConfirmBody: "They’ll be able to sign in again.",
+      deleteConfirmTitle: "Delete this user?",
+      deleteConfirmBody: "This will permanently delete the account and all associated data. This cannot be undone.",
       suspendedToast: "User suspended.",
       reactivatedToast: "User reactivated.",
+      deletedToast: "User deleted.",
       noResults: "No users match your filters.",
       emptyTitle: "No users",
     },
@@ -404,17 +414,27 @@ export const dictionary = {
       wilayas: "Wilayas",
       status: "Status",
       perk: "Phone perk",
+      navPerk: "Navigation perk",
       granted: "Granted",
       revoked: "Revoked",
       grant: "Grant",
       revoke: "Revoke",
+      grantNav: "Grant nav",
+      revokeNav: "Revoke nav",
       grantConfirmTitle: "Grant phone-disclosure perk?",
       grantConfirmBody: "This pharmacy will see patient phone numbers on incoming requests.",
       revokeConfirmTitle: "Revoke phone-disclosure perk?",
       revokeConfirmBody: "This pharmacy will no longer see patient phone numbers.",
+      grantNavConfirmTitle: "Grant navigation perk?",
+      grantNavConfirmBody: "When a patient accepts this pharmacy's response, Google Maps directions will open automatically.",
+      revokeNavConfirmTitle: "Revoke navigation perk?",
+      revokeNavConfirmBody: "This pharmacy will no longer trigger Google Maps auto-open on accept.",
       grantPerkSuccess: "Phone-disclosure perk granted.",
       revokePerkSuccess: "Phone-disclosure perk revoked.",
-      perkFilterLabel: "Perk state",
+      grantNavSuccess: "Navigation perk granted.",
+      revokeNavSuccess: "Navigation perk revoked.",
+      perkFilterLabel: "Phone perk",
+      navPerkFilterLabel: "Nav perk",
       all: "All",
       grantedOnly: "Granted",
       revokedOnly: "Revoked",
@@ -438,6 +458,8 @@ export const dictionary = {
       searchPlaceholder: "Search by medication or notes…",
       statusFilterLabel: "Status",
       statusAll: "All",
+      typeFilterLabel: "Request type",
+      typeAll: "All",
       afterLabel: "Created from",
       beforeLabel: "Created to",
       applyFilters: "Apply",
@@ -585,6 +607,10 @@ export const dictionary = {
       descriptionLabelSpecific: "Which medication do you need?",
       descriptionPlaceholder: "e.g. Amoxicillin 500mg, 21 capsules",
       descriptionHint: "Optional, but helps pharmacists respond faster.",
+      // Top-level request type tab strip.
+      typeLabel: "Request type",
+      typePrescription: "Prescription",
+      typeMedication: "Medication",
       modeLabel: "Prescription type",
       modeFull: "Ordonnance complète",
       modeSpecific: "Médicament spécifié",
@@ -598,6 +624,14 @@ export const dictionary = {
       changePhoto: "Change photo",
       removePhoto: "Remove photo",
       previewAlt: "Prescription preview",
+      // Medication-tab copy.
+      medicationImageLabel: "Medication photo",
+      medicationImageHint:
+        "Take a clear photo of the medication box, bottle, package, or blister pack.",
+      medicationDescriptionLabel: "Notes (optional)",
+      medicationDescriptionHint:
+        "Anything pharmacists should know — dosage, quantity, brand preference…",
+      medicationDescriptionPlaceholder: "e.g. 500mg, 30 tablets",
       chifaLabel: "Carte Chifa",
       chifaWith: "Avec Chifa",
       chifaWithout: "Sans Chifa",
@@ -612,16 +646,22 @@ export const dictionary = {
       uploading: "Uploading… {percent}%",
       processing: "Finalizing…",
       success: "Request posted",
+      // Server-side AI validation rejected the photo.
+      aiRejectedTitle: "Photo not recognized",
+      aiRejectedBody:
+        "Please upload a clear photo of a medication box, bottle, package, or blister pack.",
+      aiUnavailableTitle: "Verification temporarily unavailable",
+      aiUnavailableBody:
+        "We couldn't verify your medication photo right now. Please try again in a moment.",
       // Client-side PII redaction (runs before upload; original never sent).
       redaction: {
         analyzing: "Analyzing prescription…",
-        redacting: "Removing personal information…",
         progress: "{percent}% — looking for name fields",
         success: "Personal information removed successfully.",
         successHint: "Only this redacted version is uploaded.",
         // Banners rendered by <RedactionEditor> in the editing phase.
         manualModeBanner:
-          "We couldn't find a name field automatically. Draw a box over the patient's name (and any other personal info) before uploading.",
+          "Your prescription may be deleted or exposed to pharmacists if it still shows your name. We couldn't filter personal data automatically. Draw a rectangle over your name and family name before uploading.",
         autoDetectedBanner:
           "We auto-detected the name fields. Review the boxes below — add, resize, or remove any you don't want shared.",
         areaLabel: "Redaction area {n}",
@@ -738,6 +778,12 @@ export const dictionary = {
       // anonymised line per NO row plus an aggregate count at the bottom.
       noResponseAnonymized: "A pharmacy responded — they don't have this medication",
       cannotFulfillCount: "{count} pharmacies can't fulfil this",
+      // Navigation perk (F9.4): when a YES response comes from a perked
+      // pharmacy, show a directions icon next to the pharmacy name. On
+      // accept, Google Maps opens in a new tab to the pharmacy's address.
+      directionsAvailable: "Google Maps directions will open when you accept",
+      directionsBadge: "Directions",
+      openedMaps: "Opening Google Maps directions…",
     },
     timeline: {
       created: "Request created",

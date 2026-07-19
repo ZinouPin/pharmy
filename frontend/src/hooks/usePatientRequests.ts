@@ -128,8 +128,16 @@ export interface CreateRequestInput {
   image: File;
   description?: string;
   with_chifa: boolean;
-  /** Prescription type the patient chose ("full" photo, or "specific" name). */
+  /** Prescription type the patient chose ("full" photo, or "specific" name).
+   *  Ignored for non-prescription requests. */
   prescription_mode?: "full" | "specific";
+  /** Request type discriminator. Default "prescription". Set to
+   *  "medication" for a medication-photo upload, which triggers
+   *  server-side AI validation. */
+  request_type?: "prescription" | "medication";
+  /** When true, the request enters pending_manual_review for admin moderation.
+   *  Prescription-only — ignored for medication requests. */
+  manual_review?: boolean;
   /** Wilaya codes the patient wants this request diffused to. */
   wilaya_codes: string[];
   onProgress?: (progress: UploadProgress) => void;
@@ -159,6 +167,8 @@ export function useCreateRequest() {
         description: input.description,
         with_chifa: input.with_chifa,
         prescription_mode: input.prescription_mode,
+        request_type: input.request_type,
+        manual_review: input.manual_review,
         wilaya_codes: input.wilaya_codes,
         onProgress: input.onProgress,
         signal: input.signal,

@@ -28,6 +28,10 @@ TYPE_ACCEPTANCE_PENDING = "acceptance_pending"
 TYPE_FULFILLMENT_CONFIRMED = "fulfillment_confirmed"
 TYPE_FULFILLMENT_REVERSED = "fulfillment_reversed"
 TYPE_ACCEPTANCE_CANCELLED = "acceptance_cancelled"
+# Manual review moderation notifications.
+TYPE_MANUAL_REVIEW_APPROVED = "manual_review_approved"
+TYPE_MANUAL_REVIEW_REJECTED = "manual_review_rejected"
+TYPE_MANUAL_REVIEW_EXPIRED = "manual_review_expired"
 
 
 class NotificationService:

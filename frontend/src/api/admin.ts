@@ -5,11 +5,17 @@ import type {
   AdminUserDetail,
   AdminUserListItem,
   AuditLog,
+  DeleteImpact,
   MaintenanceStatus,
+  ManualReviewApprovedResponse,
+  ManualReviewDetail,
+  ManualReviewListResponse,
+  ManualReviewRedactResponse,
   MessageResponse,
   PendingPharmacist,
   PharmacyAdmin,
   PharmacyPerkResponse,
+  UserDeleteResponse,
   UserRole,
   UserStatus,
 } from "@/types/domain";
@@ -71,6 +77,22 @@ export const adminApi = {
     return http<MessageResponse>({ method: "POST", url: `/admin/users/${userId}/reactivate` });
   },
 
+  /** Preflight count of what a user deletion will cascade (F9.3). */
+  getDeleteImpact(userId: string): Promise<DeleteImpact> {
+    return http<DeleteImpact>({
+      method: "GET",
+      url: `/admin/users/${userId}/delete-impact`,
+    });
+  },
+
+  /** Hard-delete a user with CASCADE (F9.3). 400 for self/admin; 404 if missing. */
+  deleteUser(userId: string): Promise<UserDeleteResponse> {
+    return http<UserDeleteResponse>({
+      method: "DELETE",
+      url: `/admin/users/${userId}`,
+    });
+  },
+
   maintenanceStatus(): Promise<MaintenanceStatus> {
     return http<MaintenanceStatus>({ method: "GET", url: "/admin/maintenance/status" });
   },
@@ -85,6 +107,7 @@ export const adminApi = {
 
   pharmacies(params?: {
     perk?: boolean;
+    navigationPerk?: boolean;
     limit?: number;
     offset?: number;
   }): Promise<PharmacyAdmin[]> {
@@ -106,6 +129,92 @@ export const adminApi = {
     return http<PharmacyPerkResponse>({
       method: "DELETE",
       url: `/admin/pharmacies/${userId}/phone-perk`,
+    });
+  },
+
+  grantNavigationPerk(userId: string): Promise<PharmacyPerkResponse> {
+    return http<PharmacyPerkResponse>({
+      method: "POST",
+      url: `/admin/pharmacies/${userId}/navigation-perk`,
+    });
+  },
+
+  revokeNavigationPerk(userId: string): Promise<PharmacyPerkResponse> {
+    return http<PharmacyPerkResponse>({
+      method: "DELETE",
+      url: `/admin/pharmacies/${userId}/navigation-perk`,
+    });
+  },
+} as const;
+
+export const manualReviewsApi = {
+  list(limit = 100, offset = 0): Promise<ManualReviewListResponse> {
+    return http<ManualReviewListResponse>({
+      method: "GET",
+      url: "/admin/manual-reviews",
+      params: { limit, offset },
+    });
+  },
+
+  detail(reviewId: string): Promise<ManualReviewDetail> {
+    return http<ManualReviewDetail>({
+      method: "GET",
+      url: `/admin/manual-reviews/${reviewId}`,
+    });
+  },
+
+  imageUrl(reviewId: string): string {
+    return `/admin/manual-reviews/${reviewId}/image`;
+  },
+
+  heartbeat(reviewId: string): Promise<{ locked_by: string; locked_by_name: string; lock_expires_at: string; is_current_admin: boolean; message: string }> {
+    return http({
+      method: "POST",
+      url: `/admin/manual-reviews/${reviewId}/heartbeat`,
+    });
+  },
+
+  cancelReview(reviewId: string): Promise<MessageResponse> {
+    return http<MessageResponse>({
+      method: "POST",
+      url: `/admin/manual-reviews/${reviewId}/cancel-review`,
+    });
+  },
+
+  approve(reviewId: string): Promise<ManualReviewApprovedResponse> {
+    return http<ManualReviewApprovedResponse>({
+      method: "POST",
+      url: `/admin/manual-reviews/${reviewId}/approve`,
+    });
+  },
+
+  approveWithEdit(reviewId: string, image: File): Promise<ManualReviewApprovedResponse> {
+    const form = new FormData();
+    form.set("image", image);
+    return http<ManualReviewApprovedResponse>({
+      method: "POST",
+      url: `/admin/manual-reviews/${reviewId}/approve-with-edit`,
+      data: form,
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+  },
+
+  redact(reviewId: string, image: File): Promise<ManualReviewRedactResponse> {
+    const form = new FormData();
+    form.set("image", image);
+    return http<ManualReviewRedactResponse>({
+      method: "POST",
+      url: `/admin/manual-reviews/${reviewId}/redact`,
+      data: form,
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+  },
+
+  reject(reviewId: string, reason?: string): Promise<MessageResponse> {
+    return http<MessageResponse>({
+      method: "POST",
+      url: `/admin/manual-reviews/${reviewId}/reject`,
+      data: { reason: reason ?? null },
     });
   },
 } as const;

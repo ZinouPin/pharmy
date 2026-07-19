@@ -84,6 +84,8 @@ def strip_exif(data: bytes, mime: str) -> Optional[bytes]:
             return _strip_png(data)
         if mime == "image/webp":
             return _strip_webp(data)
+        if mime in ("image/heic", "image/heif"):
+            return _strip_heic(data)
         # PDF and any other validated type — pass through unchanged.
         return data
     except Exception:  # noqa: BLE001 — never let the sanitizer crash the upload
@@ -155,6 +157,31 @@ def _strip_webp(data: bytes) -> bytes:
     except Exception as e:  # noqa: BLE001
         logger.warning(
             "WebP EXIF strip skipped (%s: %s); passing bytes through",
+            type(e).__name__,
+            e,
+        )
+        return data
+
+
+def _strip_heic(data: bytes) -> bytes:
+    """Strip EXIF/metadata from a HEIC/HEIF image.
+
+    Relies on Pillow with the optional ``pillow-heif`` plugin. If the plugin
+    is absent Pillow cannot open HEIC files and the function falls back to
+    returning the original bytes (safe — see module docstring).
+
+    On any parse failure returns ``data`` unchanged.
+    """
+    from PIL import Image  # type: ignore[import-not-found]
+
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            out = io.BytesIO()
+            im.save(out, format="HEIF", exif=b"")
+            return out.getvalue()
+    except Exception as e:  # noqa: BLE001
+        logger.warning(
+            "HEIC EXIF strip skipped (%s: %s); passing bytes through",
             type(e).__name__,
             e,
         )

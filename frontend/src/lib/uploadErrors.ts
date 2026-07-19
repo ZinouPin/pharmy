@@ -78,8 +78,36 @@ export function mapUploadError(
       return copy.tooLarge;
     case 415:
       return copy.unsupported;
+    case 422:
+      // The create-request flow uses 422 for two distinct outcomes:
+      //  (a) medication AI validation rejected the image (server returns
+      //      a friendly "doesn't look like a medication" detail), or
+      //  (b) the patient request schema failed (e.g. wilaya missing,
+      //      invalid prescription_mode) — the server's `message` is the
+      //      safe-to-show field error.
+      // We can disambiguate by `message`: the AI rejection starts with
+      // "The image you uploaded doesn't look like a medication product."
+      if (
+        context === "create-request" &&
+        typeof message === "string" &&
+        message.toLowerCase().includes("medication product")
+      ) {
+        return {
+          title: "Photo not recognized",
+          body: "Please upload a clear photo of a medication box, bottle, package, or blister pack.",
+        };
+      }
+      return { title: message || copy.generic };
     case 429:
       return copy.rateLimited;
+    case 503:
+      // The create-request flow uses 503 for "AI provider unavailable".
+      // Anything else under 503 is also a server-side unavailability —
+      // surface a single retry-friendly copy in both cases.
+      return {
+        title: "Verification temporarily unavailable",
+        body: "We couldn't verify your medication photo right now. Please try again in a moment.",
+      };
     case 507:
       return { title: "The server is low on storage.", body: "Please try again in a few minutes." };
     default:

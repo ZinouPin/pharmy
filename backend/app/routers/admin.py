@@ -8,11 +8,13 @@ from app.database.session import get_db
 from app.models.user import User
 from app.schemas.admin import (
     DashboardStats,
+    DeleteImpactRead,
     MaintenanceStatusRead,
     MessageResponse,
     PendingPharmacistRead,
     UserAdminDetailRead,
     UserAdminRead,
+    UserDeleteResponse,
 )
 from app.schemas.audit_log import AuditLogRead
 from app.services.admin_service import AdminService
@@ -186,21 +188,68 @@ def admin_reactivate_user(
     return MessageResponse(message="User reactivated")
 
 
-# --- phone-disclosure perk (pharmacy) ---
+@router.get("/users/{user_id}/delete-impact", response_model=DeleteImpactRead)
+def admin_get_delete_impact(
+    user_id: str,
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+) -> DeleteImpactRead:
+    """Preflight count of what a user deletion will cascade (admin only).
+
+    Returns the live counts of medication_requests, pharmacy_responses,
+    notifications, and on-disk files that will be removed by the DELETE.
+    400 if the target is an admin, 404 if the user does not exist.
+    """
+    return AdminService(db).get_delete_impact(user_id)
+
+
+@router.delete("/users/{user_id}", response_model=UserDeleteResponse)
+def admin_delete_user(
+    user_id: str,
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+) -> UserDeleteResponse:
+    """Hard-delete a user with CASCADE (admin only).
+
+    Cascades to medication_requests (patient), pharmacist_profiles,
+    pharmacy_responses, and notifications per the FK rules. Audit rows
+    where the deleted user was the actor have actor_user_id SET NULL.
+
+    400 if the target is an admin or the actor is deleting themselves.
+    404 if the user does not exist. Idempotent: a second DELETE on an
+    already-deleted user returns 404.
+    """
+    return AdminService(db).delete_user(user_id, actor=admin)
+
+
+# --- pharmacy perks (phone-disclosure + navigation) ---
 
 @router.get("/pharmacies", response_model=list[PharmacyAdminRead])
 def admin_list_pharmacies(
     perk: bool | None = Query(
         None, description="Filter by phone-perk state: true=granted, false=revoked, omitted=all"
     ),
+    navigationPerk: bool | None = Query(
+        None,
+        alias="navigationPerk",
+        description="Filter by navigation-perk state: true=granted, false=revoked, omitted=all",
+    ),
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     admin: User = Depends(get_current_admin),
 ) -> list[PharmacyAdminRead]:
-    """List pharmacies with their perk state (admin only)."""
+    """List pharmacies with their perk state (admin only).
+
+    Both ``perk`` and ``navigationPerk`` filters AND together when both are
+    set. The admin UI uses the same list to render two side-by-side perk
+    columns; the filters drive the chip-style toggles above the table.
+    """
     return PharmacyPerkService(db).list_pharmacies(
-        perk=perk, limit=limit, offset=offset
+        perk=perk,
+        navigation_perk=navigationPerk,
+        limit=limit,
+        offset=offset,
     )
 
 
@@ -218,6 +267,7 @@ def admin_grant_phone_perk(
     return PharmacyPerkResponse(
         user_id=user.id,
         phone_perk_granted=profile.phone_perk_granted,
+        navigation_perk_granted=profile.navigation_perk_granted,
         message=(
             "Pharmacist already had the phone-disclosure perk."
             if profile.phone_perk_granted
@@ -240,10 +290,66 @@ def admin_revoke_phone_perk(
     return PharmacyPerkResponse(
         user_id=user.id,
         phone_perk_granted=profile.phone_perk_granted,
+        navigation_perk_granted=profile.navigation_perk_granted,
         message=(
             "Pharmacist already did not have the phone-disclosure perk."
             if not profile.phone_perk_granted
             else "Phone-disclosure perk revoked."
+        ),
+    )
+
+
+@router.post(
+    "/pharmacies/{user_id}/navigation-perk",
+    response_model=PharmacyPerkResponse,
+)
+def admin_grant_navigation_perk(
+    user_id: str,
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+) -> PharmacyPerkResponse:
+    """Grant the navigation perk to a pharmacy (admin only, idempotent).
+
+    When granted, the patient who accepts this pharmacy's YES response gets
+    a navigation icon on the response card and Google Maps directions
+    auto-open on accept. Uses ``pharmacy_address`` as the destination.
+    """
+    user, profile = PharmacyPerkService(db).grant_navigation_perk(
+        user_id, actor=admin
+    )
+    return PharmacyPerkResponse(
+        user_id=user.id,
+        phone_perk_granted=profile.phone_perk_granted,
+        navigation_perk_granted=profile.navigation_perk_granted,
+        message=(
+            "Pharmacist already had the navigation perk."
+            if profile.navigation_perk_granted
+            else "Navigation perk granted."
+        ),
+    )
+
+
+@router.delete(
+    "/pharmacies/{user_id}/navigation-perk",
+    response_model=PharmacyPerkResponse,
+)
+def admin_revoke_navigation_perk(
+    user_id: str,
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+) -> PharmacyPerkResponse:
+    """Revoke the navigation perk from a pharmacy (admin only, idempotent)."""
+    user, profile = PharmacyPerkService(db).revoke_navigation_perk(
+        user_id, actor=admin
+    )
+    return PharmacyPerkResponse(
+        user_id=user.id,
+        phone_perk_granted=profile.phone_perk_granted,
+        navigation_perk_granted=profile.navigation_perk_granted,
+        message=(
+            "Pharmacist already did not have the navigation perk."
+            if not profile.navigation_perk_granted
+            else "Navigation perk revoked."
         ),
     )
 

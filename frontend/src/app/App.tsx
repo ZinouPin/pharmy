@@ -103,6 +103,7 @@ function HttpHandlersSetup() {
         if (path.startsWith("/login") || path.startsWith("/register")) {
           return;
         }
+        // Refresh interceptor tried and failed — session is truly expired.
         // Open the in-app re-login dialog, preserving the current route.
         sessionExpiry.trigger(path);
       },

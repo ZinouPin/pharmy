@@ -192,6 +192,59 @@ describe("isArabicLabelToken", () => {
     expect(isArabicLabelToken("")).toBe(false);
     expect(isArabicLabelToken("دواء")).toBe(false); // "medication"
   });
+
+  it("accepts the multi-word label اسم المريض (the user's actual case)", () => {
+    // Regression: Tesseract commonly returns the printed "اسم المريض :" label
+    // as a single OCR token — "اسم المريض" with a space, sometimes with a
+    // trailing colon. Before the fix, neither the single-token regex matched
+    // (it was anchored ^...$ and the space broke it) nor the two-token
+    // phrase handler (it only covered اسم + اللقب). The whole prescription
+    // fell into the manual-mode banner even though the label was plainly
+    // visible. After normalizeArabic strips whitespace, "اسم المريض"
+    // collapses to "اسمالمریض" (المريض = ا ل م ر ي ض, with the ي) and the
+    // new alternation matches it.
+    expect(isArabicLabelToken("اسم المريض")).toBe(true);
+    expect(isArabicLabelToken("اسم المريض :")).toBe(true); // trailing colon
+    expect(isArabicLabelToken("اسم  المريض")).toBe(true); // double space
+  });
+
+  it("accepts the hamza-spelling variant إسم المريض", () => {
+    // The hamza-on-alef form (إسم, with U+0625) is equally common on
+    // Algerian prescriptions — many templates use إسم instead of اسم.
+    // The bare إسم token was already matched via the alef-collapse in
+    // normalizeArabic (إ → ا), so functionally this would work without the
+    // explicit regex entry. We add the explicit pattern anyway as a
+    // defensive self-documentation: if a future change to normalizeArabic
+    // drops the alef collapse, the multi-word pattern still matches. The
+    // canonical form here uses U+0625 (إ) directly, NOT the Farsi Yeh
+    // U+06CC (ی) variant — see AGENTS.md.
+    expect(isArabicLabelToken("إسم المريض")).toBe(true);
+    expect(isArabicLabelToken("إسم المريض :")).toBe(true); // trailing colon
+    // The decomposed-Unicode form Tesseract sometimes emits (إ as
+    // bare alef + hamza-below rather than the precomposed codepoint) also
+    // matches: alef-normalisation collapses both to plain ا.
+    const decomposed = "إسم المريض".normalize("NFD");
+    expect(decomposed).not.toBe("إسم المريض"); // sanity: it really is a different byte sequence
+    expect(isArabicLabelToken(decomposed)).toBe(true);
+  });
+
+  it("accepts the whitespace-collapsed canonical form اسمالمریض", () => {
+    // Pins the normalizeArabic change: the regex looks for "اسمالمریض" (no
+    // space) because the canonical form is built after whitespace stripping.
+    // The exposed API still takes the human-readable "اسم المريض" — the
+    // collapse happens inside normalizeArabic.
+    expect(isArabicLabelToken("اسمالمريض")).toBe(true);
+  });
+
+  it("rejects doctor-name and other non-patient multi-word labels", () => {
+    // Privacy safety net: the user's prescription also printed "الطبيب
+    // المعالج:" (the treating doctor) and "اسم الطبيب" is a common label on
+    // prescriptions. The doctor name is a separate PII decision and the user
+    // should be the one to redact it — auto-redacting it would silently hide
+    // a row the user might not have wanted hidden.
+    expect(isArabicLabelToken("اسم الطبيب")).toBe(false);
+    expect(isArabicLabelToken("الطبيب المعالج")).toBe(false);
+  });
 });
 
 describe("isArabicNamePhrase", () => {
@@ -213,6 +266,17 @@ describe("isArabicNamePhrase", () => {
   it("rejects unrelated token pairs", () => {
     expect(isArabicNamePhrase("الاسم", "محمد")).toBe(false);
     expect(isArabicNamePhrase("", "واللقب")).toBe(false);
+  });
+
+  it("recognises اسم + المريض (the user's actual case, Tesseract-split)", () => {
+    // Regression: Tesseract sometimes splits the printed "اسم المريض :" label
+    // into two OCR tokens: "اسم" then "المريض". The phrase handler must
+    // recognise the pair so the whole row is redacted as one zone.
+    expect(isArabicNamePhrase("اسم", "المريض")).toBe(true);
+    // Trailing bidi marks and punctuation are normalised away by
+    // normalizeArabic, so the same pattern covers wrapped variants.
+    const LRM = "\u200E";
+    expect(isArabicNamePhrase(`اسم${LRM}`, `المريض${LRM}`)).toBe(true);
   });
 });
 
@@ -317,6 +381,69 @@ describe("detectNameZones — Arabic", () => {
 
     const wordsBare = [word("إسم", 600, 200, 760, 250)];
     expect(detectNameZones(wordsBare, IMG_W, IMG_H)).toHaveLength(1);
+  });
+
+  it("detects the multi-word label اسم المريض as a single zone", () => {
+    // Regression: the user's real prescription had the printed label
+    // "اسم المريض :" with the patient name on the same row. Tesseract
+    // returns the label as a single OCR token ("اسم المريض" or with a
+    // trailing colon). detectNameZones must return one zone covering the
+    // row so the auto-detected banner (not the manual-mode banner) shows.
+    const words = [
+      word("اسم المريض :", 600, 200, 760, 250),
+      word("Domi Hizia", 780, 200, 900, 250),
+    ];
+    const zones = detectNameZones(words, IMG_W, IMG_H);
+    expect(zones).toHaveLength(1);
+    expect(zones[0]!.source).toContain("AR:");
+  });
+
+  it("detects اسم + المريض as a single zone when Tesseract splits the pair", () => {
+    // Tesseract sometimes emits the two words of "اسم المريض" as separate
+    // tokens. The phrase-handler path must merge them into one zone so the
+    // full row is redacted.
+    const words = [
+      word("اسم", 600, 200, 680, 250),
+      word("المريض", 690, 200, 800, 250),
+      word("Domi Hizia", 820, 200, 940, 250),
+    ];
+    const zones = detectNameZones(words, IMG_W, IMG_H);
+    expect(zones).toHaveLength(1);
+    expect(zones[0]!.source).toContain("AR:");
+  });
+
+  it("redacts on the bare label إسم : alone (no المريض required)", () => {
+    // Some Algerian templates print the field as just "إسم :" (or "اسم :")
+    // with the patient name after the colon, WITHOUT the trailing المريض.
+    // The bare label alone is enough to trigger a redaction zone — the
+    // system must not require the full "إسم المريض" compound. The
+    // redaction zone is drawn as a horizontal band around the label's y,
+    // with VPAD=5.0 line-heights of padding so it also covers the value
+    // written to the right of the colon (the patient name).
+    const words = [
+      word("إسم :", 100, 200, 200, 250),
+      word("Benali", 220, 200, 380, 250),
+    ];
+    const zones = detectNameZones(words, IMG_W, IMG_H);
+    expect(zones).toHaveLength(1);
+    expect(zones[0]!.source).toContain("AR:");
+    // The band must sit around the label's y (200) and extend below it
+    // far enough to cover the value row, not stay tight to the label.
+    expect(zones[0]!.y0).toBeLessThan(250);
+    expect(zones[0]!.h).toBeGreaterThan(50);
+  });
+
+  it("redacts on the bare label اسم : alone (no المريض required)", () => {
+    // Same as above but the no-hamza spelling. The bare اسم token has
+    // always been in the regex; this test pins the behavior end-to-end so
+    // it can't regress.
+    const words = [
+      word("اسم :", 100, 300, 200, 350),
+      word("Benali", 220, 300, 380, 350),
+    ];
+    const zones = detectNameZones(words, IMG_W, IMG_H);
+    expect(zones).toHaveLength(1);
+    expect(zones[0]!.source).toContain("AR:");
   });
 });
 

@@ -5,6 +5,7 @@
  */
 import type {
   RequestStatus,
+  RequestType,
   ResponseStatus,
   UserRole,
   UserStatus,
@@ -36,6 +37,11 @@ export const REQUEST_STATUS_META: Record<
   fulfilled: { label: "Fulfilled", tone: "success", icon: "check" },
   expired: { label: "Expired", tone: "warning", icon: "x" },
   cancelled: { label: "Cancelled", tone: "neutral", icon: "ban" },
+  pending_manual_review: {
+    label: "Under review",
+    tone: "info",
+    icon: "clock",
+  },
 };
 
 export const USER_ROLE_LABEL: Record<UserRole, string> = {
@@ -63,6 +69,20 @@ export const RESPONSE_STATUS_META: Record<
   NO: { label: "No", tone: "danger" },
 };
 
+/**
+ * Request type meta — used by both the create-form tab strip and the
+ * pharmacist feed's per-type icon + filter chip. Keys are stable;
+ * consumers MUST look up by `requestType` (no fallback to a string
+ * literal) so a future third type only needs an entry here.
+ */
+export const REQUEST_TYPE_META: Record<
+  RequestType,
+  { label: string; tone: Tone; icon: "pill" | "file-text" }
+> = {
+  prescription: { label: "Prescription", tone: "info", icon: "file-text" },
+  medication: { label: "Medication", tone: "primary", icon: "pill" },
+};
+
 /** Home route per role — used by login success + guards. */
 export const ROLE_HOME: Record<UserRole, string> = {
   patient: "/patient/dashboard",
@@ -87,7 +107,8 @@ export interface NavItem {
     | "scroll"
     | "user-check"
     | "bar-chart"
-    | "building";
+    | "building"
+    | "eye";
   badgeKey?: "unread" | "pending";
 }
 
@@ -109,6 +130,7 @@ export const ROLE_NAV: Record<UserRole, NavItem[]> = {
     { label: "Dashboard", to: "/admin", icon: "home" },
     { label: "Approvals", to: "/admin/approvals", icon: "user-check", badgeKey: "pending" },
     { label: "Pharmacies", to: "/admin/pharmacies", icon: "building" },
+    { label: "Reviews", to: "/admin/manual-reviews", icon: "eye" },
     { label: "Users", to: "/admin/users", icon: "users" },
     { label: "Audit", to: "/admin/audit", icon: "scroll" },
     { label: "System", to: "/admin/system", icon: "shield" },

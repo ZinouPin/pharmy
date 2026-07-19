@@ -1,7 +1,7 @@
 """Security tests: path traversal, invalid JWT, token invalidation, lockout."""
 import io
 
-from app.core.security import create_access_token
+from app.core.security import create_access_token, hash_refresh_token
 from app.models.user import User
 from app.models.medication_request import MedicationRequest
 
@@ -310,5 +310,90 @@ def test_inactive_patient_rejected_on_cache_miss_path(client, db_session):
 
     r2 = client.get("/me/patient-profile", headers=headers)
     assert r2.status_code == 403, r2.text  # MUST be blocked
+
+
+# --- refresh-token pepper decoupling (L1) ---
+
+def test_rotating_jwt_secret_does_not_invalidate_refresh_hashes():
+    """Refresh-token hash must NOT depend on JWT_SECRET_KEY when a dedicated
+    REFRESH_TOKEN_PEPPER is set."""
+    from app.core.config import settings
+
+    token = "phr_test12345"
+    pepper = "a" * 48
+    secret_a = "x" * 48
+    secret_b = "y" * 48
+
+    # Simulate setting the dedicated pepper + a JWT secret.
+    _old_pepper = settings.REFRESH_TOKEN_PEPPER
+    _old_jwt = settings.JWT_SECRET_KEY
+    try:
+        settings.REFRESH_TOKEN_PEPPER = pepper
+        settings.JWT_SECRET_KEY = secret_a
+        hash_a = hash_refresh_token(token)
+        settings.JWT_SECRET_KEY = secret_b
+        hash_b = hash_refresh_token(token)
+    finally:
+        settings.REFRESH_TOKEN_PEPPER = _old_pepper
+        settings.JWT_SECRET_KEY = _old_jwt
+
+    assert hash_a == hash_b, (
+        "Changing JWT_SECRET_KEY must not change the refresh-token hash "
+        "when REFRESH_TOKEN_PEPPER is set."
+    )
+
+
+def test_rotating_refresh_pepper_invalidates_refresh_hashes():
+    """Changing REFRESH_TOKEN_PEPPER must produce a different hash for the
+    same token — this is the documented force-logout-all mechanism."""
+    from app.core.config import settings
+
+    token = "phr_test12345"
+    pepper_a = "a" * 48
+    pepper_b = "b" * 48
+
+    _old_pepper = settings.REFRESH_TOKEN_PEPPER
+    _old_jwt = settings.JWT_SECRET_KEY
+    try:
+        settings.JWT_SECRET_KEY = "x" * 48  # keep the JWT secret stable
+        settings.REFRESH_TOKEN_PEPPER = pepper_a
+        hash_a = hash_refresh_token(token)
+        settings.REFRESH_TOKEN_PEPPER = pepper_b
+        hash_b = hash_refresh_token(token)
+    finally:
+        settings.REFRESH_TOKEN_PEPPER = _old_pepper
+        settings.JWT_SECRET_KEY = _old_jwt
+
+    assert hash_a != hash_b, (
+        "Changing REFRESH_TOKEN_PEPPER must produce a different hash."
+    )
+
+
+def test_refresh_pepper_falls_back_to_jwt_secret_when_empty():
+    """When REFRESH_TOKEN_PEPPER is empty, hash_refresh_token must fall back
+    to JWT_SECRET_KEY (compatibility / dev convenience)."""
+    from app.core.config import settings
+
+    token = "phr_test12345"
+    secret = "m" * 48
+
+    _old_pepper = settings.REFRESH_TOKEN_PEPPER
+    _old_jwt = settings.JWT_SECRET_KEY
+    try:
+        settings.REFRESH_TOKEN_PEPPER = ""
+        settings.JWT_SECRET_KEY = secret
+        fallback_hash = hash_refresh_token(token)
+
+        # What we expect: SHA-256(token + JWT_SECRET_KEY)
+        import hashlib
+        expected = hashlib.sha256((token + secret).encode("utf-8")).hexdigest()
+    finally:
+        settings.REFRESH_TOKEN_PEPPER = _old_pepper
+        settings.JWT_SECRET_KEY = _old_jwt
+
+    assert fallback_hash == expected, (
+        "hash_refresh_token must fall back to JWT_SECRET_KEY when "
+        "REFRESH_TOKEN_PEPPER is empty."
+    )
 
 

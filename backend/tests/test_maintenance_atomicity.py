@@ -36,10 +36,29 @@ def test_enable_maintenance_atomic_with_audit(client, db_session):
 def test_maintenance_state_persists_in_db(client, db_session):
     """The DB is the source of truth: a new service instance reads the same
     state. (Phase 14 O2: DB-backed setting, not in-memory-only.)"""
+    from app.core.security import hash_password
+    from app.models.user import User
     from app.services.maintenance_service import MaintenanceService
 
+    # Create a real admin user so the system_settings.updated_by FK (and the
+    # audit_logs.actor_user_id FK) are satisfied. Previously this test used
+    # ``uuid.uuid4()`` which only worked because SQLite's FK enforcement
+    # was disabled by default; with FK enforcement on, the random UUID
+    # violates the FK and the insert fails.
+    admin = User(
+        name="Admin",
+        phone="0990004900",
+        password_hash=hash_password("SuperSecret1"),
+        role="admin",
+        status="active",
+        token_version=0,
+    )
+    db_session.add(admin)
+    db_session.commit()
+    db_session.refresh(admin)
+
     svc1 = MaintenanceService(db_session)
-    svc1.enable_maintenance(actor_id=uuid.uuid4())
+    svc1.enable_maintenance(actor_id=admin.id)
     db_session.commit()
 
     # A brand-new service instance (simulating a process restart) must observe
@@ -47,6 +66,6 @@ def test_maintenance_state_persists_in_db(client, db_session):
     svc2 = MaintenanceService(db_session)
     assert svc2.is_enabled() is True, "state lost across instances — not DB-backed"
 
-    svc2.disable_maintenance(actor_id=uuid.uuid4())
+    svc2.disable_maintenance(actor_id=admin.id)
     db_session.commit()
     assert MaintenanceService(db_session).is_enabled() is False

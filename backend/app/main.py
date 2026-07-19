@@ -25,6 +25,7 @@ from app.middleware.request_logging import (
 from app.middleware.metrics import HTTPMetricsMiddleware
 from app.routers import (
     admin,
+    admin_manual_reviews,
     analytics,
     auth,
     dashboard,
@@ -358,6 +359,7 @@ app.include_router(medication_requests.router)
 app.include_router(pharmacy_responses.router)
 app.include_router(my_requests.router)
 app.include_router(admin.router)
+app.include_router(admin_manual_reviews.router)
 app.include_router(dashboard.router)
 app.include_router(analytics.router)
 app.include_router(notifications.router)

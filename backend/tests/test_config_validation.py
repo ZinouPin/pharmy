@@ -81,3 +81,34 @@ def test_uncreatable_upload_dir_rejected(monkeypatch, tmp_path):
     monkeypatch.setattr(_config.settings, "UPLOAD_DIR", str(blocker / "child"))
     with pytest.raises(SettingsError, match="UPLOAD_DIR"):
         validate_security_config()
+
+
+# --- REFRESH_TOKEN_PEPPER ---
+
+def test_refresh_pepper_required_in_production(monkeypatch, tmp_path):
+    _set_good(monkeypatch, tmp_path)
+    monkeypatch.setattr(_config.settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(_config.settings, "REFRESH_TOKEN_PEPPER", "")
+    with pytest.raises(SettingsError, match="REFRESH_TOKEN_PEPPER"):
+        validate_security_config()
+
+
+def test_refresh_pepper_rejects_placeholder(monkeypatch, tmp_path):
+    _set_good(monkeypatch, tmp_path)
+    monkeypatch.setattr(_config.settings, "REFRESH_TOKEN_PEPPER", "changeme")
+    with pytest.raises(SettingsError, match="REFRESH_TOKEN_PEPPER"):
+        validate_security_config()
+
+
+def test_refresh_pepper_rejects_short(monkeypatch, tmp_path):
+    _set_good(monkeypatch, tmp_path)
+    monkeypatch.setattr(_config.settings, "REFRESH_TOKEN_PEPPER", "x" * 16)
+    with pytest.raises(SettingsError, match="REFRESH_TOKEN_PEPPER"):
+        validate_security_config()
+
+
+def test_refresh_pepper_accepted_when_32_plus(monkeypatch, tmp_path):
+    _set_good(monkeypatch, tmp_path)
+    monkeypatch.setattr(_config.settings, "REFRESH_TOKEN_PEPPER", "a" * 32)
+    # Should not raise.
+    validate_security_config()

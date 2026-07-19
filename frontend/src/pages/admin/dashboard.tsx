@@ -4,6 +4,7 @@ import {
   Activity,
   CheckCircle2,
   Clock,
+  Eye,
   RefreshCw,
   UserCheck,
   Users,
@@ -102,6 +103,14 @@ export function AdminDashboardPage() {
       value: data.fulfilled_requests,
       icon: CheckCircle2,
       tone: "text-success",
+    },
+    {
+      label: "Pending reviews",
+      value: data.pending_manual_reviews,
+      icon: Eye,
+      tone: "text-warning",
+      href: "/admin/manual-reviews",
+      cta: "Moderate",
     },
   ];
 

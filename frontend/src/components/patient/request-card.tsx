@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn";
 import { formatDate } from "@/lib/time";
 import { Card, CardContent } from "@/components/ui/card";
 import { Countdown } from "@/components/ui/countdown";
-import { RequestStatusPill } from "@/components/ui/status-pill";
+import { RequestStatusPill, RequestTypeBadge } from "@/components/ui/status-pill";
 import { formatWilayaCodes, useWilayas } from "@/lib/algeria";
 import { isFullPrescription } from "@/lib/prescription";
 import { useI18n } from "@/i18n";
@@ -80,6 +80,7 @@ export function RequestCard({
 
             <div className="flex flex-wrap items-center gap-2">
               <RequestStatusPill status={request.status} />
+              <RequestTypeBadge requestType={request.request_type} />
               {isActive ? (
                 <Countdown expiresAt={request.expires_at} className="text-xs" />
               ) : (

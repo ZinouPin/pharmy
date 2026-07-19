@@ -9,6 +9,7 @@ import {
 
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -87,36 +88,35 @@ export function AdminAuditPage() {
       {/* Filters */}
       <Card>
         <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:flex-wrap sm:items-center">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <input
-              type="search"
-              className="h-9 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              placeholder={t("admin.audit.searchPlaceholder")}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              aria-label="Search audit logs"
-            />
-          </div>
-          <input
+          <Input
+            type="search"
+            className="flex-1 min-w-[200px]"
+            size="sm"
+            startIcon={<Search className="h-4 w-4" />}
+            placeholder={t("admin.audit.searchPlaceholder")}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-label="Search audit logs"
+          />
+          <Input
             type="text"
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            size="sm"
             placeholder={t("admin.audit.actorLabel")}
             value={actorFilter}
             onChange={(e) => setActorFilter(e.target.value)}
             aria-label="Filter by actor"
           />
-          <input
+          <Input
             type="text"
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            size="sm"
             placeholder={t("admin.audit.actionLabel")}
             value={actionFilter}
             onChange={(e) => setActionFilter(e.target.value)}
             aria-label="Filter by action"
           />
-          <input
+          <Input
             type="text"
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            size="sm"
             placeholder={t("admin.audit.entityLabel")}
             value={entityFilter}
             onChange={(e) => setEntityFilter(e.target.value)}

@@ -9,6 +9,7 @@ import {
   Shield,
   ShieldOff,
   ShieldCheck,
+  Trash2,
   User,
 } from "lucide-react";
 
@@ -19,7 +20,12 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/error-state";
 import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
-import { useAdminUserDetail, useSuspendUser, useReactivateUser } from "@/hooks/useAdmin";
+import {
+  useAdminUserDetail,
+  useSuspendUser,
+  useReactivateUser,
+  useDeleteUser,
+} from "@/hooks/useAdmin";
 import { useAuth } from "@/auth";
 import { useI18n } from "@/i18n";
 import { formatDateTime } from "@/lib/time";
@@ -36,16 +42,28 @@ export function AdminUserDetailPage() {
   const { data, isLoading, isError } = useAdminUserDetail(id ?? "");
   const suspend = useSuspendUser();
   const reactivate = useReactivateUser();
+  const deleteUser = useDeleteUser();
 
-  const [pendingAction, setPendingAction] = useState<"suspend" | "reactivate" | null>(null);
+  const [pendingAction, setPendingAction] = useState<
+    "suspend" | "reactivate" | "delete" | null
+  >(null);
 
   const canSuspend = currentUser?.id !== id;
+  const canDelete = !!data && currentUser?.id !== data.id && data.role !== "admin";
 
   const handleSuspend = useCallback(() => setPendingAction("suspend"), []);
   const handleReactivate = useCallback(() => setPendingAction("reactivate"), []);
+  const handleDelete = useCallback(() => setPendingAction("delete"), []);
 
   const confirmAction = () => {
     if (!pendingAction || !id) return;
+    if (pendingAction === "delete") {
+      void deleteUser.mutateAsync(id).then(() => {
+        setPendingAction(null);
+        navigate("/admin/users");
+      });
+      return;
+    }
     const fn = pendingAction === "suspend" ? suspend.mutateAsync : reactivate.mutateAsync;
     void fn(id).then(() => setPendingAction(null));
   };
@@ -118,6 +136,17 @@ export function AdminUserDetailPage() {
                 {t("admin.users.reactivate")}
               </Button>
             )}
+            {canDelete ? (
+              <Button
+                variant="danger"
+                size="sm"
+                disabled={deleteUser.isPending}
+                onClick={handleDelete}
+                leftIcon={<Trash2 className="h-4 w-4" aria-hidden />}
+              >
+                {t("admin.users.delete")}
+              </Button>
+            ) : null}
             <Button
               asChild
               variant="outline"
@@ -200,6 +229,18 @@ export function AdminUserDetailPage() {
         confirmLabel={t("admin.users.reactivate")}
         tone="success"
         loading={reactivate.isPending}
+        onConfirm={confirmAction}
+      />
+
+      {/* Delete confirmation */}
+      <ConfirmDialog
+        open={pendingAction === "delete"}
+        onOpenChange={(o) => !o && setPendingAction(null)}
+        title={t("admin.users.deleteConfirmTitle")}
+        description={t("admin.users.deleteConfirmBody")}
+        confirmLabel={t("admin.users.delete")}
+        tone="danger"
+        loading={deleteUser.isPending}
         onConfirm={confirmAction}
       />
     </div>

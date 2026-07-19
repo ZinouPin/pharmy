@@ -347,6 +347,8 @@ const routes: RouteObject[] = [
         ),
       },
       { path: "approvals", element: <AdminPage pick={(m) => m.AdminApprovalsPage} /> },
+      { path: "manual-reviews", element: <AdminPage pick={(m) => m.AdminManualReviewsListPage} /> },
+      { path: "manual-reviews/:reviewId", element: <AdminPage pick={(m) => m.AdminManualReviewDetailPage} /> },
       { path: "pharmacies", element: <AdminPage pick={(m) => m.AdminPharmaciesPage} /> },
       { path: "users", element: <AdminPage pick={(m) => m.AdminUsersPage} /> },
       { path: "audit", element: <AdminPage pick={(m) => m.AdminAuditPage} /> },

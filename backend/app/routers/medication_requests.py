@@ -27,6 +27,7 @@ from app.schemas.pharmacy_response import (
 )
 from app.services.medication_request_service import MedicationRequestService
 from app.services.pharmacy_response_service import PharmacyResponseService
+from app.types import REQUEST_TYPES
 
 router = APIRouter(prefix="/requests", tags=["medication-requests"])
 
@@ -46,6 +47,20 @@ def create_request(
     # submissions, but legacy callers that omit it are accepted (and the
     # frontend infers the mode from the description for those rows).
     prescription_mode: str | None = Form(None),
+    # ``manual_review`` — when the client-side redaction entered manual mode
+    # (OCR found no PII zones, the user drew boxes), the request must go
+    # through admin moderation before it's visible to pharmacists. Default
+    # is False so auto-redacted requests (zones detected) go directly live.
+    # Only meaningful for prescription requests; the service ignores it
+    # for medication requests (no manual review exists in that flow).
+    manual_review: bool = Form(False),
+    # ``request_type`` — the patient's choice between "prescription" (the
+    # existing flow) and "medication" (a photo of an actual medication
+    # product, validated by a server-side AI call). Default is
+    # "prescription" so legacy callers (and the existing frontend
+    # before this feature ships) keep working unchanged. The Medication
+    # tab on the create page always sends "medication" explicitly.
+    request_type: str = Form("prescription"),
     # ``wilaya_codes`` arrives as repeated form fields. FastAPI collects
     # them into a list; the service layer enforces at least one code and
     # validates each against the canonical Algeria list.
@@ -61,12 +76,22 @@ def create_request(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="prescription_mode must be 'full' or 'specific'.",
         )
+    # Same defensive check for the new request_type discriminator. The
+    # service layer re-validates; failing here is friendlier (the body
+    # parser will not have already burned the multipart parse).
+    if request_type not in REQUEST_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="request_type must be 'prescription' or 'medication'.",
+        )
     request = MedicationRequestService(db).create_request(
         patient=patient,
         image=image,
         description=description,
         with_chifa=with_chifa,
         prescription_mode=prescription_mode,
+        manual_review=manual_review,
+        request_type=request_type,  # type: ignore[arg-type]
         wilaya_codes=wilaya_codes,
     )
     return MedicationRequestRead.model_validate(request)
@@ -134,6 +159,13 @@ def search_requests(
     status: str | None = Query(None, description="Filter by status: active, fulfilled, expired, cancelled"),
     created_after: datetime | None = Query(None, description="Return requests created on or after this timestamp"),
     created_before: datetime | None = Query(None, description="Return requests created on or before this timestamp"),
+    request_type: str | None = Query(
+        None,
+        description=(
+            "Filter by request type: 'prescription' or 'medication'. "
+            "Omit to return both types."
+        ),
+    ),
     limit: int = Query(100, ge=1, le=100, description="Maximum number of results to return"),
     offset: int = Query(0, ge=0, description="Number of results to skip for pagination"),
     db: Session = Depends(get_db),
@@ -154,6 +186,7 @@ def search_requests(
         status_filter=status,
         created_after=created_after,
         created_before=created_before,
+        request_type=request_type,
         limit=limit,
         offset=offset,
     )
@@ -302,12 +335,44 @@ def get_request_image(
     request_id: str,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
-) -> FileResponse:
-    """Serve the medication request image (owner patient OR approved pharmacist)."""
+):
+    """Serve the medication request image (owner patient OR approved pharmacist).
+
+    Returns 410 Gone with ``X-Error-Code: image_expired`` when the file has
+    been auto-deleted by the retention sweep (Phase F9.2). The DB row is
+    preserved; the 410 branch tells the client "this request is still here,
+    but the photo is gone" without leaking any other state.
+
+    Traversal / escape attempts in the persisted path yield 404 (not 410)
+    so the privacy boundary wins over the retention branch.
+    """
+    from fastapi.responses import JSONResponse
+
     from app.core.storage import get_storage
 
     key = MedicationRequestService(db).get_request_image_key(request_id, user)
+    # Defence in depth: if the persisted key looks like a traversal attempt
+    # (e.g. ``../../etc/passwd``) we return 404 BEFORE checking storage so
+    # the response shape matches the pre-F9.2 security tests. The storage
+    # layer also rejects escapes, but treating them uniformly here means
+    # a tampered DB row can never surface as a 410 (which would reveal
+    # "this request exists, the file is just gone" to an in-scope caller
+    # who shouldn't be able to distinguish the two).
+    if ".." in key or key.startswith("/") or "\\" in key:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Image file not found.",
+        )
     storage = get_storage()
+    if not storage.exists(key):
+        # Authorization already passed (the service raised 404 for
+        # out-of-scope callers). If the row's image_path points at a file
+        # that no longer exists, the retention sweep removed it.
+        return JSONResponse(
+            status_code=status.HTTP_410_GONE,
+            content={"detail": "This prescription photo was auto-deleted after the retention window."},
+            headers={"X-Error-Code": "image_expired"},
+        )
     abs_path = storage.absolute_path(key)
     if abs_path is not None:
         # LocalStorage: serve the file directly (no tempfile, zero-copy).

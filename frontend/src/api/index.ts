@@ -21,6 +21,7 @@ export { notificationsApi } from "@/api/notifications";
 export { dashboardApi, analyticsApi } from "@/api/dashboard";
 export { adminApi } from "@/api/admin";
 export type { AdminUserFilters } from "@/api/admin";
+export { manualReviewsApi } from "@/api/admin";
 export { fetchBlobUrl, looksLikeImage } from "@/api/media";
 export { uploadFile } from "@/api/upload";
 export type {

@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn";
 import { formatRelative } from "@/lib/time";
 import { Card, CardContent } from "@/components/ui/card";
 import { Countdown } from "@/components/ui/countdown";
-import { RequestStatusPill } from "@/components/ui/status-pill";
+import { RequestStatusPill, RequestTypeBadge } from "@/components/ui/status-pill";
 import { isFullPrescription, type PharmacistRequestView } from "@/lib/pharmacist";
 import type { ResponseStatus } from "@/types/domain";
 
@@ -61,6 +61,7 @@ export function FeedItem({ request, myResponse }: FeedItemProps) {
 
           <div className="flex flex-wrap items-center gap-2">
             <RequestStatusPill status={request.status} />
+            <RequestTypeBadge requestType={request.requestType} />
             {isActive ? (
               <Countdown expiresAt={request.expiresAt} className="text-xs" />
             ) : (
