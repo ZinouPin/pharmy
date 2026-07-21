@@ -669,4 +669,20 @@ The test suite hides this: the `client` fixture overrides `get_db` to yield the 
 
 **Fix applied in `admin_manual_reviews.py` router**: both `get_manual_review_detail` and `manual_review_heartbeat` now call `db.commit()` after the service call. The write endpoints (approve, reject, redact, etc.) already called `self.db.commit()` inside the service and need no further changes. This is defense-in-depth: if a future endpoint forgets to commit, the lock won't be visible across requests.
 
+## Admin System page — Scheduler readiness card state mapping
+
+- **The shared `HealthCheck` component in `frontend/src/pages/admin/system.tsx` classifies ONLY `value === "ok"` or `value === "healthy"` as success — everything else renders red.** This is correct for the Database and Migrations checks (whose backend values are exactly `"ok"` or the migration head string), but it is WRONG for the Scheduler check.
+- **The backend `scheduler_ok()` (`backend/app/services/health_service.py:89-97`) returns four possible strings:**
+  - `"running"` — enabled and APScheduler is firing jobs → healthy
+  - `"disabled"` — env-configured off (all `SCHEDULER_*_INTERVAL_SECONDS=0`) → valid config, not a fault
+  - `"not running"` — enabled but the in-process APScheduler handle is null/stopped → real fault
+  - `"error: …"` — exception path → real fault
+- **Pre-fix symptom**: the Scheduler card on `/admin/system` rendered `red dot · OK · "running"` for a healthy scheduler because `"running"` failed the `value === "ok"` whitelist. Operators could not visually distinguish a working scheduler from a broken one.
+- **Fix**: a sibling `SchedulerHealthCheck` component (sits below `HealthCheck` in the same file) whitelists `"running"` and `"disabled"` as success states. The dot uses `bg-success` (running), `bg-muted-foreground` (disabled), or `bg-danger` (anything else). The Badge tone mirrors that: `success`, `neutral`, `danger`. The shared `HealthCheck` is UNCHANGED — Database and Migrations cards stay byte-identical.
+- **CRITICAL — do not extend the shared `HealthCheck` whitelist.** A future "minimal" refactor that adds `"running"` / `"disabled"` to the shared `isOk` test would silently turn a real Database or Migrations outage green. The success criterion is per-check on purpose. Keep the scheduler-specific whitelist in `SchedulerHealthCheck`.
+- **Unknown strings fall through to danger on purpose.** If a future backend change makes `scheduler_ok()` return a new string (e.g. `"degraded"`), the card will render red until the frontend is updated. This is the safe direction — a future regression never silently renders green on this operator surface.
+- **The 4 regression tests** in `frontend/src/pages/admin/system.test.tsx` (under the `scheduler readiness card` describe block) pin each state: `running`→green, `disabled`→muted, `not running`→red, unknown error string→red. The "unknown error" test is the defensive guard against silent green.
+- **Liveness card is unaffected.** The `live.scheduler` string rendered as a Badge inside the Liveness card's green "OK" row stays unchanged — that badge is informational and the Liveness card's overall OK state is driven by the liveness endpoint's `status` field, not by the scheduler string.
+
+
 

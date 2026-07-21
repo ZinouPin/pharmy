@@ -3,7 +3,7 @@ import { RefreshCw, Server, Wifi, WifiOff } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MaintenanceCard } from "@/features/settings/MaintenanceCard";
 import { getLive, getReady } from "@/api/health";
@@ -97,10 +97,7 @@ export function AdminSystemPage() {
                 label={t("admin.system.migrations")}
                 value={ready.checks.migrations}
               />
-              <HealthCheck
-                label={t("admin.system.scheduler")}
-                value={ready.checks.scheduler}
-              />
+              <SchedulerHealthCheck value={ready.checks.scheduler} />
             </div>
           )}
         </CardContent>
@@ -129,6 +126,47 @@ function HealthCheck({ label, value }: { label: string; value: string }) {
         />
         <span className="text-sm font-medium">{isOk ? t("admin.system.statusOk") : t("admin.system.statusFail")}</span>
         <Badge tone={isOk ? "success" : "danger"} variant="soft">{value}</Badge>
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Scheduler-specific readiness card.
+ *
+ * The shared HealthCheck classifies only "ok"/"healthy" as success, which is
+ * correct for the Database and Migrations checks (they return exactly "ok" or
+ * the migration head). The Scheduler check is different — see
+ * app/services/health_service.py:scheduler_ok — it returns "running",
+ * "disabled", or "not running" (plus an "error: ..." fallback). Whitelisting
+ * those here keeps the badge honest: green when jobs are firing, neutral when
+ * intentionally disabled via env, red when the scheduler is in a fault state.
+ * Any unknown string falls through to danger so a future backend regression
+ * never silently renders green on this operator surface.
+ */
+function SchedulerHealthCheck({ value }: { value: string }) {
+  const { t } = useI18n();
+  const isRunning = value === "running";
+  const isDisabled = value === "disabled";
+  const isOk = isRunning || isDisabled;
+  const dotClass = isRunning
+    ? "bg-success"
+    : isDisabled
+      ? "bg-muted-foreground"
+      : "bg-danger";
+  const badgeTone: BadgeProps["tone"] = isRunning
+    ? "success"
+    : isDisabled
+      ? "neutral"
+      : "danger";
+
+  return (
+    <div data-testid="scheduler-card" className="flex flex-col gap-1 rounded-md border border-border p-3">
+      <span className="text-xs font-medium text-muted-foreground">{t("admin.system.scheduler")}</span>
+      <span className="flex items-center gap-2">
+        <span className={cn("h-2 w-2 rounded-full", dotClass)} aria-hidden />
+        <span className="text-sm font-medium">{isOk ? t("admin.system.statusOk") : t("admin.system.statusFail")}</span>
+        <Badge tone={badgeTone} variant="soft">{value}</Badge>
       </span>
     </div>
   );

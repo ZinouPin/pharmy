@@ -101,4 +101,51 @@ describe("AdminSystemPage", () => {
     renderPage();
     expect(screen.getByRole("button", { name: /refresh/i })).toBeInTheDocument();
   });
+
+  describe("scheduler readiness card", () => {
+    async function renderWithScheduler(scheduler: string) {
+      vi.mocked(getLive).mockResolvedValue({ status: "ok", scheduler: "running" });
+      vi.mocked(getReady).mockResolvedValue({
+        status: "ok",
+        checks: { database: "ok", migrations: "abcdef1", scheduler },
+      });
+      renderPage();
+      return screen.findByTestId("scheduler-card");
+    }
+
+    function dotOf(card: HTMLElement): HTMLElement | null {
+      return card.querySelector("span[aria-hidden='true']");
+    }
+
+    function statusOf(card: HTMLElement): string {
+      return card.querySelector(".text-sm.font-medium")?.textContent ?? "";
+    }
+
+    it("shows green dot and OK when scheduler is running", async () => {
+      const card = await renderWithScheduler("running");
+      expect(dotOf(card)?.className).toContain("bg-success");
+      expect(statusOf(card)).toBe("OK");
+      expect(card).toHaveTextContent("running");
+    });
+
+    it("shows muted dot and OK when scheduler is disabled", async () => {
+      const card = await renderWithScheduler("disabled");
+      expect(dotOf(card)?.className).toContain("bg-muted-foreground");
+      expect(statusOf(card)).toBe("OK");
+      expect(card).toHaveTextContent("disabled");
+    });
+
+    it("shows red dot and Fail when scheduler is not running", async () => {
+      const card = await renderWithScheduler("not running");
+      expect(dotOf(card)?.className).toContain("bg-danger");
+      expect(statusOf(card)).toBe("Fail");
+      expect(card).toHaveTextContent("not running");
+    });
+
+    it("shows red dot and Fail for an unexpected error string", async () => {
+      const card = await renderWithScheduler("error: connection refused");
+      expect(dotOf(card)?.className).toContain("bg-danger");
+      expect(statusOf(card)).toBe("Fail");
+    });
+  });
 });
