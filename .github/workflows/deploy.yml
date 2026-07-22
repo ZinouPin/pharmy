@@ -466,7 +466,7 @@ jobs:
 
       - name: Notify on rollback
         if: failure()
-        uses: slackapi/slack-github-action@v1.29.0
+        uses: slackapi/slack-github-action@v4.0.0
         with:
           payload: |
             {
