@@ -2,7 +2,7 @@ import re
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Integer, String, Uuid, func
+from sqlalchemy import DateTime, Index, Integer, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, validates
 
 from app.database.base import Base
@@ -14,6 +14,15 @@ _PHONE_PATTERN = re.compile(r"^0\d{9}$")
 
 class User(Base):
     __tablename__ = "users"
+
+    # P1-7 fix: declare the (role, status) composite index that exists
+    # in migration f4e5d6c7b8a9 but was missing from the model
+    # metadata. The test suite uses ``Base.metadata.create_all`` so the
+    # test DB schema lacked this index, producing test/prod plan
+    # divergence. Additive — production schema is unchanged.
+    __table_args__ = (
+        Index("ix_users_role_status", "role", "status"),
+    )
 
     @validates("phone")
     def _validate_phone(self, key, value):

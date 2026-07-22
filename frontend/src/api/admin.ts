@@ -5,6 +5,10 @@ import type {
   AdminUserDetail,
   AdminUserListItem,
   AuditLog,
+  ComplianceReviewApprovedResponse,
+  ComplianceReviewDetail,
+  ComplianceReviewListResponse,
+  ComplianceReviewRedactResponse,
   DeleteImpact,
   MaintenanceStatus,
   ManualReviewApprovedResponse,
@@ -214,6 +218,67 @@ export const manualReviewsApi = {
     return http<MessageResponse>({
       method: "POST",
       url: `/admin/manual-reviews/${reviewId}/reject`,
+      data: { reason: reason ?? null },
+    });
+  },
+} as const;
+
+export const complianceReviewsApi = {
+  list(limit = 100, offset = 0): Promise<ComplianceReviewListResponse> {
+    return http<ComplianceReviewListResponse>({
+      method: "GET",
+      url: "/admin/compliance-reviews",
+      params: { limit, offset },
+    });
+  },
+
+  detail(reviewId: string): Promise<ComplianceReviewDetail> {
+    return http<ComplianceReviewDetail>({
+      method: "GET",
+      url: `/admin/compliance-reviews/${reviewId}`,
+    });
+  },
+
+  imageUrl(reviewId: string): string {
+    return `/admin/compliance-reviews/${reviewId}/image`;
+  },
+
+  heartbeat(reviewId: string): Promise<{ locked_by: string; locked_by_name: string; lock_expires_at: string; is_current_admin: boolean; message: string }> {
+    return http({
+      method: "POST",
+      url: `/admin/compliance-reviews/${reviewId}/heartbeat`,
+    });
+  },
+
+  cancelReview(reviewId: string): Promise<MessageResponse> {
+    return http<MessageResponse>({
+      method: "POST",
+      url: `/admin/compliance-reviews/${reviewId}/cancel-review`,
+    });
+  },
+
+  approve(reviewId: string): Promise<ComplianceReviewApprovedResponse> {
+    return http<ComplianceReviewApprovedResponse>({
+      method: "POST",
+      url: `/admin/compliance-reviews/${reviewId}/approve`,
+    });
+  },
+
+  redact(reviewId: string, image: File): Promise<ComplianceReviewRedactResponse> {
+    const form = new FormData();
+    form.set("image", image);
+    return http<ComplianceReviewRedactResponse>({
+      method: "POST",
+      url: `/admin/compliance-reviews/${reviewId}/redact`,
+      data: form,
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+  },
+
+  reject(reviewId: string, reason?: string): Promise<MessageResponse> {
+    return http<MessageResponse>({
+      method: "POST",
+      url: `/admin/compliance-reviews/${reviewId}/reject`,
       data: { reason: reason ?? null },
     });
   },

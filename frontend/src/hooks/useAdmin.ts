@@ -203,16 +203,29 @@ export function useDeleteUser() {
     mutationFn: (userId: string) => adminApi.deleteUser(userId),
     onMutate: async (userId) => {
       await queryClient.cancelQueries({ queryKey: ["admin", "users"] });
+      // P1-10 fix: snapshot the EXACT per-page query key for each
+      // paginated list cache entry, not a hardcoded shared key. The
+      // previous implementation pushed `[`[`admin`, `users`], old]`
+      // for every paginated list it touched, then tried to restore
+      // every rollback write to the SAME key — clobbering each
+      // other and never restoring the real per-page caches. After a
+      // failed delete, the UI would show the user as deleted until
+      // the next refetch (~30s later) even though the row still
+      // exists on the server.
       const previousLists: Array<[readonly unknown[], AdminUserListItem[]]> = [];
-      // Optimistically remove from every paginated list cache so the row
-      // disappears the moment the admin clicks Delete.
+      // Capture the actual per-page entries before we mutate them.
+      const entries = queryClient.getQueriesData<AdminUserListItem[]>({
+        queryKey: ["admin", "users"],
+      });
+      for (const [key, value] of entries) {
+        previousLists.push([key, value]);
+      }
+      // Now apply the optimistic removal to each page.
       queryClient.setQueriesData<AdminUserListItem[]>(
         { queryKey: ["admin", "users"] },
         (old) => {
           if (!old) return old;
-          const next = old.filter((u) => u.id !== userId);
-          previousLists.push([["admin", "users"], old]);
-          return next;
+          return old.filter((u) => u.id !== userId);
         },
       );
       return { previousLists };

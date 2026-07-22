@@ -20,6 +20,7 @@ This file pins:
 from __future__ import annotations
 
 import io
+import json
 from unittest import mock
 
 import pytest
@@ -314,6 +315,108 @@ def test_provider_factory_returns_openrouter_with_default_model(monkeypatch):
     assert provider._model == "google/gemini-2.0-flash-001"
 
 
+def test_provider_factory_returns_nvidia_with_default_model(monkeypatch):
+    from app.core import config as _config
+    from app.services import medication_validation
+    from app.services.medication_validation import (
+        _NvidiaProvider,
+        get_provider,
+    )
+
+    monkeypatch.setattr(_config.settings, "AI_PROVIDER", "nvidia")
+    monkeypatch.setattr(_config.settings, "AI_API_KEY", "nvapi-fake")
+    # AI_MODEL left empty → default for nvidia
+    monkeypatch.setattr(medication_validation, "get_provider", get_provider)
+    provider = get_provider()
+    assert isinstance(provider, _NvidiaProvider)
+    assert provider._model == "minimaxai/minimax-m3"
+
+
+def test_provider_factory_nvidia_respects_explicit_model(monkeypatch):
+    """Setting AI_MODEL should override the default minimaxai/minimax-m3."""
+    from app.core import config as _config
+    from app.services import medication_validation
+    from app.services.medication_validation import get_provider
+
+    monkeypatch.setattr(_config.settings, "AI_PROVIDER", "nvidia")
+    monkeypatch.setattr(_config.settings, "AI_API_KEY", "nvapi-fake")
+    monkeypatch.setattr(_config.settings, "AI_MODEL", "meta/llama-3.2-90b-vision-instruct")
+    monkeypatch.setattr(medication_validation, "get_provider", get_provider)
+    provider = get_provider()
+    assert provider._model == "meta/llama-3.2-90b-vision-instruct"
+
+
+def test_nvidia_provider_endpoint_constant():
+    """The NVIDIA provider targets integrate.api.nvidia.com, NOT OpenRouter."""
+    from app.services.medication_validation import _NvidiaProvider
+
+    assert _NvidiaProvider._ENDPOINT == (
+        "https://integrate.api.nvidia.com/v1/chat/completions"
+    )
+    assert _NvidiaProvider._DISPLAY_NAME == "NVIDIA"
+
+
+def test_openai_compatible_base_uses_bearer_auth(monkeypatch, tmp_path):
+    """Pins the wire contract: any subclass of _OpenAICompatibleProvider
+    sends the OpenAI chat completions shape with a Bearer auth header."""
+    from app.services.medication_validation import _OpenAICompatibleProvider
+
+    captured = {}
+
+    class _FakeResp:
+        status_code = 200
+        text = (
+            '{"choices":[{"message":{"content":"YES"}}]}'
+        )
+
+        def json(self):
+            return json.loads(self.text)
+
+    def _fake_post(url, headers, json, timeout):
+        captured.update({"url": url, "headers": headers, "body": json, "timeout": timeout})
+        return _FakeResp()
+
+    class _ProbeProvider(_OpenAICompatibleProvider):
+        _ENDPOINT = "https://probe.example/v1/chat/completions"
+        _DISPLAY_NAME = "Probe"
+
+    monkeypatch.setattr(
+        "app.services.medication_validation.httpx.post", _fake_post
+    )
+
+    img = tmp_path / "rx.jpg"
+    img.write_bytes(b"\xff\xd8\xff\xe0fake-jpeg")
+    import app.core.storage as storage_mod
+
+    class _FakeStorage:
+        def exists(self, path):
+            return True
+
+        def absolute_path(self, path):
+            return str(img)
+
+    monkeypatch.setattr(storage_mod, "get_storage", lambda: _FakeStorage())
+
+    provider = _ProbeProvider(api_key="secret-token", model="probe-model")
+    assert provider.validate("medication_requests/abc.jpg") is True
+
+    assert captured["url"] == "https://probe.example/v1/chat/completions"
+    # Bearer auth, not X-goog-api-key
+    assert captured["headers"]["Authorization"] == "Bearer secret-token"
+    # OpenAI chat completions body shape
+    assert captured["body"]["model"] == "probe-model"
+    assert captured["body"]["messages"][0]["role"] == "user"
+    content = captured["body"]["messages"][0]["content"]
+    assert content[0] == {
+        "type": "text",
+        "text": __import__(
+            "app.services.medication_validation", fromlist=["_MEDICATION_PROMPT"]
+        )._MEDICATION_PROMPT,
+    }
+    assert content[1]["type"] == "image_url"
+    assert content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+
+
 def test_provider_factory_returns_none_for_unknown_provider(monkeypatch):
     from app.core import config as _config
     from app.services import medication_validation
@@ -335,6 +438,133 @@ def test_parse_yes_no_handles_common_shapes():
     assert _parse_yes_no("no.") is False
     assert _parse_yes_no("") is False
     assert _parse_yes_no("Maybe") is False
+
+
+def test_extract_interaction_text_finds_model_output():
+    """The new Gemini 3.x interactions endpoint returns steps[]; we must
+    walk to the model_output step's text content block."""
+    from app.services.medication_validation import _extract_interaction_text
+
+    raw = (
+        '{"steps":['
+        '{"type":"thought","signature":"abc"},'
+        '{"type":"model_output","content":[{"type":"text","text":"YES"}]}'
+        "]}"
+    )
+    assert _extract_interaction_text(raw) == "YES"
+
+
+def test_extract_interaction_text_prefers_last_model_output():
+    """When multiple model_output steps exist, the LAST one wins
+    (it's the final answer after any refinements)."""
+    from app.services.medication_validation import _extract_interaction_text
+
+    raw = (
+        '{"steps":['
+        '{"type":"model_output","content":[{"type":"text","text":"NO"}]},'
+        '{"type":"model_output","content":[{"type":"text","text":"YES"}]}'
+        "]}"
+    )
+    assert _extract_interaction_text(raw) == "YES"
+
+
+def test_extract_interaction_text_falls_back_to_raw_on_non_json():
+    """A non-JSON body (e.g. plain text error from a proxy) must NOT crash
+    the parser; fall back to scanning the raw string."""
+    from app.services.medication_validation import _extract_interaction_text
+
+    assert _extract_interaction_text("YES") == "YES"
+    assert _extract_interaction_text("not even json") == "not even json"
+
+
+def test_extract_interaction_text_falls_back_when_no_model_output():
+    """If the response is JSON but has no model_output step, fall back to
+    raw scanning so _parse_yes_no still gets a chance."""
+    from app.services.medication_validation import _extract_interaction_text
+
+    raw = '{"steps":[{"type":"thought","signature":"x"}]}'
+    # No model_output → returns the raw JSON string; _parse_yes_no will scan it.
+    assert _extract_interaction_text(raw) == raw
+
+
+def test_gemini_provider_build_body_uses_interactions_shape(monkeypatch, tmp_path):
+    """_GeminiProvider now sends the new interactions-API body shape:
+    {model, input:[{type:text,...},{type:image,data,mime_type}]}.
+
+    Pins the wire contract so a future refactor can't silently revert to
+    the legacy generateContent shape (which 503s on Gemini 3.x models).
+    """
+    from app.services.medication_validation import _GeminiProvider
+
+    # Fake image on disk.
+    img = tmp_path / "rx.jpg"
+    img.write_bytes(b"\xff\xd8\xff\xe0fake-jpeg-bytes")
+
+    # Stub the Storage abstraction so the provider reads our fake file.
+    # Note: get_storage is imported lazily inside _build_body against
+    # app.core.storage, so the patch must target that module.
+    class _FakeStorage:
+        def exists(self, path):
+            return True
+
+        def absolute_path(self, path):
+            return str(img)
+
+    import app.core.storage as storage_mod
+
+    monkeypatch.setattr(storage_mod, "get_storage", lambda: _FakeStorage())
+
+    provider = _GeminiProvider(api_key="fake", model="gemini-3.5-flash")
+    body = provider._build_body("medication_requests/abc.jpg")
+
+    # Model is namespaced under "models/".
+    assert body["model"] == "models/gemini-3.5-flash"
+    # Input is a flat list of typed Content blocks.
+    assert isinstance(body["input"], list)
+    import app.services.medication_validation as mod
+
+    assert body["input"][0] == {
+        "type": "text",
+        "text": mod._MEDICATION_PROMPT,
+    }
+    assert body["input"][1]["type"] == "image"
+    assert body["input"][1]["mime_type"] == "image/jpeg"
+    assert body["input"][1]["data"]  # non-empty base64 string
+
+
+def test_gemini_provider_model_name_passthrough_when_already_namespaced(
+    monkeypatch, tmp_path
+):
+    """If AI_MODEL is already 'models/gemini-3.5-flash', we don't double-prefix."""
+    from app.services.medication_validation import _GeminiProvider
+
+    img = tmp_path / "rx.jpg"
+    img.write_bytes(b"\xff\xd8\xff\xe0fake")
+
+    class _FakeStorage:
+        def exists(self, path):
+            return True
+
+        def absolute_path(self, path):
+            return str(img)
+
+    import app.core.storage as storage_mod
+
+    monkeypatch.setattr(storage_mod, "get_storage", lambda: _FakeStorage())
+    provider = _GeminiProvider(api_key="fake", model="models/gemini-3.5-flash")
+    body = provider._build_body("x.jpg")
+    assert body["model"] == "models/gemini-3.5-flash"
+
+
+def test_gemini_provider_endpoint_constant():
+    """The Gemini provider now targets the interactions endpoint, not the
+    legacy models/{model}:generateContent. This is the canonical shape for
+    Gemini 3.x models."""
+    from app.services.medication_validation import _GeminiProvider
+
+    assert _GeminiProvider._ENDPOINT == (
+        "https://generativelanguage.googleapis.com/v1beta/interactions"
+    )
 
 
 def test_search_requests_filters_by_request_type(client, db_session):

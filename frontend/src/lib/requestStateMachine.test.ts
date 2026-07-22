@@ -3,7 +3,6 @@ import { describe, it, expect } from "vitest";
 import {
   allowedRequestActions,
   canAcceptResponse,
-  canExtend,
   hasAction,
   isDeadlinePassed,
   toRequestStateInput,
@@ -25,17 +24,15 @@ const base: RequestStateInput = {
 describe("requestStateMachine", () => {
   /* ----------------------------- ACTIVE state ----------------------------- */
   describe("active request", () => {
-    it("allows accept, view responses, and extend (when unused)", () => {
+    it("allows accept and view responses", () => {
       const actions = allowedRequestActions(base);
       expect(actions).toContain("acceptResponse");
       expect(actions).toContain("viewResponses");
-      expect(actions).toContain("extend");
     });
 
-    it("drops extend once the single extension is used", () => {
+    it("does not advertise the 'extend' action", () => {
       const actions = allowedRequestActions({ ...base, extensionCount: 1 });
       expect(actions).not.toContain("extend");
-      // accept/view still allowed while active & not expired
       expect(actions).toContain("acceptResponse");
     });
 
@@ -65,33 +62,21 @@ describe("requestStateMachine", () => {
       ]);
     });
 
-    it("never allows extend or accept on a fulfilled request", () => {
+    it("never allows accept on a fulfilled request", () => {
       const input: RequestStateInput = {
         ...base,
         status: "fulfilled",
         acceptedResponseId: "resp-1",
       };
-      expect(canExtend(input)).toBe(false);
       expect(canAcceptResponse(input)).toBe(false);
     });
   });
 
   /* ---------------------------- EXPIRED state ----------------------------- */
   describe("expired request", () => {
-    it("allows create-similar, and extend when not yet used", () => {
+    it("only offers create-similar", () => {
       const actions = allowedRequestActions({ ...base, status: "expired" });
-      expect(actions).toContain("createSimilar");
-      expect(actions).toContain("extend"); // expired-but-revivable
-    });
-
-    it("drops extend if the extension was already used", () => {
-      const actions = allowedRequestActions({
-        ...base,
-        status: "expired",
-        extensionCount: 1,
-      });
-      expect(actions).toContain("createSimilar");
-      expect(actions).not.toContain("extend");
+      expect(actions).toEqual(["createSimilar"]);
     });
   });
 
@@ -105,8 +90,8 @@ describe("requestStateMachine", () => {
 
   /* --------------------------- pure predicates ---------------------------- */
   it("hasAction is consistent with allowedRequestActions", () => {
-    expect(hasAction(base, "extend")).toBe(true);
-    expect(hasAction({ ...base, status: "fulfilled" }, "extend")).toBe(false);
+    // The 'extend' action no longer exists — hasAction should never surface it.
+    expect(hasAction(base, "extend" as never)).toBe(false);
   });
 
   it("isDeadlinePassed flips at the deadline", () => {

@@ -46,6 +46,11 @@ class MedicationRequestRead(BaseModel):
     # populated; legacy rows are read back as the default "prescription".
     request_type: RequestType = "prescription"
     created_at: datetime
+    # Number of pharmacy_responses (YES + NO) attached to this request.
+    # Populated by the patient-list service for `/requests/me`,
+    # `/requests/history`, and `/requests/{id}`. Default 0 keeps the
+    # schema wire-stable for any caller that doesn't set it.
+    response_count: int = 0
 
     @field_validator("wilaya_codes", mode="before")
     @classmethod

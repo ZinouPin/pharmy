@@ -30,26 +30,25 @@ router = APIRouter(prefix="/notifications", tags=["notifications"])
 def _resolve_user_for_stream(
     request: Request,
     db: Session = Depends(get_db),
-    token: str | None = Query(default=None),
 ) -> User:
-    """Resolve the SSE-auth user from header OR ``?token=`` query.
+    """Resolve the SSE-auth user from the ``Authorization`` header ONLY.
 
-    The browser's ``EventSource`` cannot set custom headers, so the
-    query form is the canonical way to authenticate SSE from a browser.
-    Curl/Node clients can use the standard ``Authorization`` header.
+    The browser's native ``EventSource`` API cannot set custom headers,
+    so the frontend uses a fetch-based SSE client (``lib/sseClient.ts``)
+    that sends the JWT in the ``Authorization`` header.  The token must
+    NEVER travel in the URL query string — URLs are recorded in
+    reverse-proxy access logs, APM tools, and the ``Referer`` header.
 
     This dependency duplicates the work of ``get_current_user`` rather
     than calling it: ``get_current_user`` depends on ``oauth2_scheme``,
-    which only inspects the Authorization header. By handling both
-    transports here we keep the public contract small (one endpoint,
-    two acceptable auth shapes).
+    which only inspects the ``Authorization`` header.  Keeping a separate
+    resolver avoids coupling the SSE path to the OAuth2 scheme's
+    auto-generated 401 semantics.
     """
     auth_header = request.headers.get("authorization")
     raw_token: str | None = None
     if auth_header and auth_header.lower().startswith("bearer "):
         raw_token = auth_header.split(" ", 1)[1].strip()
-    elif token:
-        raw_token = token.strip()
 
     credentials_exc = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -341,16 +340,17 @@ async def stream_notifications(
     """Server-Sent Events stream of the user's notification events.
 
     Each notification created via ``NotificationService.notify_user`` is
-    pushed to every open connection owned by the same user. The browser
-    auto-reconnects if the connection drops, so the polling fallback in
-    ``useUnreadCount`` remains the safety net.
+    pushed to every open connection owned by the same user. The SSE
+    transport is fetch-based (``lib/sseClient.ts``) and has no built-in
+    reconnect; the frontend consumer (``useNotificationStream``)
+    implements an exponential-backoff reconnect loop. See AGENTS.md
+    "SSE auto-reconnect".
 
     Auth
     ----
-    Accepts the JWT via either the standard ``Authorization`` header
-    (Node/curl/server-side clients) or the ``?token=…`` query
-    parameter (browsers, whose ``EventSource`` cannot set custom
-    headers). See ``_resolve_user_for_stream``.
+    Accepts the JWT via the ``Authorization`` Bearer header ONLY.
+    The token must NEVER travel in the URL query string — see
+    ``_resolve_user_for_stream``.
     """
     user_id = str(user.id)
     logger.info("sse connect user=%s", user_id)

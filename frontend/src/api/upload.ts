@@ -63,6 +63,8 @@ export interface UploadOptions {
   onProgress?: (progress: UploadProgress) => void;
   /** Optional external AbortSignal to cancel the upload. */
   signal?: AbortSignal;
+  /** Override the axios timeout (ms). Defaults to the global 20s. */
+  timeout?: number;
   /** HTTP method (default POST). */
   method?: "POST" | "PUT";
 }
@@ -125,6 +127,7 @@ export function uploadFile<T>(opts: UploadOptions): UploadHandle<T> {
       url: opts.url,
       data: buildFormData(opts),
       signal: controller.signal,
+      timeout: opts.timeout,
       onUploadProgress: opts.onProgress ? (e) => opts.onProgress?.(toProgress(e)) : undefined,
       // Note: NO Content-Type header — see function doc.
     })

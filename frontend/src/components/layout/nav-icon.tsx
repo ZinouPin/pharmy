@@ -35,6 +35,7 @@ const map: Record<NavItem["icon"], ComponentType<LucideProps>> = {
   "bar-chart": BarChart3,
   building: Building,
   eye: Eye,
+  "shield-check": ShieldCheck,
 };
 
 export function NavIcon({ name, ...props }: { name: NavItem["icon"] } & LucideProps) {

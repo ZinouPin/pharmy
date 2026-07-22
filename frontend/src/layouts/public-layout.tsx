@@ -1,5 +1,5 @@
 import { type ReactNode } from "react";
-import { Link, Outlet } from "react-router-dom";
+import { Link, Outlet, useLocation } from "react-router-dom";
 
 import { Brand } from "@/components/layout/brand";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,15 @@ import { Container } from "@/components/layout/container";
  * top bar with the brand and Login/Sign-up CTAs, and a centered content area.
  */
 export function PublicLayout({ children }: { children?: ReactNode }) {
+  const { pathname } = useLocation();
+  const logoClass = pathname === "/"
+    ? "[&_img]:h-20"
+    : pathname === "/login"
+      ? "[&_img]:h-40"
+      : pathname === "/register" || pathname === "/register-pharmacist"
+        ? "[&_img]:h-24"
+        : undefined;
+
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <a href="#main-content" className="skip-link">
@@ -17,12 +26,12 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
       </a>
       <header className="sticky top-0 z-30 border-b border-border bg-card/80 backdrop-blur">
         <Container className="flex h-16 items-center justify-between">
-          <Brand />
-          <nav className="flex items-center gap-2" aria-label="Account">
-            <Button asChild variant="ghost" size="sm">
+          <Brand className={logoClass} />
+          <nav className="flex items-center gap-3" aria-label="Account">
+            <Button asChild variant="ghost" size="md">
               <Link to="/login">Sign in</Link>
             </Button>
-            <Button asChild size="sm">
+            <Button asChild size="md">
               <Link to="/register">Get started</Link>
             </Button>
           </nav>

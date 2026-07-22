@@ -3,7 +3,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, FileText, Pill, X } from "lucide-react";
+import { ArrowRight, FileText, Loader2, Pill, X } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
@@ -82,6 +82,12 @@ export interface CreateRequestFormProps {
   onCreated?: (id: string) => void;
 }
 
+export const PROCESSING_MESSAGES = [
+  "patient.newRequest.processing.aiAnalyzing",
+  "patient.newRequest.processing.aiVerifying",
+  "patient.newRequest.processing.aiFinalizing",
+] as const;
+
 /** Create-request form (F3.2): validation, drag-drop, camera, progress, cancel. */
 export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
   const { t } = useI18n();
@@ -131,6 +137,19 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
     },
     mode: "onSubmit",
   });
+
+  // Rotating processing message index (cycles while server-side AI runs).
+  const [processingMsgIdx, setProcessingMsgIdx] = useState(0);
+  useEffect(() => {
+    if (!(isSubmitting && progress >= 100)) {
+      setProcessingMsgIdx(0);
+      return;
+    }
+    const id = setInterval(() => {
+      setProcessingMsgIdx((p) => (p + 1) % PROCESSING_MESSAGES.length);
+    }, 3000);
+    return () => clearInterval(id);
+  }, [isSubmitting, progress]);
 
   const imageFile = watch("image");
   const wilayaCodes = watch("wilaya_codes") ?? [];
@@ -245,10 +264,13 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
         with_chifa:
           requestType === "medication" ? false : values.with_chifa === "with",
         // The Zod schema defaults prescription_mode to "full" so it's
-        // always defined here. Send it to the backend so the mode
-        // survives the round-trip and the pharmacist/patient surfaces
-        // can render the right label.
-        prescription_mode: values.prescription_mode,
+        // always defined for the Prescription tab. Medication requests
+        // have no prescription-mode concept — don't send the field so
+        // the backend stores NULL.
+        prescription_mode:
+          requestType === "prescription"
+            ? values.prescription_mode
+            : undefined,
         // Request type discriminator. Prescription = the existing flow
         // (OCR + redaction + optional manual review). Medication = a
         // server-side AI validation step before going live.
@@ -260,6 +282,7 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
         manual_review: requestType === "prescription" && needsManualReviewRef.current,
         wilaya_codes: values.wilaya_codes,
         signal: controller.signal,
+        timeout: 180_000,
         onProgress: (p) => setProgress(p.percent),
       });
       onCreated?.(created.id);
@@ -538,19 +561,30 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
 
       {(uploading || processing) && !serverError ? (
         <div className="flex flex-col gap-2" aria-live="polite">
-          <div className="flex items-center justify-between text-sm text-muted-foreground">
-            <span>
-              {processing
-                ? t("patient.newRequest.processing")
-                : t("patient.newRequest.uploading", { percent: progress })}
-            </span>
-            {uploading ? (
-              <Button type="button" variant="ghost" size="sm" onClick={onCancelUpload}>
-                {t("patient.newRequest.cancel")}
-              </Button>
-            ) : null}
-          </div>
-          <ProgressBar value={progress} label={t("patient.newRequest.submitting")} />
+          {uploading ? (
+            <>
+              <div className="flex items-center justify-between text-sm text-muted-foreground">
+                <span>{t("patient.newRequest.uploading", { percent: progress })}</span>
+                <Button type="button" variant="ghost" size="sm" onClick={onCancelUpload}>
+                  {t("patient.newRequest.cancel")}
+                </Button>
+              </div>
+              <ProgressBar value={progress} label={t("patient.newRequest.submitting")} />
+            </>
+          ) : (
+            <>
+              <div className="flex items-center gap-2 text-sm text-teal-600 dark:text-teal-400">
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                <span>{t(PROCESSING_MESSAGES[processingMsgIdx])}</span>
+              </div>
+              <div className="flex gap-1" aria-hidden>
+                <span className="h-1.5 w-1.5 rounded-full bg-teal-600/50 dark:bg-teal-400/50 animate-bounce" style={{ animationDelay: "0ms" }} />
+                <span className="h-1.5 w-1.5 rounded-full bg-teal-600/50 dark:bg-teal-400/50 animate-bounce" style={{ animationDelay: "150ms" }} />
+                <span className="h-1.5 w-1.5 rounded-full bg-teal-600/50 dark:bg-teal-400/50 animate-bounce" style={{ animationDelay: "300ms" }} />
+              </div>
+              <p className="text-xs text-teal-500 dark:text-teal-400">{t("patient.newRequest.processing.hint")}</p>
+            </>
+          )}
         </div>
       ) : null}
 

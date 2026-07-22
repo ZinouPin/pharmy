@@ -38,6 +38,8 @@ KEY_USER_AUTH = "user:{id}:auth_info"
 KEY_TOKEN_VERSION = "user:{id}:token_version"
 KEY_UNREAD_COUNT = "notifications:{user_id}:unread_count"
 KEY_DASHBOARD_STATS = "dashboard:stats"
+KEY_OPS_DASHBOARD = "admin:ops:dashboard"
+KEY_OPS_HEALTH = "admin:health"
 
 # TTL values in seconds.
 TTL_TOKEN_VERSION = 900      # 15 minutes

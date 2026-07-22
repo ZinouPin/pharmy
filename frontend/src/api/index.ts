@@ -22,6 +22,14 @@ export { dashboardApi, analyticsApi } from "@/api/dashboard";
 export { adminApi } from "@/api/admin";
 export type { AdminUserFilters } from "@/api/admin";
 export { manualReviewsApi } from "@/api/admin";
+export { complianceReviewsApi } from "@/api/admin";
+export { adminOperationsApi } from "@/api/adminOperations";
+export type {
+  OperationsDashboardFilters,
+  AdminRequestListFilters,
+  AdminEventFilters,
+  TopPharmaciesFilters,
+} from "@/api/adminOperations";
 export { fetchBlobUrl, looksLikeImage } from "@/api/media";
 export { uploadFile } from "@/api/upload";
 export type {

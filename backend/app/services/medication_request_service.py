@@ -1,4 +1,6 @@
+import io
 import logging
+import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -22,11 +24,13 @@ from app.repositories.user_repository import UserRepository
 from app.schemas.medication_request import (
     MedicationRequestFeedItem,
     MedicationRequestPublicItem,
+    MedicationRequestRead,
     PaginatedMedicationRequests,
 )
 
 from app.repositories.pharmacist_profile_repository import PharmacistProfileRepository
 from app.schemas.user import UserPublic, UserWithPhoneRead
+from app.database.session import SessionLocal
 
 
 def _patient_payload(patient, *, perk_on: bool) -> UserPublic | UserWithPhoneRead:
@@ -118,6 +122,56 @@ def _to_public_items(
     return items
 
 
+def _batch_response_counts_for(
+    db: Session, request_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """One ``SELECT request_id, COUNT(*)`` over the page's IDs.
+
+    Returns a dict keyed by ``request_id``; IDs without responses are
+    absent from the dict (callers should treat missing as 0). Single
+    round-trip; no N+1. The ``pharmacy_responses.request_id`` column is
+    indexed (migration f2b3c4d5e6f7) so the GROUP BY is bounded by the
+    page (≤100 IDs).
+    """
+    if not request_ids:
+        return {}
+    from app.models.pharmacy_response import PharmacyResponse
+    from sqlalchemy import func
+
+    rows = (
+        db.query(PharmacyResponse.request_id, func.count(PharmacyResponse.id))
+        .filter(PharmacyResponse.request_id.in_(request_ids))
+        .group_by(PharmacyResponse.request_id)
+        .all()
+    )
+    return {rid: count for rid, count in rows}
+
+
+def _build_patient_list_items(
+    rows: list[MedicationRequest],
+    batch_counts,
+) -> list[MedicationRequestRead]:
+    """Patient-facing ORM → DTO with `response_count` injected.
+
+    Mirrors the privacy-safe `_to_public_items` pattern: a single
+    aggregate query resolves the response counts for the whole page
+    (no N+1), and ``model_construct`` skips Pydantic validation so the
+    injected ``response_count`` is accepted without a column on the
+    ORM.
+    """
+    if not rows:
+        return []
+    request_ids = [r.id for r in rows]
+    counts = batch_counts(request_ids)
+    items: list[MedicationRequestRead] = []
+    for r in rows:
+        col_values = {c.name: getattr(r, c.name) for c in r.__table__.columns}
+        col_values["wilaya_codes"] = csv_to_codes(col_values.get("wilaya_codes"))
+        col_values["response_count"] = int(counts.get(r.id, 0))
+        items.append(MedicationRequestRead.model_construct(**col_values))
+    return items
+
+
 
 from app.services.audit_log_service import (
     ENTITY_MEDICATION_REQUEST,
@@ -126,6 +180,11 @@ from app.services.audit_log_service import (
 from app.services.medication_validation import (
     MedicationValidationError,
     get_provider as get_medication_provider,
+)
+from app.services.compliance_detection import (
+    ComplianceDetectionError,
+    evaluate_compliance,
+    get_compliance_provider,
 )
 from app.services.notification_service import (
     TYPE_ACCEPTANCE_CANCELLED,
@@ -184,7 +243,13 @@ ACCEPTANCE_CANCELLED_PHARMACIST_MESSAGE = (
 # Business rules
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"}
 ALLOWED_IMAGE_EXTS = {"jpg", "jpeg", "png", "webp", "jfif", "heic", "heif"}
-MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
+# Bounded semaphore that caps concurrent AI validation calls so a burst of
+# medication uploads does not exhaust the thread pool. Each call blocks a
+# worker for AI_TIMEOUT_SECONDS (default 30s). The limit is read from settings
+# at import time (settings are final after app start).
+_AI_SEMAPHORE = threading.Semaphore(
+    settings.AI_CONCURRENCY_LIMIT if settings.AI_CONCURRENCY_LIMIT > 0 else 1000
+)
 REQUEST_TTL_HOURS = 24
 
 logger = logging.getLogger(__name__)
@@ -267,7 +332,41 @@ class MedicationRequestService:
 
         # Objective 4 — upload abuse protection. Fail BEFORE touching the file
         # so a rate-limited/capped patient cannot burn disk or inflate counts.
-        self._enforce_upload_limits(patient)
+        #
+        # P1-4 fix: the previous implementation performed two SELECTs (active
+        # count + recent count) with no lock, then proceeded to the INSERT.
+        # Two concurrent create_request calls from the same patient could
+        # both pass the SELECTs (count=0), then both proceed — the
+        # ``MAX_ACTIVE_REQUESTS_PER_PATIENT=5`` cap is exceeded under
+        # contention. The upload rate window can similarly be exceeded.
+        # We now wrap the check+create in a Postgres advisory lock keyed
+        # on the patient id. SQLite (used in tests) raises on the
+        # pg_try_advisory_xact_lock call; the dblock helper swallows that
+        # and yields False, so we detect the SQLite path via the DATABASE_URL
+        # and skip the lock (tests are single-process so the race does not
+        # exist there).
+        from app.core.config import settings as _settings
+        is_postgres = not _settings.DATABASE_URL.startswith("sqlite")
+        if is_postgres:
+            from app.core.dblock import pg_try_advisory_lock
+
+            with pg_try_advisory_lock(
+                self.db, f"create_request:{patient.id}"
+            ) as acquired:
+                if not acquired:
+                    # Another concurrent request from the same patient is
+                    # already in the check+insert critical section. Refuse
+                    # rather than racing — the patient can retry in a moment.
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=(
+                            "Another request from this account is currently "
+                            "being processed. Please try again in a moment."
+                        ),
+                    )
+                self._enforce_upload_limits(patient)
+        else:
+            self._enforce_upload_limits(patient)
 
         image_path = self._save_image(image)
 
@@ -282,10 +381,34 @@ class MedicationRequestService:
         if request_type == "medication":
             self._run_medication_ai_validation(image_path)
 
+        # Compliance check: ONLY for prescription type when OCR succeeded
+        # (manual_review=False). When manual_review=True, the existing manual
+        # review flow handles moderation — compliance is NOT run on OCR-failed
+        # uploads (per the spec: "If OCR fails → Existing Admin Manual Review
+        # (unchanged)"). The medication type skips compliance entirely.
+        # The check runs on the REDACTED image (which is already saved at
+        # image_path). The AI only reports indicators; the backend evaluates
+        # them against the configured threshold. If the AI call fails, the
+        # request is routed to compliance review (fail-closed) — never sent
+        # to pharmacists. If the provider is not configured (empty env var),
+        # the check is skipped entirely (feature off).
+        compliance_report = None
+        compliance_requires_review = False
+        compliance_provider_name: str | None = None
+        if request_type == "prescription" and not manual_review:
+            (
+                compliance_report,
+                compliance_requires_review,
+                compliance_provider_name,
+            ) = self._run_compliance_check(image_path)
+
         now = datetime.now(timezone.utc)
         if manual_review:
             status = "pending_manual_review"
             expires_at = now + timedelta(hours=settings.MANUAL_REVIEW_TTL_HOURS)
+        elif compliance_requires_review:
+            status = "compliance_review_pending"
+            expires_at = now + timedelta(hours=settings.COMPLIANCE_REVIEW_TTL_HOURS)
         else:
             status = "active"
             expires_at = now + timedelta(hours=REQUEST_TTL_HOURS)
@@ -300,10 +423,22 @@ class MedicationRequestService:
         )
         request.created_at = utcnow()
         request.with_chifa = with_chifa
-        request.prescription_mode = prescription_mode
+        # Medication requests have no prescription-mode concept —
+        # the photo IS the medication. Always store NULL even if the
+        # client sends a value (defense-in-depth).
+        if request_type == "medication":
+            request.prescription_mode = None
+        else:
+            request.prescription_mode = prescription_mode
         request.wilaya_codes = wilaya_csv
         if manual_review:
             request.manual_review_expires_at = expires_at
+        if compliance_requires_review:
+            request.compliance_status = "flagged"
+            request.compliance_report = compliance_report
+            request.compliance_provider = compliance_provider_name
+            request.compliance_checked_at = utcnow()
+            request.compliance_review_expires_at = expires_at
         created = self.repo.create(request)
         # Audit (best-effort; never breaks request creation).
         self.audit.log_action(
@@ -318,34 +453,86 @@ class MedicationRequestService:
         # matches the visibility rules of the /requests/active feed and is
         # a big perf win (far fewer notifications per request).
         #
-        # The pharmacist + profile are fetched in a single joined query (not a
-        # per-pharmacist lookup) so this is O(1) DB round-trips regardless of
-        # how many pharmacists are approved. Legacy pharmacists
-        # (wilaya_codes NULL/empty) naturally have an empty code set, so
-        # has_intersection is False and they're skipped — they must re-save
-        # their profile to start receiving requests, by design (fail-closed;
-        # see AGENTS.md).
+        # P1-3 fix: the fan-out is dispatched to a daemon thread (see
+        # ``tasks.background.run_in_background``) so the request handler
+        # returns to the patient immediately. Previously the for-loop
+        # ran inline; each iteration's ``bus.publish`` blocks the request
+        # thread on ``asyncio.run_coroutine_threadsafe(...).result(timeout=1.0)``
+        # per SSE subscriber, so 1,000 matching pharmacists x 5 SSE
+        # connections could block for 5,000s. With the daemon, the patient
+        # gets their 201 in milliseconds regardless of the fan-out size.
+        # The daemon opens its own DB session (the request-thread session
+        # is closed by the time the daemon runs) and commits its own work.
         #
         # ``manual_review=True`` requests stay in ``pending_manual_review``
         # and are invisible to pharmacists until the admin approves them.
-        # The notification for those is fired from
-        # ``ManualReviewService.approve`` / ``approve_with_edit`` (see the
-        # status lifecycle in AGENTS.md). Sending it here as well would
-        # double-notify AND leak the request's existence before moderation.
-        if not manual_review:
-            notifier = NotificationService(self.db)
-            for pharm, profile in PharmacistProfileRepository(
-                self.db
-            ).list_approved_with_profiles():
-                pharm_codes = csv_to_codes(profile.wilaya_codes)
-                if not has_intersection(request_wilaya_codes, pharm_codes):
-                    continue
-                notifier.notify_user(
-                    user_id=pharm.id,
-                    type_=TYPE_NEW_REQUEST,
-                    title=NEW_REQUEST_TITLE,
-                    message=NEW_REQUEST_MESSAGE,
-                )
+        # ``compliance_review_pending`` requests are likewise invisible until
+        # the admin approves them in the compliance queue. The notification
+        # for those is fired from ``ManualReviewService.approve`` /
+        # ``ComplianceReviewService.approve`` respectively. Sending it here
+        # as well would double-notify AND leak the request's existence
+        # before moderation.
+        if not manual_review and not compliance_requires_review:
+            from app.tasks.background import run_in_background, is_run_synchronously
+
+            sync = is_run_synchronously()
+
+            # P1-3 fix: the fan-out runs on a daemon thread (see
+            # ``tasks.background.run_in_background``) so the request
+            # handler returns to the patient immediately. The daemon
+            # opens its own DB session because the request-thread session
+            # is closed by the time the daemon runs.
+            #
+            # In the test environment the per-test in-memory SQLite engine
+            # is bound to a StaticPool, and a fresh ``SessionLocal()`` on
+            # any thread points at the ORIGINAL engine from app startup
+            # (which has the schema, but the test's data is in a NEW
+            # engine the test created). The test fixture toggles
+            # ``_run_synchronously`` to run inline on the request thread
+            # using the request's session — which IS the test's session.
+            if sync:
+                fanout_db = self.db
+                try:
+                    self._do_fanout(fanout_db, request_wilaya_codes)
+                    fanout_db.commit()
+                except Exception:
+                    logger.exception(
+                        "notification fanout failed for request %s",
+                        created.id,
+                    )
+                    try:
+                        fanout_db.rollback()
+                    except Exception:
+                        pass
+            else:
+                def _fanout():
+                    from app.core.algeria import csv_to_codes, has_intersection
+                    from app.repositories.pharmacist_profile_repository import (
+                        PharmacistProfileRepository,
+                    )
+                    from app.services.notification_service import (
+                        TYPE_NEW_REQUEST,
+                        NotificationService,
+                    )
+
+                    fanout_db = SessionLocal()
+                    try:
+                        self._do_fanout(fanout_db, request_wilaya_codes)
+                        fanout_db.commit()
+                    except Exception:
+                        logger.exception(
+                            "notification fanout failed for request %s",
+                            created.id,
+                        )
+                        try:
+                            fanout_db.rollback()
+                        except Exception:
+                            pass
+                    finally:
+                        fanout_db.close()
+
+                run_in_background(_fanout)
+
         # Single commit of the request + audit + notifications (repos are
         # transaction-neutral; they flush only). The audit is savepoint-protected,
         # so its failure is swallowed and cannot block this commit.
@@ -368,7 +555,109 @@ class MedicationRequestService:
             medication_requests_created_total.labels(status="active").inc()
         except Exception:  # noqa: BLE001
             pass
+        # F10 — publish the request-created event to the admin
+        # operations feed. Best-effort: a bus failure never poisons
+        # the create path. The audit row is already durable (committed
+        # above), so the live stream is a UX hint, not the source of
+        # truth — the admin's next page load will re-derive the event
+        # from the audit log.
+        try:
+            from app.core.admin_events import AdminEventEnvelope, admin_bus
+
+            admin_bus.publish(
+                AdminEventEnvelope(
+                    type="admin_event",
+                    payload={
+                        "id": f"req-created:{created.id}",
+                        "kind": (
+                            "request_prescription_created"
+                            if request_type == "prescription"
+                            else "request_medication_created"
+                        ),
+                        "title": (
+                            "New prescription request"
+                            if request_type == "prescription"
+                            else "New medication request"
+                        ),
+                        "description": (
+                            f"Patient submitted a {request_type} request."
+                        ),
+                        "request_id": str(created.id),
+                        "request_type": request_type,
+                        "pharmacy_name": None,
+                        "assigned_pharmacist": None,
+                        "actor_name": None,
+                        "occurred_at": created.created_at.isoformat(),
+                    },
+                )
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        # And the AI compliance completion event (if applicable).
+        if (
+            request_type == "prescription"
+            and not manual_review
+            and created.compliance_checked_at is not None
+        ):
+            try:
+                from app.core.admin_events import AdminEventEnvelope, admin_bus
+
+                admin_bus.publish(
+                    AdminEventEnvelope(
+                        type="admin_event",
+                        payload={
+                            "id": f"ai-compliance:{created.id}",
+                            "kind": "ai_compliance_completed",
+                            "title": "AI compliance analysis completed",
+                            "description": (
+                                f"AI ({created.compliance_provider or 'unknown'}) "
+                                f"completed compliance analysis."
+                            ),
+                            "request_id": str(created.id),
+                            "request_type": "prescription",
+                            "pharmacy_name": None,
+                            "assigned_pharmacist": None,
+                            "actor_name": None,
+                            "occurred_at": created.compliance_checked_at.isoformat(),
+                        },
+                    )
+                )
+            except Exception:  # noqa: BLE001
+                pass
         return created
+
+    @staticmethod
+    def _do_fanout(fanout_db, request_wilaya_codes):
+        """Inner fan-out loop (extracted so test + production paths share it).
+
+        P1-3 fix: production path runs this on a daemon thread with a
+        fresh ``SessionLocal()``; the test path runs it inline on the
+        request thread using the test's session (the StaticPool test
+        engine is per-test; a new ``SessionLocal`` on a different
+        thread would point at a different in-memory database).
+        """
+        from app.core.algeria import csv_to_codes, has_intersection
+        from app.repositories.pharmacist_profile_repository import (
+            PharmacistProfileRepository,
+        )
+        from app.services.notification_service import (
+            TYPE_NEW_REQUEST,
+            NotificationService,
+        )
+
+        notifier = NotificationService(fanout_db)
+        for pharm, profile in PharmacistProfileRepository(
+            fanout_db
+        ).list_approved_with_profiles():
+            pharm_codes = csv_to_codes(profile.wilaya_codes)
+            if not has_intersection(request_wilaya_codes, pharm_codes):
+                continue
+            notifier.notify_user(
+                user_id=pharm.id,
+                type_=TYPE_NEW_REQUEST,
+                title=NEW_REQUEST_TITLE,
+                message=NEW_REQUEST_MESSAGE,
+            )
 
     @staticmethod
     def _safe_unlink_relative(rel_path: str) -> None:
@@ -459,10 +748,10 @@ class MedicationRequestService:
 
         # Read and size-check (single read into memory; 10 MB cap is safe)
         data = image.file.read()
-        if len(data) > MAX_IMAGE_BYTES:
+        if len(data) > settings.MAX_UPLOAD_SIZE:
             raise HTTPException(
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail="Image exceeds the 10 MB size limit.",
+                detail="Image exceeds the size limit.",
             )
 
         # Phase 16 (M4): sniff the ACTUAL bytes — reject renamed executables,
@@ -482,6 +771,33 @@ class MedicationRequestService:
         from app.core.image_sanitizer import strip_exif
 
         data = strip_exif(data, ctype)
+
+        # P2-3 fix: explicitly probe for a Pillow DecompressionBombError.
+        # The image sanitizer catches all exceptions and passes the bytes
+        # through unchanged on failure — a maliciously crafted 10 MB PNG
+        # that decodes to 40+ MP gets stored as-is, then explodes the
+        # process memory when the patient / pharmacist / admin opens the
+        # image. The MAX_UPLOAD_SIZE=10MB cap bounds the worst case to
+        # ~640MB transient alloc, but per-image. We reject the upload
+        # with a 422 instead of letting it through.
+        from PIL import Image as _PILImage
+
+        try:
+            with _PILImage.open(io.BytesIO(data)) as _probe:
+                # Force the decoder to at least read the header.
+                _ = _probe.size
+        except _PILImage.DecompressionBombError:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    "Image is too large when decompressed. "
+                    "Please re-save the image at a smaller size and try again."
+                ),
+            )
+        except Exception:
+            # Other parse errors are surfaced by the magic-byte / strip_exif
+            # pass above. Don't add a second 415 for the same problem.
+            pass
 
         # Persist via the Storage abstraction (Phase F8.6 Part 1). A generated
         # UUID filename is used so the original upload filename (which may
@@ -533,9 +849,6 @@ class MedicationRequestService:
 
         return key
 
-        # Return a relative path (portable across machines / deployments)
-        return f"{UPLOAD_SUBDIR}/{filename}"
-
     def _run_medication_ai_validation(self, image_path: str) -> None:
         """Run the configured AI provider on a medication-photo upload.
 
@@ -565,6 +878,22 @@ class MedicationRequestService:
             # require a check; we don't gate on ENVIRONMENT here so
             # the behaviour is uniform.
             return
+        # Acquire the concurrency semaphore so a burst of medication uploads
+        # does not exhaust the thread pool. The semaphore has a large default
+        # when AI_CONCURRENCY_LIMIT=0 (disabled).
+        acquired = _AI_SEMAPHORE.acquire(timeout=settings.AI_TIMEOUT_SECONDS)
+        if not acquired:
+            logger.warning(
+                "AI validation concurrency limit reached; all %d slots "
+                "are busy after waiting %d seconds. Rejecting upload.",
+                settings.AI_CONCURRENCY_LIMIT or "unlimited",
+                settings.AI_TIMEOUT_SECONDS,
+            )
+            self._safe_unlink_relative(image_path)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Medication AI verification is busy. Please try again shortly.",
+            )
         try:
             valid = provider.validate(image_path)
         except MedicationValidationError as exc:
@@ -578,6 +907,8 @@ class MedicationRequestService:
                     "Please try again in a moment."
                 ),
             ) from exc
+        finally:
+            _AI_SEMAPHORE.release()
         if not valid:
             self._safe_unlink_relative(image_path)
             raise HTTPException(
@@ -589,14 +920,89 @@ class MedicationRequestService:
                 ),
             )
 
+    def _run_compliance_check(
+        self, image_path: str
+    ) -> tuple[dict | None, bool, str | None]:
+        """Run the configured compliance AI provider on a REDACTED prescription.
+
+        Returns ``(report, requires_review, provider_name)``:
+        - ``report``: the AI indicator dict (or an error dict on fail-closed).
+        - ``requires_review``: True if the request should go to the compliance
+          review queue.
+        - ``provider_name``: the provider used (for audit/storage).
+
+        Behaviour matrix:
+          * Provider NOT configured (COMPLIANCE_AI_PROVIDER=""): skip entirely.
+            Returns ``(None, False, None)``. This is the dev/CI default —
+            the prescription proceeds to the normal active flow unchanged.
+          * Provider configured + AI succeeds: evaluate the report against
+            the configured threshold. Returns ``(report, result, name)``.
+          * Provider configured + AI FAILS (timeout, transport error,
+            non-2xx, malformed body): **FAIL-CLOSED**. Returns
+            ``(error_report, True, name)``. The request is routed to the
+            compliance review queue so a human admin decides — never sent
+            to pharmacists. The error dict carries a ``"_error"`` key for
+            the admin's information (never exposed to the patient).
+
+        Fail-closed is the OPPOSITE of medication validation (which fails
+        open with a 503 retry). Compliance review is a safety gate — an
+        uncertain prescription must NEVER reach pharmacists automatically.
+        """
+        provider = get_compliance_provider()
+        if provider is None:
+            return None, False, None
+        provider_name = (settings.COMPLIANCE_AI_PROVIDER or "").strip().lower()
+        acquired = _AI_SEMAPHORE.acquire(
+            timeout=settings.COMPLIANCE_AI_TIMEOUT_SECONDS
+        )
+        if not acquired:
+            logger.warning(
+                "Compliance AI concurrency limit reached; failing closed "
+                "(routing to compliance review)."
+            )
+            return (
+                {"_error": "AI concurrency limit reached"},
+                True,
+                provider_name,
+            )
+        try:
+            report = provider.detect(image_path)
+        except ComplianceDetectionError as exc:
+            logger.warning("Compliance AI detection failed: %s", exc)
+            return (
+                {"_error": str(exc)},
+                True,
+                provider_name,
+            )
+        finally:
+            _AI_SEMAPHORE.release()
+        requires_review = evaluate_compliance(report)
+        return report, requires_review, provider_name
+
     # --- retrieval ---
 
     def list_for_patient(
         self, patient: User, skip: int = 0, limit: int = 100
-    ) -> list[MedicationRequest]:
-        return self.repo.list_by_patient(patient.id, skip=skip, limit=limit)
+    ) -> list[MedicationRequestRead]:
+        """Patient's medication requests with `response_count` per item.
 
-    def get_for_patient(self, request_id: str, patient: User) -> MedicationRequest:
+        Returns :class:`MedicationRequestRead` DTOs (not raw ORM rows) so
+        the wire payload includes the live `response_count`. The count
+        is computed in a SINGLE aggregate query over the page's
+        request_ids — no N+1. The page is bounded by ``limit`` (≤100)
+        so the GROUP BY is cheap.
+        """
+        rows = self.repo.list_by_patient(patient.id, skip=skip, limit=limit)
+        return _build_patient_list_items(rows, self._batch_response_counts)
+
+    def get_for_patient(
+        self, request_id: str, patient: User
+    ) -> MedicationRequestRead:
+        """Single request owned by the patient, with `response_count`.
+
+        Same owner check as the legacy path (404 if missing, 403 if not
+        owner) so callers get the right HTTP semantics.
+        """
         request = self.repo.get_by_id(request_id)
         if request is None:
             raise HTTPException(
@@ -608,7 +1014,9 @@ class MedicationRequestService:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You do not own this medication request.",
             )
-        return request
+        return _build_patient_list_items(
+            [request], self._batch_response_counts
+        )[0]
 
     def list_active(
         self, viewer: User | None = None, skip: int = 0, limit: int = 100
@@ -642,12 +1050,13 @@ class MedicationRequestService:
 
     def get_patient_history(
         self, patient: User, skip: int = 0, limit: int = 100
-    ) -> list[MedicationRequest]:
+    ) -> list[MedicationRequestRead]:
         """Requests owned by the patient that are no longer active (fulfilled/
-        expired/cancelled), newest first."""
-        return self.repo.list_history_for_patient(
+        expired/cancelled), newest first, with `response_count` per item."""
+        rows = self.repo.list_history_for_patient(
             str(patient.id), skip=skip, limit=limit
         )
+        return _build_patient_list_items(rows, self._batch_response_counts)
 
     def get_pharmacist_history(
         self, pharmacist: User, skip: int = 0, limit: int = 100
@@ -718,6 +1127,18 @@ class MedicationRequestService:
         if profile is None or not profile.wilaya_codes:
             return []
         return csv_to_codes(profile.wilaya_codes)
+
+    def _batch_response_counts(
+        self, request_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, int]:
+        """Service-instance wrapper around :func:`_batch_response_counts_for`.
+
+        Bound to the service so :meth:`list_for_patient`,
+        :meth:`get_patient_history`, and :meth:`get_for_patient` can pass
+        a callable into :func:`_build_patient_list_items` without
+        reaching for the module-level helper directly.
+        """
+        return _batch_response_counts_for(self.db, request_ids)
 
     # --- image serving ---
 
@@ -980,7 +1401,8 @@ class MedicationRequestService:
         # 5. Audit the deletion BEFORE the row is removed, savepoint-protected
         #    so an audit failure cannot block the delete. The audit row lives
         #    on after the request is cascaded out.
-        self.audit.log_action(
+        # F10 — also publishes the deletion event to the admin feed.
+        self.audit.log_action_and_publish(
             action="request_deleted",
             entity_type=ENTITY_MEDICATION_REQUEST,
             actor_user_id=patient.id,
@@ -1302,7 +1724,10 @@ class MedicationRequestService:
 
         # 7. Audit (best-effort). The actor_role is recorded so analytics
         #    can segment pharmacist- vs patient-confirmed fulfilments.
-        self.audit.log_action(
+        # F10 — also publishes the fulfilment event to the admin
+        # operations feed so the live timeline reflects the change
+        # without waiting for the next page load.
+        self.audit.log_action_and_publish(
             action="request_fulfilled",
             entity_type=ENTITY_MEDICATION_REQUEST,
             actor_user_id=actor.id,
@@ -1457,7 +1882,10 @@ class MedicationRequestService:
             )
 
         # 7. Audit (best-effort).
-        self.audit.log_action(
+        # F10 — also publishes the undo event to the admin operations
+        # feed. Same pattern as the fulfilled branch: the audit row
+        # is the source of truth, the publish is a UX hint.
+        self.audit.log_action_and_publish(
             action="request_fulfillment_reversed",
             entity_type=ENTITY_MEDICATION_REQUEST,
             actor_user_id=actor.id,
@@ -1561,7 +1989,9 @@ class MedicationRequestService:
             )
 
         # 8. Audit (best-effort).
-        self.audit.log_action(
+        # F10 — publish to admin operations feed (live event for the
+        # "request cancelled" line in the timeline).
+        self.audit.log_action_and_publish(
             action="acceptance_cancelled",
             entity_type=ENTITY_MEDICATION_REQUEST,
             actor_user_id=patient.id,
@@ -1695,7 +2125,15 @@ class MedicationRequestService:
                 )
 
             # 4. One batch audit record (best-effort; savepoint-protected).
-            self.audit.log_action(
+            # F10 — also publishes the batch-expiry event to the admin
+            # operations feed. One event per batch (NOT one per
+            # request) — the dashboard renders the batch as a single
+            # line item with the count in the description; the
+            # individual requests are visible in the historical page
+            # (which derives expiry from medication_requests.status +
+            # medication_requests.expires_at if the user wants the
+            # row-level view).
+            self.audit.log_action_and_publish(
                 action="requests_expired_batch",
                 entity_type=ENTITY_MEDICATION_REQUEST,
                 actor_user_id=None,

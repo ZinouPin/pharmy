@@ -299,7 +299,7 @@ class TestIntegration:
         TestIntegration._counter += 1
         return f"0900000{TestIntegration._counter:03d}"
 
-    def test_first_request_returns_200_with_cache_headers(self, client, register_helpers, db_session):
+    def test_first_request_returns_no_cache_headers(self, client, register_helpers, db_session):
         _create, _login = register_helpers
         pat = _create("patient", self._phone())
         headers = _login(pat.phone)
@@ -317,79 +317,21 @@ class TestIntegration:
         db_session.commit()
         resp = client.get("/requests/me", headers=headers)
         assert resp.status_code == 200
-        assert "etag" in resp.headers
-        assert "last-modified" in resp.headers
+        assert resp.headers.get("cache-control") == "no-store"
+        assert "etag" not in resp.headers
+        assert "last-modified" not in resp.headers
 
-    def test_second_request_with_etag_returns_304(self, client, register_helpers):
+    def test_if_none_match_still_returns_200(self, client, register_helpers):
         _create, _login = register_helpers
         pat = _create("patient", self._phone())
         headers = _login(pat.phone)
-        resp1 = client.get("/requests/me", headers=headers)
-        etag = resp1.headers["etag"]
-        resp2 = client.get(
+        resp = client.get(
             "/requests/me",
-            headers={**headers, "If-None-Match": etag},
+            headers={**headers, "If-None-Match": '"some-dummy-etag"'},
         )
-        assert resp2.status_code == 304
-        assert resp2.text == ""
+        assert resp.status_code == 200
 
-    def test_after_data_change_etag_differs(self, client, register_helpers, db_session):
-        _create, _login = register_helpers
-        pat = _create("patient", self._phone())
-        headers = _login(pat.phone)
-
-        resp1 = client.get("/requests/me", headers=headers)
-        etag_before = resp1.headers["etag"]
-
-        from app.models.medication_request import MedicationRequest
-        from app.models.user import User
-        from datetime import datetime, timezone, timedelta
-        user = db_session.query(User).filter_by(phone=pat.phone).first()
-        req = MedicationRequest(
-            patient_id=user.id,
-            image_path="test.jpg",
-            description="test",
-            status="active",
-            expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
-            extension_count=0,
-        )
-        db_session.add(req)
-        db_session.commit()
-
-        resp2 = client.get(
-            "/requests/me",
-            headers={**headers, "If-None-Match": etag_before},
-        )
-        assert resp2.status_code == 200
-        assert resp2.headers["etag"] != etag_before
-
-    def test_if_modified_since_returns_304(self, client, register_helpers, db_session):
-        _create, _login = register_helpers
-        pat = _create("patient", self._phone())
-        headers = _login(pat.phone)
-        from app.models.medication_request import MedicationRequest
-        from app.models.user import User
-        user = db_session.query(User).filter_by(phone=pat.phone).first()
-        req = MedicationRequest(
-            patient_id=user.id,
-            image_path="/tmp/test.png",
-            description="test",
-            status="active",
-            expires_at=datetime(2026, 12, 31, 23, 59, 59, tzinfo=timezone.utc),
-        )
-        db_session.add(req)
-        db_session.commit()
-
-        resp1 = client.get("/requests/me", headers=headers)
-        last_modified = resp1.headers["last-modified"]
-
-        resp2 = client.get(
-            "/requests/me",
-            headers={**headers, "If-Modified-Since": last_modified},
-        )
-        assert resp2.status_code == 304
-
-    def test_if_modified_since_past_returns_200(self, client, register_helpers, db_session):
+    def test_if_modified_since_still_returns_200(self, client, register_helpers, db_session):
         _create, _login = register_helpers
         pat = _create("patient", self._phone())
         headers = _login(pat.phone)
@@ -411,8 +353,7 @@ class TestIntegration:
             headers={**headers, "If-Modified-Since": "Sun, 01 Jan 2020 00:00:00 GMT"},
         )
         assert resp.status_code == 200
-        assert "etag" in resp.headers
-        assert "last-modified" in resp.headers
+        assert resp.headers.get("cache-control") == "no-store"
 
     def test_malformed_if_none_match_returns_200(self, client, register_helpers):
         _create, _login = register_helpers

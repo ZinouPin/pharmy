@@ -68,15 +68,25 @@ fi
 # unencrypted dump (e.g. handing a sanitised snapshot to a vendor), set
 # BACKUP_PLAINTEXT=1 — the script will skip the openssl step and emit the
 # raw .sql.gz / .tar.gz alongside the encrypted artifacts.
+#
+# P0-2 fix: PRE_MIGRATION_TAG, when set, is appended to the filename so the
+# rollback glob `pharmy-DB-*pre-*.sql.gz.enc` can find it. The retention
+# sweep below has a `! -name '*pre-*'` predicate so these are exempt from
+# the regular prune (their retention is governed by
+# PRE_MIGRATION_RETENTION_DAYS, default 30).
+SUFFIX=""
+if [[ -n "${PRE_MIGRATION_TAG:-}" ]]; then
+  SUFFIX="${PRE_MIGRATION_TAG}"
+fi
 if [[ "${BACKUP_PLAINTEXT:-0}" == "1" ]]; then
-  DB_FILE="${BACKUP_DIR}/pharmy-DB-${TIMESTAMP}.sql.gz"
-  UPLOADS_FILE="${BACKUP_DIR}/pharmy-UPLOADS-${TIMESTAMP}.tar.gz"
+  DB_FILE="${BACKUP_DIR}/pharmy-DB-${TIMESTAMP}${SUFFIX}.sql.gz"
+  UPLOADS_FILE="${BACKUP_DIR}/pharmy-UPLOADS-${TIMESTAMP}${SUFFIX}.tar.gz"
   ENC_SUFFIX=""
 else
-  DB_FILE="${BACKUP_DIR}/pharmy-DB-${TIMESTAMP}.sql.gz.enc"
-  UPLOADS_FILE="${BACKUP_DIR}/pharmy-UPLOADS-${TIMESTAMP}.tar.gz.enc"
-  PLAINTEXT_DB_FILE="${BACKUP_DIR}/pharmy-DB-${TIMESTAMP}.sql.gz"
-  PLAINTEXT_UPLOADS_FILE="${BACKUP_DIR}/pharmy-UPLOADS-${TIMESTAMP}.tar.gz"
+  DB_FILE="${BACKUP_DIR}/pharmy-DB-${TIMESTAMP}${SUFFIX}.sql.gz.enc"
+  UPLOADS_FILE="${BACKUP_DIR}/pharmy-UPLOADS-${TIMESTAMP}${SUFFIX}.tar.gz.enc"
+  PLAINTEXT_DB_FILE="${BACKUP_DIR}/pharmy-DB-${TIMESTAMP}${SUFFIX}.sql.gz"
+  PLAINTEXT_UPLOADS_FILE="${BACKUP_DIR}/pharmy-UPLOADS-${TIMESTAMP}${SUFFIX}.tar.gz"
   ENC_SUFFIX=".enc"
 fi
 MANIFEST="${BACKUP_DIR}/pharmy-MANIFEST-${TIMESTAMP}.sha256"
@@ -130,10 +140,21 @@ fi
 } > "${MANIFEST}"
 
 # --- retention: prune backups older than RETENTION_DAYS --------------------
+# P0-2 + P1-12 fix: backups created with PRE_MIGRATION_TAG are exempt from
+# the regular prune — they are the rollback target for failed migrations and
+# must survive the daily 14-day sweep. Their retention is governed by
+# PRE_MIGRATION_RETENTION_DAYS (default 30) so a regression discovered up to
+# a month after a deploy can still be rolled back.
+PRE_MIGRATION_RETENTION_DAYS="${PRE_MIGRATION_RETENTION_DAYS:-30}"
 if [[ "${RETENTION_DAYS}" -gt 0 ]]; then
-  echo "[backup] pruning backups older than ${RETENTION_DAYS} days"
-  find "${BACKUP_DIR}" -name 'pharmy-*-*.gz*' -mtime "+${RETENTION_DAYS}" -delete
-  find "${BACKUP_DIR}" -name 'pharmy-MANIFEST-*.sha256' -mtime "+${RETENTION_DAYS}" -delete
+  echo "[backup] pruning regular backups older than ${RETENTION_DAYS} days"
+  find "${BACKUP_DIR}" -name 'pharmy-*-*.gz*' ! -name '*pre-*' -mtime "+${RETENTION_DAYS}" -delete
+  find "${BACKUP_DIR}" -name 'pharmy-MANIFEST-*.sha256' ! -name '*pre-*' -mtime "+${RETENTION_DAYS}" -delete
+fi
+if [[ "${PRE_MIGRATION_RETENTION_DAYS}" -gt 0 ]]; then
+  echo "[backup] pruning pre-migration backups older than ${PRE_MIGRATION_RETENTION_DAYS} days"
+  find "${BACKUP_DIR}" -name 'pharmy-*-*.gz*pre-*' -mtime "+${PRE_MIGRATION_RETENTION_DAYS}" -delete
+  find "${BACKUP_DIR}" -name 'pharmy-MANIFEST-*pre-*.sha256' -mtime "+${PRE_MIGRATION_RETENTION_DAYS}" -delete
 fi
 
 echo "[backup] done. manifest:"

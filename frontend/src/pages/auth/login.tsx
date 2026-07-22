@@ -105,13 +105,13 @@ export function LoginPage() {
   const submitDisabled = isSubmitting || lockout.locked;
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-2">
-      {/* Form side */}
-      <div className="flex flex-col justify-center px-4 py-10 sm:px-6 lg:px-12">
-        <Container size="lg" className="w-full">
-          <div className="mb-8 lg:hidden">
-            <Brand />
-          </div>
+    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-4 py-10">
+      <div className="absolute inset-0 bg-cover bg-center bg-no-repeat" style={{ backgroundImage: 'url("/login.png")' }} />
+      <div className="absolute inset-0 bg-gradient-to-t from-background/80 via-background/40 to-background/0" />
+      <Container size="lg" className="relative z-10 w-full">
+        <div className="mb-8 flex justify-center">
+          <Brand className="[&_img]:h-24" />
+        </div>
 
           <Card>
             <CardContent className="flex flex-col gap-6 p-6 sm:p-8">
@@ -198,18 +198,6 @@ export function LoginPage() {
             </CardContent>
           </Card>
         </Container>
-      </div>
-
-      {/* Brand side */}
-      <aside className="hidden items-center justify-center bg-gradient-to-br from-primary to-primary-700 p-12 text-primary-foreground lg:flex">
-        <div className="max-w-md">
-          <Brand className="[&_span]:text-primary-foreground [&_.text-primary]:text-primary-foreground/80" />
-          <blockquote className="mt-8 text-2xl font-medium leading-snug">
-            “I posted my prescription and had three pharmacies respond within the hour.”
-          </blockquote>
-          <p className="mt-3 text-primary-foreground/80">— A Pharmy patient</p>
-        </div>
-      </aside>
     </div>
   );
 }

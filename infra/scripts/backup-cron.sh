@@ -79,6 +79,17 @@ touch "${BACKUP_STORAGE}/.last-success"
 echo "[$(date -Iseconds)] backup: SUCCESS ($(du -h "${LATEST_DB}" | cut -f1) DB, $(du -h "${LATEST_UPLOADS}" | cut -f1) uploads)" >> "${LOG}"
 
 # --- retention sweep -----------------------------------------------------
-find "${BACKUP_STORAGE}" -name 'pharmy-DB-*.sql.gz*' -mtime "+${RETENTION_DAYS}" -delete
-find "${BACKUP_STORAGE}" -name 'pharmy-UPLOADS-*.tar.gz*' -mtime "+${RETENTION_DAYS}" -delete
-find "${BACKUP_STORAGE}" -name 'pharmy-MANIFEST-*.sha256' -mtime "+${RETENTION_DAYS}" -delete
+# P0-2 + P1-12 fix: backups created with PRE_MIGRATION_TAG carry a `pre-`
+# infix in their name. These are rollback targets for failed migrations and
+# are exempt from the regular retention prune (their retention is governed
+# by PRE_MIGRATION_RETENTION_DAYS, default 30 — a regression discovered up
+# to a month after a deploy can still be rolled back).
+PRE_MIGRATION_RETENTION_DAYS="${PRE_MIGRATION_RETENTION_DAYS:-30}"
+find "${BACKUP_STORAGE}" -name 'pharmy-DB-*.sql.gz*' ! -name '*pre-*' -mtime "+${RETENTION_DAYS}" -delete
+find "${BACKUP_STORAGE}" -name 'pharmy-UPLOADS-*.tar.gz*' ! -name '*pre-*' -mtime "+${RETENTION_DAYS}" -delete
+find "${BACKUP_STORAGE}" -name 'pharmy-MANIFEST-*.sha256' ! -name '*pre-*' -mtime "+${RETENTION_DAYS}" -delete
+if [[ "${PRE_MIGRATION_RETENTION_DAYS}" -gt 0 ]]; then
+  find "${BACKUP_STORAGE}" -name 'pharmy-DB-*.sql.gz*pre-*' -mtime "+${PRE_MIGRATION_RETENTION_DAYS}" -delete
+  find "${BACKUP_STORAGE}" -name 'pharmy-UPLOADS-*.tar.gz*pre-*' -mtime "+${PRE_MIGRATION_RETENTION_DAYS}" -delete
+  find "${BACKUP_STORAGE}" -name 'pharmy-MANIFEST-*pre-*.sha256' -mtime "+${PRE_MIGRATION_RETENTION_DAYS}" -delete
+fi

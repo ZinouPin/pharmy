@@ -45,6 +45,46 @@ scrape_configs:
       - targets:
           - "localhost:9090"
 
+  # P0-4 + P1-18 fix: scrape the infra exporters that drive the
+  # comprehensive alert rules (PostgresDown, RedisDown, HostHighCpu,
+  # HostHighMemory, HostDiskAlmostFull, UploadsDisk90/95/95). These
+  # services were previously only deployed via docker-compose.monitoring.yml
+  # which is documented as "opt-in" — the production stack shipped with
+  # no exporter data, so the alerts that referenced `pg_up`, `redis_up`,
+  # `node_cpu_seconds_total`, `node_filesystem_avail_bytes` had no
+  # underlying series. They are now part of the production compose.
+  - job_name: "postgres"
+    static_configs:
+      - targets:
+          - "postgres-exporter:9187"
+        labels:
+          service: "pharmy-db"
+          tier: "data"
+
+  - job_name: "redis"
+    static_configs:
+      - targets:
+          - "redis-exporter:9121"
+        labels:
+          service: "pharmy-cache"
+          tier: "data"
+
+  - job_name: "node"
+    static_configs:
+      - targets:
+          - "node-exporter:9100"
+        labels:
+          service: "pharmy-host"
+          tier: "infra"
+
+  - job_name: "cadvisor"
+    static_configs:
+      - targets:
+          - "cadvisor:8080"
+        labels:
+          service: "pharmy-containers"
+          tier: "infra"
+
 # Alertmanager integration.
 alerting:
   alertmanagers:

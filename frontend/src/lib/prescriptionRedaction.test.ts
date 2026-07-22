@@ -332,6 +332,55 @@ describe("detectNameZones — French", () => {
     expect(zones).toHaveLength(1);
     expect(zones[0]!.source).toContain("FR:");
   });
+
+  it("detects 'Nom du malade' merged into a single token (dotted-line form)", () => {
+    // Regression: dotted-line form fields cause Tesseract to merge the label
+    // with the dot leaders into a single compound token like "nomdumalade:..."
+    // instead of returning "Nom" alone. The pattern must recover this case.
+    const words = [
+      word("Nom du malade : .............", 100, 200, 500, 250),
+      word("Mohamed BEN MOHAMED", 520, 200, 800, 250),
+    ];
+    const zones = detectNameZones(words, IMG_W, IMG_H);
+    expect(zones).toHaveLength(1);
+    expect(zones[0]!.source).toContain("FR:");
+  });
+
+  it("detects various OCR-fused forms of 'Nom du malade'", () => {
+    // Different Tesseract outputs from the same printed label: colon glued,
+    // dots glued, no trailing garbage.
+    for (const raw of ["Nom du malade", "Nom du malade :", "nomdumalade:"]) {
+      const zones = detectNameZones([word(raw, 100, 200, 400, 250)], IMG_W, IMG_H);
+      expect(zones).toHaveLength(1);
+      expect(zones[0]!.source).toContain("FR:");
+    }
+  });
+
+  it("detects 'Nom du patient' merged into a single token", () => {
+    // Some templates use "Nom du patient" instead of "Nom du malade".
+    const words = [
+      word("Nom du patient :", 100, 200, 400, 250),
+      word("Sara", 420, 200, 520, 250),
+    ];
+    const zones = detectNameZones(words, IMG_W, IMG_H);
+    expect(zones).toHaveLength(1);
+    expect(zones[0]!.source).toContain("FR:");
+  });
+
+  it("detects standalone 'malade' token from OCR (Tesseract drops 'Nom du')", () => {
+    // Real regression: on this prescription Tesseract dropped the "Nom du"
+    // prefix entirely and only returned "‎malade!‏" (bidi-wrapped with
+    // trailing punctuation). normalize() produces "malade".
+    const words = [
+      word("‎malade!‏", 174, 539, 414, 564),
+      word("Mohamed", 302, 524, 413, 548),
+      word("BEN", 423, 525, 464, 542),
+      word("MOHAMED", 475, 525, 599, 542),
+    ];
+    const zones = detectNameZones(words, IMG_W, IMG_H);
+    expect(zones).toHaveLength(1);
+    expect(zones[0]!.source).toContain("FR:");
+  });
 });
 
 describe("detectNameZones — Arabic", () => {

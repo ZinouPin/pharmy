@@ -51,7 +51,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
           "disabled:cursor-not-allowed disabled:border-input disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none disabled:opacity-100",
         )}
         >
-          <span className="flex shrink-0 items-center pt-0.5 text-muted-foreground" aria-hidden>
+          <span className="flex shrink-0 items-center text-muted-foreground" aria-hidden>
             {startIcon}
           </span>
           {shared}

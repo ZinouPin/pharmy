@@ -8,7 +8,6 @@ import {
   FileText,
   Plus,
   RotateCcw,
-  Timer,
   Trash2,
   XCircle,
 } from "lucide-react";
@@ -30,7 +29,6 @@ import {
   useCancelAcceptance,
   useConfirmFulfillmentByPatient,
   useDeleteRequest,
-  useExtendRequest,
   useRequestDetail,
   useRequestResponses,
   useUndoFulfillment,
@@ -40,7 +38,6 @@ import { keys } from "@/api";
 import { toHttpError } from "@/api/client";
 import {
   allowedRequestActions,
-  canExtend,
   hasAction,
   toRequestStateInput,
 } from "@/lib/requestStateMachine";
@@ -80,13 +77,11 @@ export function PatientRequestDetailPage() {
   });
 
   // Mutations + their confirmation dialogs.
-  const extend = useExtendRequest();
   const accept = useAcceptResponse();
   const cancelAccept = useCancelAcceptance();
   const confirmByPatient = useConfirmFulfillmentByPatient();
   const undoFulfill = useUndoFulfillment();
   const deleteReq = useDeleteRequest();
-  const [extendOpen, setExtendOpen] = useState(false);
   const [acceptTarget, setAcceptTarget] = useState<PatientResponseItem | null>(null);
   const [cancelAcceptOpen, setCancelAcceptOpen] = useState(false);
   const [confirmFulfillOpen, setConfirmFulfillOpen] = useState(false);
@@ -136,13 +131,8 @@ export function PatientRequestDetailPage() {
   const canDeleteRequest =
     request.status === "active" ||
     request.status === "expired" ||
-    request.status === "pending_manual_review";
-
-  const onConfirmExtend = async () => {
-    if (!id) return;
-    setExtendOpen(false);
-    await extend.mutateAsync(id);
-  };
+    request.status === "pending_manual_review" ||
+    request.status === "compliance_review_pending";
 
   const onConfirmAccept = async () => {
     if (!id || !acceptTarget) return;
@@ -192,7 +182,9 @@ export function PatientRequestDetailPage() {
 
   const fullRx = isFullPrescription(request);
   const typedDescription = request.description?.trim();
-  const pageTitle = typedDescription || t("patient.detail.fullPrescriptionTitle");
+  const pageTitle =
+    typedDescription ||
+    (request.request_type === "medication" ? "" : t("patient.detail.fullPrescriptionTitle"));
 
   return (
     <div className="flex flex-col gap-6">
@@ -232,7 +224,6 @@ export function PatientRequestDetailPage() {
             {hasAction(stateInput, "confirmFulfillment") ? (
               <Button
                 variant="success"
-                size="sm"
                 loading={confirmByPatient.isPending}
                 leftIcon={<Check className="h-4 w-4" />}
                 onClick={() => setConfirmFulfillOpen(true)}
@@ -244,7 +235,6 @@ export function PatientRequestDetailPage() {
             {hasAction(stateInput, "cancelAcceptance") ? (
               <Button
                 variant="outline"
-                size="sm"
                 loading={cancelAccept.isPending}
                 leftIcon={<XCircle className="h-4 w-4" />}
                 onClick={() => setCancelAcceptOpen(true)}
@@ -255,25 +245,12 @@ export function PatientRequestDetailPage() {
             {hasAction(stateInput, "undoFulfillment") ? (
               <Button
                 variant="outline"
-                size="sm"
                 loading={undoFulfill.isPending}
                 leftIcon={<RotateCcw className="h-4 w-4" />}
                 onClick={() => setUndoFulfillOpen(true)}
                 data-testid="patient-undo-fulfillment"
               >
                 {t("patient.detail.undoFulfillment")}
-              </Button>
-            ) : null}
-            {hasAction(stateInput, "extend") ? (
-              <Button
-                variant="outline"
-                size="sm"
-                loading={extend.isPending}
-                leftIcon={<Timer className="h-4 w-4" />}
-                onClick={() => setExtendOpen(true)}
-                disabled={!canExtend(stateInput)}
-              >
-                {t("patient.detail.extend")}
               </Button>
             ) : null}
             {hasAction(stateInput, "createSimilar") ? (
@@ -284,7 +261,6 @@ export function PatientRequestDetailPage() {
             {canDeleteRequest ? (
               <Button
                 variant="danger"
-                size="sm"
                 loading={deleteReq.isPending}
                 leftIcon={<Trash2 className="h-4 w-4" />}
                 onClick={() => setDeleteOpen(true)}
@@ -308,6 +284,64 @@ export function PatientRequestDetailPage() {
               <span>{t("patient.detail.fullPrescriptionHint")}</span>
             </div>
           ) : null}
+
+          {/* Responses — shown directly under the full-prescription hint */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm">
+                {t("patient.detail.responses")}
+                {responseCount > 0 ? (
+                  <span className="ml-2 text-xs font-normal text-muted-foreground">
+                    ({responseCount})
+                  </span>
+                ) : null}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {request.status === "pending_manual_review" ? (
+                <div
+                  className="mb-4 flex items-start gap-2 rounded-md border border-info/30 bg-info/5 px-3 py-2 text-sm text-foreground"
+                  role="status"
+                  data-testid="pending-manual-review-notice"
+                >
+                  <Clock className="mt-0.5 h-4 w-4 shrink-0 text-info" aria-hidden />
+                  <span>Your prescription is being reviewed by an admin. Pharmacists will be notified once approved.</span>
+                </div>
+              ) : request.status === "compliance_review_pending" ? (
+                <div
+                  className="mb-4 flex items-start gap-2 rounded-md border border-info/30 bg-info/5 px-3 py-2 text-sm text-foreground"
+                  role="status"
+                  data-testid="pending-compliance-review-notice"
+                >
+                  <Clock className="mt-0.5 h-4 w-4 shrink-0 text-info" aria-hidden />
+                  <span>Your request is being reviewed for compliance. Pharmacists will be notified once approved.</span>
+                </div>
+              ) : request.status === "pending_fulfillment" ? (
+                <div
+                  className="mb-4 flex items-start gap-2 rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-sm text-foreground"
+                  role="status"
+                  data-testid="pending-fulfillment-notice"
+                >
+                  <Clock className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
+                  <span>{t("patient.detail.pendingFulfillment")}</span>
+                </div>
+              ) : null}
+              {responses.isLoading ? (
+                <p className="py-6 text-center text-sm text-muted-foreground">Loading…</p>
+              ) : responses.isError ? (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  Couldn&apos;t load responses.
+                </p>
+              ) : (
+                <RequestResponses
+                  request={request}
+                  responses={responses.data?.responses ?? []}
+                  acceptingResponseId={accept.isPending ? accept.variables?.responseId ?? null : null}
+                  onAccept={(r) => setAcceptTarget(r)}
+                />
+              )}
+            </CardContent>
+          </Card>
 
           <Card>
             <CardHeader>
@@ -341,55 +375,6 @@ export function PatientRequestDetailPage() {
               )}
             </CardContent>
           </Card>
-
-          {/* Responses */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-sm">
-                {t("patient.detail.responses")}
-                {responseCount > 0 ? (
-                  <span className="ml-2 text-xs font-normal text-muted-foreground">
-                    ({responseCount})
-                  </span>
-                ) : null}
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {request.status === "pending_manual_review" ? (
-                <div
-                  className="mb-4 flex items-start gap-2 rounded-md border border-info/30 bg-info/5 px-3 py-2 text-sm text-foreground"
-                  role="status"
-                  data-testid="pending-manual-review-notice"
-                >
-                  <Clock className="mt-0.5 h-4 w-4 shrink-0 text-info" aria-hidden />
-                  <span>Your prescription is being reviewed by an admin. Pharmacists will be notified once approved.</span>
-                </div>
-              ) : request.status === "pending_fulfillment" ? (
-                <div
-                  className="mb-4 flex items-start gap-2 rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-sm text-foreground"
-                  role="status"
-                  data-testid="pending-fulfillment-notice"
-                >
-                  <Clock className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
-                  <span>{t("patient.detail.pendingFulfillment")}</span>
-                </div>
-              ) : null}
-              {responses.isLoading ? (
-                <p className="py-6 text-center text-sm text-muted-foreground">Loading…</p>
-              ) : responses.isError ? (
-                <p className="py-6 text-center text-sm text-muted-foreground">
-                  Couldn&apos;t load responses.
-                </p>
-              ) : (
-                <RequestResponses
-                  request={request}
-                  responses={responses.data?.responses ?? []}
-                  acceptingResponseId={accept.isPending ? accept.variables?.responseId ?? null : null}
-                  onAccept={(r) => setAcceptTarget(r)}
-                />
-              )}
-            </CardContent>
-          </Card>
         </div>
 
         {/* Right column: countdown + meta + timeline */}
@@ -408,6 +393,15 @@ export function PatientRequestDetailPage() {
                     An admin is reviewing your redacted prescription.
                   </span>
                 </div>
+              ) : request.status === "compliance_review_pending" ? (
+                <div className="flex flex-col gap-1">
+                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    Compliance review
+                  </span>
+                  <span className="text-sm text-foreground">
+                    Your request is being reviewed for compliance.
+                  </span>
+                </div>
               ) : (
                 <div className="flex flex-col gap-1">
                   <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -424,14 +418,9 @@ export function PatientRequestDetailPage() {
               <MetaRow icon={<Clock className="h-3.5 w-3.5" />} label={t("patient.detail.status")}>
                 {request.status === "active"
                   ? "Active"
-                  : request.status === "pending_manual_review"
+                  : request.status === "pending_manual_review" || request.status === "compliance_review_pending"
                     ? "Under review"
                     : request.status}
-              </MetaRow>
-              <MetaRow icon={<Timer className="h-3.5 w-3.5" />} label="Extensions">
-                {request.extension_count > 0
-                  ? t("patient.detail.extensions", { count: request.extension_count })
-                  : t("patient.detail.noExtensions")}
               </MetaRow>
             </CardContent>
           </Card>
@@ -449,15 +438,6 @@ export function PatientRequestDetailPage() {
       </div>
 
       {/* Confirmations */}
-      <ConfirmDialog
-        open={extendOpen}
-        onOpenChange={setExtendOpen}
-        title={t("patient.detail.extendConfirmTitle")}
-        description={t("patient.detail.extendConfirmBody")}
-        confirmLabel={t("patient.detail.extendConfirmCta")}
-        onConfirm={onConfirmExtend}
-        loading={extend.isPending}
-      />
       <ConfirmDialog
         open={cancelAcceptOpen}
         onOpenChange={setCancelAcceptOpen}
@@ -532,19 +512,21 @@ function CountdownBlock({
   return (
     <div
       className={cn(
-        "flex flex-col gap-1 rounded-lg p-3",
+        "flex flex-row items-center justify-between gap-2 rounded-lg p-3",
         expiredDeadline ? "bg-warning/10" : "bg-primary-50/50",
       )}
     >
-      <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <span className="shrink-0 text-sm font-medium uppercase tracking-wide text-muted-foreground">
         {t("patient.detail.expires")}
       </span>
-      <Countdown expiresAt={expiresAt} variant="verbose" className="text-base font-semibold" />
-      {expiredDeadline ? (
-        <span className="text-xs text-warning">
-          Time&apos;s up — responses are paused. Extend to reopen.
-        </span>
-      ) : null}
+      <div className="flex items-center gap-2">
+        <Countdown expiresAt={expiresAt} variant="verbose" className="text-sm font-medium" />
+        {expiredDeadline ? (
+          <span className="text-xs text-warning">
+            Time&apos;s up — responses are paused. Extend to reopen.
+          </span>
+        ) : null}
+      </div>
     </div>
   );
 }

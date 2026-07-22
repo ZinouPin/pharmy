@@ -3,10 +3,34 @@ import { dictionary as en } from "@/i18n/locales/en";
 
 export const dictionary: Dictionary = {
   ...en,
+  auth: {
+    ...en.auth,
+    register: {
+      ...en.auth.register,
+      passwordHint: "Au moins 8 caractères avec une majuscule, une minuscule et un chiffre.",
+    },
+    registerPharmacist: {
+      ...en.auth.registerPharmacist,
+      passwordHint: "Au moins 8 caractères avec une majuscule, une minuscule et un chiffre.",
+    },
+    validation: {
+      ...en.auth.validation,
+      passwordUppercase: "Au moins une majuscule",
+      passwordLowercase: "Au moins une minuscule",
+      passwordDigit: "Au moins un chiffre",
+    },
+  },
   patient: {
     ...en.patient,
     newRequest: {
       ...en.patient.newRequest,
+      processing: {
+        ...en.patient.newRequest.processing,
+        aiAnalyzing: "Analyse de votre ordonnance…",
+        aiVerifying: "Vérification de la conformité réglementaire…",
+        aiFinalizing: "Finalisation de votre demande…",
+        hint: "Cela prend généralement 10 à 30 secondes",
+      },
       redaction: {
         ...en.patient.newRequest.redaction,
         manualModeBanner:

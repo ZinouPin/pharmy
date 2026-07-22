@@ -446,6 +446,112 @@ class TestHistoryPagination:
         assert skipped[0]["id"] == all_[2]["id"]
 
 
+class TestResponseCount:
+    """GET /requests/me, /requests/history, /requests/{id} return `response_count`.
+
+    The count is a single batched COUNT(*) over the page's request IDs
+    (no N+1). Frontend renders it as the "X responses" pill on the list
+    card and the "(N)" badge on the detail page header. Privacy: it's
+    JUST a count — no pharmacy name / address / phone leaks into the
+    list response.
+    """
+
+    def _seed(self, client, db_session, n_pharmacists: int):
+        """Create a patient + request + n distinct pharmacist responses.
+
+        Returns (patient, patient_headers, request_id, pharmacist_headers_list).
+        """
+        create, login = _helpers(client, db_session)
+        pat = create("patient", "auto-")
+        hp = login(pat.phone)
+        rid = client.post(
+            "/requests",
+            headers=hp,
+            files=_png(),
+            data={"wilaya_codes": ["19"]},
+        ).json()["id"]
+        hh_list = []
+        for _ in range(n_pharmacists):
+            # Capture the user object directly from `create` — relying on
+            # `_latest` (ORDER BY created_at DESC) is unsafe because SQLite
+            # stores created_at with second precision; ties within the same
+            # second leave the order undefined and `_latest` can return a
+            # previous pharmacist, breaking the "distinct user per response"
+            # invariant this test relies on.
+            pharm = create("pharmacist", "auto-")
+            hh = login(pharm.phone)
+            hh_list.append(hh)
+            r = client.post(
+                f"/requests/{rid}/responses",
+                headers=hh,
+                json={"response_status": "YES"},
+            )
+            assert r.status_code == 201, (
+                f"pharmacist seed failed: {r.status_code} {r.text}"
+            )
+        return pat, hp, rid, hh_list
+
+    def test_me_response_count_zero_when_no_responses(
+        self, client, db_session
+    ):
+        _pat, hp, _rid, _hhs = self._seed(client, db_session, n_pharmacists=0)
+        body = client.get("/requests/me", headers=hp).json()
+        assert len(body) >= 1
+        assert body[0]["response_count"] == 0
+
+    def test_me_response_count_matches_pharmacy_responses(
+        self, client, db_session
+    ):
+        _pat, hp, rid, _hhs = self._seed(client, db_session, n_pharmacists=3)
+        body = client.get("/requests/me", headers=hp).json()
+        seeded = next(r for r in body if r["id"] == rid)
+        assert seeded["response_count"] == 3
+
+    def test_history_response_count(self, client, db_session):
+        import uuid as _uuid
+        from app.models.medication_request import MedicationRequest
+
+        pat, hp, rid, _hhs = self._seed(client, db_session, n_pharmacists=2)
+        # Force-fulfil so the request lands in history.
+        db_session.query(MedicationRequest).filter(
+            MedicationRequest.id == _uuid.UUID(rid)
+        ).update({"status": "fulfilled"})
+        db_session.commit()
+        body = client.get("/requests/history", headers=hp).json()
+        seeded = next(r for r in body if r["id"] == rid)
+        assert seeded["response_count"] == 2
+
+    def test_detail_response_count(self, client, db_session):
+        pat, hp, rid, _hhs = self._seed(client, db_session, n_pharmacists=1)
+        body = client.get(f"/requests/{rid}", headers=hp).json()
+        assert body["id"] == rid
+        assert body["response_count"] == 1
+
+    def test_other_patients_do_not_see_count_for_strangers_request(
+        self, client, db_session
+    ):
+        """Privacy boundary: a different patient must not be able to fetch
+        the detail of someone else's request — and the list endpoint is
+        per-patient so it never surfaces another patient's data.
+
+        The current router returns 403 (not 404) on an out-of-scope
+        request — both are valid choices; the codebase chose 403 to make
+        the owner check explicit. (See `get_for_patient` in
+        `medication_request_service.py`.)
+        """
+        _pat, _hp, rid, _hhs = self._seed(client, db_session, n_pharmacists=2)
+        # Second patient.
+        create, login = _helpers(client, db_session)
+        other = create("patient", "auto-")
+        h_other = login(other.phone)
+        # 403 on the detail (the other patient doesn't own it).
+        assert client.get(f"/requests/{rid}", headers=h_other).status_code == 403
+        # /me returns the second patient's own requests only (not the
+        # stranger's request), so the count never leaks.
+        body = client.get("/requests/me", headers=h_other).json()
+        assert all(r["id"] != rid for r in body)
+
+
 class TestPharmacistHistoryPagination:
     """GET /responses/history  (list_history_for_pharmacist)"""
 

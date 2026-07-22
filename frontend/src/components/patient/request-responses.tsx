@@ -155,7 +155,6 @@ export function RequestResponses({
               {/* Accept only for available responses, when the state machine allows. */}
               {available && !isAccepted && request.status === "active" ? (
                 <Button
-                  size="sm"
                   loading={acceptingResponseId === r.id}
                   onClick={() => onAccept(r)}
                   className="shrink-0"

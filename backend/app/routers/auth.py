@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.core.config import settings
 from app.core.netutil import get_client_ip, hash_client_ip
+from app.core.upload_validation import check_upload_size
 from app.database.session import get_db
 from app.models.user import User
 from app.schemas.token import Token
@@ -58,8 +59,21 @@ def _clear_refresh_cookie(response: Response) -> None:
 )
 def register(
     payload: UserRegister,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> UserRead:
+    # Rate limit registration per-IP and per-phone to prevent automated
+    # account creation DoS (audit P0-2). Mirrors the pharmacist-registration
+    # upload limiter pattern.
+    UploadRateLimiter(db).enforce(
+        UploadRateLimitConfig(
+            kind="registration",
+            limit=settings.REGISTRATION_RATE_LIMIT,
+            window_seconds=settings.REGISTRATION_RATE_WINDOW_SECONDS,
+        ),
+        ip_hash=hash_client_ip(get_client_ip(request)),
+        identifier=payload.phone,
+    )
     user = AuthService(db).register_user(payload)
     return UserRead.model_validate(user)
 
@@ -71,11 +85,11 @@ def register(
 )
 def register_pharmacist(
     request: Request,
-    name: str = Form(...),
+    name: str = Form(..., max_length=100),
     phone: str = Form(..., min_length=7, max_length=32),
     password: str = Form(..., min_length=8, max_length=255),
-    pharmacy_name: str = Form(...),
-    pharmacy_address: str = Form(...),
+    pharmacy_name: str = Form(..., max_length=200),
+    pharmacy_address: str = Form(..., max_length=300),
     wilaya_codes: list[str] = Form(..., min_length=1),
     proof_document: UploadFile = File(...),
     db: Session = Depends(get_db),
@@ -87,6 +101,7 @@ def register_pharmacist(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="A valid phone number is required.",
         )
+    check_upload_size(request, proof_document)
     UploadRateLimiter(db).enforce(
         UploadRateLimitConfig(
             kind="pharmacist_registration",
@@ -124,9 +139,14 @@ def login(
     access_token = service.create_access_token(user)
 
     refresh_svc = RefreshTokenService(db)
-    raw_refresh, _ = refresh_svc.issue_session(
-        user, user_agent=request.headers.get("user-agent")
-    )
+    # P2-2 fix: truncate the user-agent to fit the column. The DB column
+    # is String(512) — Postgres truncates with `value too long for type
+    # character varying(512)` on INSERT, returning a 500 to the client.
+    # SQLite silently truncates, masking the bug in tests. A 512-char
+    # UA is far longer than any real UA string; truncating has zero
+    # security impact.
+    ua = (request.headers.get("user-agent") or "")[:512]
+    raw_refresh, _ = refresh_svc.issue_session(user, user_agent=ua)
     _set_refresh_cookie(response, raw_refresh)
     db.commit()
 
@@ -149,9 +169,8 @@ def login_oauth(
     access_token = service.create_access_token(user)
 
     refresh_svc = RefreshTokenService(db)
-    raw_refresh, _ = refresh_svc.issue_session(
-        user, user_agent=request.headers.get("user-agent")
-    )
+    ua = (request.headers.get("user-agent") or "")[:512]
+    raw_refresh, _ = refresh_svc.issue_session(user, user_agent=ua)
     _set_refresh_cookie(response, raw_refresh)
     db.commit()
 
@@ -165,7 +184,7 @@ def refresh(
     db: Session = Depends(get_db),
 ) -> Token:
     """Exchange a refresh token (from HttpOnly cookie) for a new access token.
-    
+
     Rotates the refresh token: the old one is revoked and a new one is issued.
     On success, sets a fresh HttpOnly cookie with the new refresh token.
     """
@@ -182,9 +201,10 @@ def refresh(
         RefreshRateLimiter.check(ip_hash)
 
     refresh_svc = RefreshTokenService(db)
+    ua = (request.headers.get("user-agent") or "")[:512]
     try:
         access_token, _user, raw_new = refresh_svc.refresh_access_token(
-            raw_token, user_agent=request.headers.get("user-agent")
+            raw_token, user_agent=ua
         )
     except HTTPException:
         _clear_refresh_cookie(response)
@@ -194,6 +214,14 @@ def refresh(
     db.commit()
 
     return Token(access_token=access_token, token_type="bearer")
+
+
+@router.get("/me", response_model=UserRead)
+def get_me(
+    user: User = Depends(get_current_user),
+) -> UserRead:
+    """Return the current authenticated user (used by the frontend bootstrap)."""
+    return UserRead.model_validate(user)
 
 
 @router.post("/logout", status_code=status.HTTP_200_OK)

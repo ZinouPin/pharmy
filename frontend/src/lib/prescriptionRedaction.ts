@@ -46,7 +46,7 @@ export interface RedactionZone {
 }
 
 /** Vertical padding (in line-heights) added above/below each matched label. */
-const VPAD = 3.0;
+const VPAD = 1.5;
 
 /** Clamp a number to the inclusive range [lo, hi]. */
 export function clamp(v: number, lo: number, hi: number): number {
@@ -199,6 +199,14 @@ export function detectNameZones(
       matched.push({ word: w, kind: "fr" });
       consumed.add(idx);
     } else if (n === "patient" || n === "patiente" || n === "patients") {
+      matched.push({ word: w, kind: "fr" });
+      consumed.add(idx);
+    } else if (
+      n.startsWith("nomdumalade") ||
+      n.startsWith("nomdupatient") ||
+      n.startsWith("malade") ||
+      n.startsWith("patientmalade")
+    ) {
       matched.push({ word: w, kind: "fr" });
       consumed.add(idx);
     }

@@ -24,6 +24,7 @@ from app.core.storage import get_storage
 from app.models.medication_request import MedicationRequest
 from app.repositories.login_attempt_repository import LoginAttemptRepository
 from app.repositories.notification_repository import NotificationRepository
+from app.repositories.refresh_session_repository import RefreshSessionRepository
 from app.repositories.upload_attempt_repository import UploadAttemptRepository
 from app.services.audit_log_service import ENTITY_MEDICATION_REQUEST, AuditLogService
 
@@ -36,6 +37,7 @@ class RetentionService:
         self.attempts = LoginAttemptRepository(db)
         self.notifications = NotificationRepository(db)
         self.upload_attempts = UploadAttemptRepository(db)
+        self.refresh_sessions = RefreshSessionRepository(db)
         self.audit = AuditLogService(db)
 
     def run(self) -> dict:
@@ -49,6 +51,7 @@ class RetentionService:
             "login_attempts": 0,
             "notifications": 0,
             "upload_attempts": 0,
+            "refresh_sessions": 0,
             "prescription_images": 0,
         }
         try:
@@ -73,6 +76,14 @@ class RetentionService:
                 result["upload_attempts"] = (
                     self.upload_attempts.delete_older_than(cutoff)
                 )
+
+            if settings.REFRESH_SESSION_RETENTION_SECONDS > 0:
+                cutoff = now - timedelta(
+                    seconds=settings.REFRESH_SESSION_RETENTION_SECONDS
+                )
+                result["refresh_sessions"] = (
+                    self.refresh_sessions.delete_expired(cutoff)
+                )
             self.db.commit()
         except Exception:
             self.db.rollback()
@@ -84,10 +95,11 @@ class RetentionService:
         if any(result.values()):
             logger.info(
                 "retention cleanup: deleted %s login_attempts, %s notifications, "
-                "%s upload_attempts, %s prescription_images",
+                "%s upload_attempts, %s refresh_sessions, %s prescription_images",
                 result["login_attempts"],
                 result["notifications"],
                 result["upload_attempts"],
+                result["refresh_sessions"],
                 result["prescription_images"],
             )
         return result
@@ -105,6 +117,16 @@ class RetentionService:
         "request_image_expired"``) in its own savepoint. A bad row (orphan
         file, permission error, etc.) does not stop the sweep.
 
+        P1-2 fix: the previous implementation loaded every matching row into
+        memory in a single query with no LIMIT. At 1M users with a 24h
+        retention window, a multi-day backlog could be hundreds of thousands
+        of rows — OOM, long-running transactions, savepoint-exhaustion on
+        Postgres (`max_pred_locks_per_transaction`). We now loop in batches
+        of ``BATCH_SIZE`` and commit per batch, mirroring the pattern
+        elsewhere in the codebase (e.g. ``get_expired_active_requests``).
+        Each batch's commit is independent — a later batch failure preserves
+        the audit trail of earlier batches.
+
         Returns the number of files actually removed. Returns 0 when
         ``PRESCRIPTION_IMAGE_RETENTION_SECONDS == 0`` (explicit off-switch).
         """
@@ -112,55 +134,73 @@ class RetentionService:
         if retention <= 0:
             return 0
         cutoff = now - timedelta(seconds=retention)
-        # Find candidates: rows whose image_path is non-empty, file is older
-        # than the window, and the file still exists on disk.
-        candidates = (
-            self.db.query(MedicationRequest)
-            .filter(MedicationRequest.image_path != "")
-            .filter(MedicationRequest.image_path.isnot(None))
-            .filter(MedicationRequest.created_at < cutoff)
-            .all()
-        )
+        BATCH_SIZE = 500
         storage = get_storage()
         deleted = 0
-        for req in candidates:
-            key = req.image_path
-            if not key or not storage.exists(key):
-                continue
-            try:
-                storage.delete(key)
-            except Exception as exc:
-                logger.warning(
-                    "prescription image retention: failed to delete %s for "
-                    "request %s: %s",
-                    key, req.id, exc,
-                )
-                continue
-            # Audit each successful deletion in its own savepoint so a
-            # downstream failure can't roll back earlier wins.
-            try:
-                with self.db.begin_nested():
-                    self.audit.log_action(
-                        action="request_image_expired",
-                        entity_type=ENTITY_MEDICATION_REQUEST,
-                        actor_user_id=None,
-                        entity_id=req.id,
-                        details="Prescription image auto-deleted by retention sweep.",
+        # Outer loop: process rows in batches so a 1M-row backlog doesn't
+        # OOM the worker and doesn't hold a single transaction open for
+        # the whole sweep.
+        while True:
+            # P1-2 fix: bounded query — load only this batch's candidates.
+            # Re-query each iteration (no OFFSET — see below) so newly-
+            # created rows between iterations don't shift the window.
+            candidates = (
+                self.db.query(MedicationRequest.id, MedicationRequest.image_path)
+                .filter(MedicationRequest.image_path != "")
+                .filter(MedicationRequest.image_path.isnot(None))
+                .filter(MedicationRequest.created_at < cutoff)
+                .order_by(MedicationRequest.created_at.asc())
+                .limit(BATCH_SIZE)
+                .all()
+            )
+            if not candidates:
+                break
+            batch_deleted = 0
+            for req_id, key in candidates:
+                if not key or not storage.exists(key):
+                    continue
+                try:
+                    storage.delete(key)
+                except Exception as exc:
+                    logger.warning(
+                        "prescription image retention: failed to delete %s for "
+                        "request %s: %s",
+                        key, req_id, exc,
                     )
-            except Exception as exc:
-                logger.warning(
-                    "prescription image retention: failed to write audit row "
-                    "for request %s: %s",
-                    req.id, exc,
-                )
-            deleted += 1
-        if deleted:
-            try:
-                self.db.commit()
-            except Exception as exc:
-                logger.warning(
-                    "prescription image retention: commit failed after %s "
-                    "deletions: %s", deleted, exc,
-                )
-                self.db.rollback()
+                    continue
+                # Audit each successful deletion in its own savepoint so a
+                # downstream failure can't roll back earlier wins.
+                try:
+                    with self.db.begin_nested():
+                        self.audit.log_action(
+                            action="request_image_expired",
+                            entity_type=ENTITY_MEDICATION_REQUEST,
+                            actor_user_id=None,
+                            entity_id=req_id,
+                            details="Prescription image auto-deleted by retention sweep.",
+                        )
+                except Exception as exc:
+                    logger.warning(
+                        "prescription image retention: failed to write audit row "
+                        "for request %s: %s",
+                        req_id, exc,
+                    )
+                batch_deleted += 1
+            # P1-2 fix: commit per batch. A later batch failure preserves
+            # the audit trail of earlier batches (and the on-disk deletes
+            # which are idempotent).
+            if batch_deleted:
+                try:
+                    self.db.commit()
+                except Exception as exc:
+                    logger.warning(
+                        "prescription image retention: commit failed after %s "
+                        "deletions: %s", batch_deleted, exc,
+                    )
+                    self.db.rollback()
+            deleted += batch_deleted
+            # If the batch came back smaller than BATCH_SIZE we have
+            # caught up; exit to avoid an infinite loop.
+            if len(candidates) < BATCH_SIZE:
+                break
         return deleted

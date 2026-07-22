@@ -299,6 +299,20 @@ def test_cancel_review_success(client, db_session):
     client.get(f"/admin/manual-reviews/{req.id}", headers=ha)
     r = client.post(f"/admin/manual-reviews/{req.id}/cancel-review", headers=ha)
     assert r.status_code == 200, r.text
+    # P1-1 regression: the lock must actually be released on the DB
+    # row. The previous implementation only flushed (no commit) and the
+    # session close rolled back the flush — the admin saw success but
+    # the lock was still held for 15 minutes, blocking both the
+    # cancelling admin and any other admin from taking over.
+    db_session.expire_all()
+    from app.models.medication_request import MedicationRequest
+
+    fresh = db_session.get(MedicationRequest, req.id)
+    assert fresh.manual_review_locked_by is None, (
+        "P1-1 regression: cancel-review returned 200 but the lock was "
+        "not released on the DB row (no commit)."
+    )
+    assert fresh.manual_review_lock_expires_at is None
 
 
 # --- approve ---

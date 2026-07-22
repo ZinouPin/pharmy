@@ -30,6 +30,10 @@ os.environ["SCHEDULER_EXPIRE_INTERVAL_SECONDS"] = "0"  # no in-process scheduler
 os.environ["UPLOAD_DIR"] = ""  # set per-test below via settings override
 os.environ["AI_PROVIDER"] = ""  # medication AI validation off by default
 os.environ["AI_API_KEY"] = ""
+os.environ["AI_MODEL"] = ""  # tests must not inherit dev .env model overrides
+os.environ["COMPLIANCE_AI_PROVIDER"] = ""  # compliance AI off by default
+os.environ["COMPLIANCE_AI_API_KEY"] = ""
+os.environ["COMPLIANCE_AI_MODEL"] = ""
 
 # Small brute-force limits so tests run fast.
 os.environ["LOGIN_MAX_IP_FAILURES"] = "10"
@@ -112,9 +116,16 @@ def client(db_session, upload_dir):
     app.dependency_overrides[_deps.get_db] = _override_get_db
     # get_db is also imported indirectly into routers via app.database.session
     app.dependency_overrides[_session_mod.get_db] = _override_get_db
+    # P1-3 test compatibility: run background tasks (notification fan-out)
+    # synchronously on the request thread, so the test's session is used.
+    # In production the daemon thread is the whole point of the P1-3 fix
+    # (avoids blocking the request thread on N SSE publishes).
+    from app.tasks import background as _background
+    _background.set_run_synchronously(True)
     from fastapi.testclient import TestClient
     with TestClient(app) as c:
         yield c
+    _background.set_run_synchronously(False)
     app.dependency_overrides.clear()
 
 

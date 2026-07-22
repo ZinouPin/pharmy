@@ -18,7 +18,6 @@ from app.services.cache_service import cache, KEY_DASHBOARD_STATS
 from app.services.medication_request_service import (
     ALLOWED_IMAGE_EXTS,
     ALLOWED_IMAGE_TYPES,
-    MAX_IMAGE_BYTES,
     NEW_REQUEST_MESSAGE,
     NEW_REQUEST_TITLE,
     UPLOAD_SUBDIR,
@@ -324,7 +323,7 @@ class ManualReviewService:
         self.db.flush()
 
         # Audit
-        self.audit.log_action(
+        self.audit.log_action_and_publish(
             action="manual_review_approved",
             entity_type=ENTITY_MEDICATION_REQUEST,
             actor_user_id=admin.id,
@@ -446,7 +445,7 @@ class ManualReviewService:
         # Notify the patient BEFORE the row is gone (we still have the
         # patient_id).
         patient_id = request.patient_id
-        self.audit.log_action(
+        self.audit.log_action_and_publish(
             action="manual_review_rejected",
             entity_type=ENTITY_MEDICATION_REQUEST,
             actor_user_id=admin.id,
@@ -502,7 +501,7 @@ class ManualReviewService:
 
             # Bulk-expire: write one batch audit row and fan out per
             # patient notification for best-effort UX.
-            self.audit.log_action(
+            self.audit.log_action_and_publish(
                 action="manual_review_expired",
                 entity_type=ENTITY_MEDICATION_REQUEST,
                 actor_user_id=None,  # system event

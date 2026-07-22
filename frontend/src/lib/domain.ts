@@ -42,6 +42,11 @@ export const REQUEST_STATUS_META: Record<
     tone: "info",
     icon: "clock",
   },
+  compliance_review_pending: {
+    label: "Under review",
+    tone: "info",
+    icon: "clock",
+  },
 };
 
 export const USER_ROLE_LABEL: Record<UserRole, string> = {
@@ -108,7 +113,8 @@ export interface NavItem {
     | "user-check"
     | "bar-chart"
     | "building"
-    | "eye";
+    | "eye"
+    | "shield-check";
   badgeKey?: "unread" | "pending";
 }
 
@@ -128,9 +134,11 @@ export const ROLE_NAV: Record<UserRole, NavItem[]> = {
   ],
   admin: [
     { label: "Dashboard", to: "/admin", icon: "home" },
+    { label: "Operations", to: "/admin/operations", icon: "bar-chart" },
     { label: "Approvals", to: "/admin/approvals", icon: "user-check", badgeKey: "pending" },
     { label: "Pharmacies", to: "/admin/pharmacies", icon: "building" },
     { label: "Reviews", to: "/admin/manual-reviews", icon: "eye" },
+    { label: "Compliance", to: "/admin/compliance-reviews", icon: "shield-check" },
     { label: "Users", to: "/admin/users", icon: "users" },
     { label: "Audit", to: "/admin/audit", icon: "scroll" },
     { label: "System", to: "/admin/system", icon: "shield" },

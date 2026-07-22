@@ -87,14 +87,17 @@ class AdminService:
             approved_manual_reviews=_count_audit_action("manual_review_approved"),
             rejected_manual_reviews=_count_audit_action("manual_review_rejected"),
             expired_manual_reviews=_count_audit_action("manual_review_expired"),
+            pending_compliance_reviews=self.request_repo.count_global_by_status("compliance_review_pending"),
         )
         cache.set_json(KEY_DASHBOARD_STATS, stats.model_dump(), ttl=60)
         return stats
 
     # --- pending pharmacists ---
 
-    def get_pending_pharmacists(self) -> list[PendingPharmacistRead]:
-        rows = self.profile_repo.list_pending_pharmacists()
+    def get_pending_pharmacists(
+        self, limit: int = 100, offset: int = 0
+    ) -> list[PendingPharmacistRead]:
+        rows = self.profile_repo.list_pending_pharmacists(limit=limit, offset=offset)
         return [
             PendingPharmacistRead(
                 user_id=user.id,
@@ -537,8 +540,13 @@ class AdminService:
             entity_type=ENTITY_USER,
             actor_user_id=actor.id,
             entity_id=uid,
+            # P1-5 fix: do NOT embed the phone in the audit detail. The
+            # AI Constitution prohibits PII in durable audit logs. The
+            # user's id is on the row as entity_id; recording the phone
+            # here would re-create the PII in a never-purged log after
+            # the user row itself is gone.
             details=(
-                f"User (role={user.role}, phone={user.phone}) deleted by admin. "
+                f"User (role={user.role}) deleted by admin. "
                 f"Cascaded: {impact.medication_requests} requests, "
                 f"{impact.pharmacy_responses} responses, "
                 f"{impact.notifications} notifications, "

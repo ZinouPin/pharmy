@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 from typing import Iterable
 
 from fastapi import Depends, HTTPException, status
@@ -24,6 +25,8 @@ def _build_cached_user(user_id: str, cached: dict) -> User:
     auth checks (role, status, token_version) and never for password
     verification.
     """
+    created_at_str = cached.get("created_at")
+    created_at = datetime.fromisoformat(created_at_str) if created_at_str else None
     return User(
         id=uuid.UUID(user_id) if user_id else uuid.uuid4(),
         token_version=cached.get("token_version", 0),
@@ -32,6 +35,7 @@ def _build_cached_user(user_id: str, cached: dict) -> User:
         phone=cached.get("phone", ""),
         name=cached.get("name", ""),
         password_hash="",
+        created_at=created_at,
     )
 
 
@@ -82,7 +86,12 @@ def revalidate_user_auth(user_id: str, token_ver: int, db: Session) -> tuple[boo
     # suspend / logout-all we're now detecting, so this is best-effort).
     cache.set_user_auth(
         user_id,
-        {**info, "phone": user.phone, "name": user.name},
+        {
+            **info,
+            "phone": user.phone,
+            "name": user.name,
+            "created_at": user.created_at.isoformat() if user.created_at else None,
+        },
     )
     return (reason is None, reason or "")
 
@@ -158,7 +167,12 @@ def get_current_user(
     # Populate cache for subsequent requests.
     cache.set_user_auth(
         user_id,
-        {**info, "phone": user.phone, "name": user.name},
+        {
+            **info,
+            "phone": user.phone,
+            "name": user.name,
+            "created_at": user.created_at.isoformat() if user.created_at else None,
+        },
     )
     # Phase F9 Part 2: bind the authenticated user_id to the per-request
     # ContextVar. See the cache-hit branch above for the rationale.

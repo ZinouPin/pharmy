@@ -93,6 +93,9 @@ const PharmacistAnalyticsPage = lazy(() =>
 const AdminDashboardPage = lazy(() =>
   import("@/pages/admin/dashboard").then((m) => ({ default: m.AdminDashboardPage })),
 );
+const AdminOperationsPage = lazy(() =>
+  import("@/pages/admin/operations").then((m) => ({ default: m.AdminOperationsPage })),
+);
 
 /** Suspense boundary for lazy route elements. */
 function RouteSuspense({ children }: { children: React.ReactNode }) {
@@ -347,8 +350,17 @@ const routes: RouteObject[] = [
         ),
       },
       { path: "approvals", element: <AdminPage pick={(m) => m.AdminApprovalsPage} /> },
+      { path: "operations", element: (
+          <RouteSuspense>
+            <AdminOperationsPage />
+          </RouteSuspense>
+        ),
+      },
+      { path: "operations/:requestId", element: <AdminPage pick={(m) => m.AdminOperationsRequestDetailPage} /> },
       { path: "manual-reviews", element: <AdminPage pick={(m) => m.AdminManualReviewsListPage} /> },
       { path: "manual-reviews/:reviewId", element: <AdminPage pick={(m) => m.AdminManualReviewDetailPage} /> },
+      { path: "compliance-reviews", element: <AdminPage pick={(m) => m.AdminComplianceReviewsListPage} /> },
+      { path: "compliance-reviews/:reviewId", element: <AdminPage pick={(m) => m.AdminComplianceReviewDetailPage} /> },
       { path: "pharmacies", element: <AdminPage pick={(m) => m.AdminPharmaciesPage} /> },
       { path: "users", element: <AdminPage pick={(m) => m.AdminUsersPage} /> },
       { path: "audit", element: <AdminPage pick={(m) => m.AdminAuditPage} /> },

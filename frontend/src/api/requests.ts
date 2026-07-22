@@ -92,6 +92,8 @@ export const requestsApi = {
     wilaya_codes: string[];
     onProgress?: (progress: UploadProgress) => void;
     signal?: AbortSignal;
+    /** Override the axios timeout (ms). Defaults to the global 20s. */
+    timeout?: number;
   }): UploadHandle<MedicationRequestRead> {
     return uploadFile<MedicationRequestRead>({
       url: "/requests",
@@ -113,6 +115,7 @@ export const requestsApi = {
       },
       onProgress: payload.onProgress,
       signal: payload.signal,
+      timeout: payload.timeout,
     });
   },
 

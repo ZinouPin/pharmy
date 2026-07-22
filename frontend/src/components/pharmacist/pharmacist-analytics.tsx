@@ -95,11 +95,16 @@ export function PharmacistAnalyticsView({ analytics }: PharmacistAnalyticsViewPr
       <section aria-label="Response summary" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {cards.map((c) => (
           <Card key={c.key}>
-            <CardContent className="flex flex-col gap-2 p-4">
-              <span className={cn("flex h-9 w-9 items-center justify-center rounded-full", c.ring)}>
-                <c.icon className={cn("h-4 w-4", c.tone)} aria-hidden />
+            <CardContent className="flex flex-col gap-3 p-5">
+              <span
+                className={cn(
+                  "flex h-20 w-full items-center justify-center rounded-xl",
+                  c.ring,
+                )}
+              >
+                <c.icon className={cn("h-10 w-10", c.tone)} aria-hidden />
               </span>
-              <span className="text-2xl font-bold tabular-nums leading-none sm:text-3xl">
+              <span className="text-3xl font-bold tabular-nums leading-none sm:text-4xl">
                 {c.value}
               </span>
               <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">

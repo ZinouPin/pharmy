@@ -194,7 +194,7 @@ class S3Storage:
             kwargs["aws_access_key_id"] = os.environ["S3_ACCESS_KEY_ID"]
             kwargs["aws_secret_access_key"] = os.environ["S3_SECRET_ACCESS_KEY"]
 
-        self._client = boto3.client("s3", config=Config(retries={"max_attempts": 3}))
+        self._client = boto3.client("s3", **kwargs, config=Config(retries={"max_attempts": 3}))
         self._bucket = os.environ.get("S3_BUCKET", "")
 
     def save(self, subdir: str, filename: str, source_path: str) -> str:

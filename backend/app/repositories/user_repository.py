@@ -175,3 +175,49 @@ class UserRepository:
             .scalar()
             or 0
         )
+
+    # --- admin operations dashboard (F10) ---
+
+    def count_active_pharmacists(self, now=None) -> int:
+        """Approved pharmacists that are not currently locked out.
+
+        Drives the "Active Pharmacists" health card. Excludes
+        suspended/rejected/pending pharmacists AND anyone whose
+        ``locked_until`` is still in the future. ``now`` is overridable
+        for tests.
+        """
+        from datetime import datetime, timezone
+
+        if now is None:
+            now = datetime.now(timezone.utc)
+        return (
+            self.db.query(func.count(User.id))
+            .filter(
+                User.role == "pharmacist",
+                User.status == "approved",
+                (User.locked_until.is_(None)) | (User.locked_until <= now),
+            )
+            .scalar()
+            or 0
+        )
+
+    def count_active_users(self) -> int:
+        """Active patient + approved-pharmacist accounts.
+
+        A "best effort" view of currently usable accounts (admins
+        bypass the maintenance gate so they're not counted here).
+        Patient accounts with ``status='suspended'`` are excluded.
+        """
+        return (
+            self.db.query(func.count(User.id))
+            .filter(
+                (
+                    (User.role == "patient") & (User.status == "active")
+                )
+                | (
+                    (User.role == "pharmacist") & (User.status == "approved")
+                )
+            )
+            .scalar()
+            or 0
+        )

@@ -1,9 +1,8 @@
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_approved_pharmacist, get_current_patient, require_patient_write, require_pharmacist_write
-from app.api.http_cache import check_304, tag_response
 from app.database.session import get_db
 from app.models.user import User
 from app.schemas.medication_request import MedicationRequestRead
@@ -23,7 +22,6 @@ router = APIRouter(prefix="/responses", tags=["pharmacy-responses"])
     response_model=list[MedicationRequestRead],
 )
 def list_response_history(
-    request: Request,
     response: Response,
     skip: int = Query(0, ge=0, description="Number of results to skip"),
     limit: int = Query(100, ge=1, le=100, description="Maximum number of results to return"),
@@ -32,10 +30,8 @@ def list_response_history(
 ) -> list[MedicationRequestRead]:
     """Pharmacist history: medication requests this pharmacist responded to,
     regardless of request status, newest first."""
+    response.headers["Cache-Control"] = "no-store"
     items = MedicationRequestService(db).get_pharmacist_history(pharmacist, skip=skip, limit=limit)
-    if cached := check_304(request, items):
-        return cached
-    tag_response(response, items)
     return [MedicationRequestRead.model_validate(r) for r in items]
 
 

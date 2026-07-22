@@ -243,11 +243,17 @@ class AuthService:
             self._record_attempt(
                 ip_hash=ip_hash, identifier=phone, success=False, user=user
             )
+            # P1-5 fix: do NOT embed the phone in the audit detail. The
+            # AI Constitution prohibits PII in durable audit logs
+            # (audit_logs is never purged and is exposed via
+            # /admin/audit-logs). The login_attempts table already has
+            # the identifier in its own column for cross-reference; the
+            # audit row records only the structured fact.
             self._audit(
                 action="login_failed",
                 actor_user_id=None,
                 entity_id=user.id if user is not None else None,
-                details=f"Failed login for {phone}",
+                details="Failed login attempt.",
             )
             # 5. If this failure trips the phone limit, lock the account.
             if user is not None:
@@ -289,12 +295,19 @@ class AuthService:
             self._record_attempt(
                 ip_hash=ip_hash, identifier=phone, success=False, user=user
             )
+            # P1-5 fix: do NOT embed the phone in the audit detail. The
+            # user's id is already on the row as entity_id; the phone
+            # never needs to be re-recorded in audit_logs (and would
+            # violate the AI Constitution's "PII in logs is a privacy
+            # incident" rule).
             self._audit(
                 action="login_denied_non_approved_pharmacist",
                 actor_user_id=None,
                 entity_id=user.id,
-                details=f"Denied login for non-approved pharmacist {phone} "
-                        f"(status={user.status}).",
+                details=(
+                    f"Denied login for non-approved pharmacist "
+                    f"(status={user.status})."
+                ),
             )
             self.db.commit()
             raise HTTPException(
@@ -314,11 +327,14 @@ class AuthService:
         # attempts in the window are no longer attack evidence — they must not
         # count toward a future lockout (defeats the priming DoS).
         self.attempts.clear_failures_for_identifier(phone)
+        # P1-5 fix: do NOT embed the phone in the audit detail. The user's
+        # id is the durable cross-reference; the phone would be PII in a
+        # never-purged log.
         self._audit(
             action="login_success",
             actor_user_id=user.id,
             entity_id=user.id,
-            details=f"Successful login for {phone}",
+            details="Successful login.",
         )
         self.db.commit()
         return user
@@ -354,5 +370,4 @@ class AuthService:
             entity_id=user.id,
             details="User invalidated all active sessions (logout-all).",
         )
-        self.db.commit()
         return updated

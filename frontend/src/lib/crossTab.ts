@@ -248,8 +248,17 @@ export function useCrossTabInvalidator(queryClient?: QueryClient): void {
       // keys at once are passed as separate calls so each scoped refetch
       // runs independently (cheaper if some keys are stale and others are
       // disabled — TanStack Query handles the rest).
+      //
+      // Every key the bus emits is designed to be a PREFIX in spirit
+      // (e.g. `keys.requests.all` is `["requests"]` and must cascade to
+      // mine / history / detail / responses on the sibling tab; bare
+      // exact-match keys like `keys.notifications.unreadCount()` have no
+      // children so prefix-match is a no-op for them). React Query v5
+      // defaults `invalidateQueries` to `exact: true`, which would match
+      // NO query for the prefix keys. We pass `exact: false` so prefix
+      // keys cascade; exact keys behave identically (no children to match).
       for (const key of data.keys) {
-        void target.invalidateQueries({ queryKey: key as unknown[] });
+        void target.invalidateQueries({ queryKey: key as unknown[], exact: false });
       }
     };
 

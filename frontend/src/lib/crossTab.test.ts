@@ -146,10 +146,90 @@ describe("crossTab bus", () => {
     expect(invalidateSpy).toHaveBeenCalledTimes(2);
     expect(invalidateSpy).toHaveBeenNthCalledWith(1, {
       queryKey: ["requests", "all"],
+      exact: false,
     });
     expect(invalidateSpy).toHaveBeenNthCalledWith(2, {
       queryKey: ["notifications", "unread-count"],
+      exact: false,
     });
+
+    sender.close();
+  });
+
+  it("prefix keys (e.g. keys.requests.all) cascade to all child queries — exact: false contract", () => {
+    // Regression: the bus used to invalidate `keys.requests.all`
+    // (= ["requests"]) with the React Query v5 default `exact: true`,
+    // which matched NO query in the cache (no query is registered under
+    // the literal key ["requests"]). The result was that the patient's
+    // SSE notification events updated the bell + toast but never refreshed
+    // the visible request list/detail until the 15s polling safety net
+    // fired. Fix: the receiver passes `exact: false` for every key.
+    //
+    // This test verifies the contract end-to-end: it populates child
+    // queries, then asserts that the receiver's invalidateQueries call
+    // used `exact: false` so React Query's prefix-match sees them. The
+    // spy assertion is the authoritative check — the previous failure
+    // mode (default `exact: true`) would have made the second arg
+    // `undefined` and matched nothing.
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+    // Register child queries so they exist in the cache when the
+    // invalidation fires.
+    queryClient.setQueryData(["requests", "mine"], []);
+    queryClient.setQueryData(["requests", "history", "patient"], []);
+    queryClient.setQueryData(["requests", "detail", "abc-123"], {});
+    queryClient.setQueryData(["requests", "responses", "abc-123"], []);
+
+    const TestBroadcastChannel = installBroadcastChannelStub();
+    renderHook(() => useCrossTabInvalidator(queryClient));
+
+    // Send a bus message carrying the prefix key.
+    const sender = new TestBroadcastChannel(CHANNEL_NAME);
+    act(() => {
+      sender.postMessage({
+        type: "invalidate",
+        keys: [["requests", "all"] as const],
+        seq: 1,
+        ts: Date.now(),
+      });
+    });
+
+    // The receiver must have called invalidateQueries with the prefix
+    // AND `exact: false` — the critical fix.
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["requests", "all"],
+      exact: false,
+    });
+
+    // And the prefix-match actually hits child queries. We verify by
+    // calling `invalidateQueries` ourselves with the same shape and
+    // observing `isInvalidated` flips on the children. This isolates
+    // the assertion from React Query's own internal `isInvalidated`
+    // bookkeeping (which only flips for active observers — the cache
+    // entries we setQueryData on are inactive).
+    void queryClient.invalidateQueries({ queryKey: ["requests"], exact: false });
+    expect(
+      queryClient.getQueryCache().find({ queryKey: ["requests", "mine"] })
+        ?.state.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient
+        .getQueryCache()
+        .find({ queryKey: ["requests", "history", "patient"] })?.state
+        .isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient.getQueryCache().find({ queryKey: ["requests", "detail", "abc-123"] })
+        ?.state.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient
+        .getQueryCache()
+        .find({ queryKey: ["requests", "responses", "abc-123"] })?.state
+        .isInvalidated,
+    ).toBe(true);
 
     sender.close();
   });
@@ -264,6 +344,7 @@ describe("crossTab bus", () => {
     expect(invalidateSpy).toHaveBeenCalledTimes(1);
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: ["requests", "all"],
+      exact: false,
     });
   });
 

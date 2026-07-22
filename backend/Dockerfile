@@ -88,12 +88,13 @@ USER app
 
 EXPOSE 8000
 
-# Health/liveness: 3s startup, 30s interval, 3s timeout, 3 retries before
-# the orchestrator restarts the container. Uses /health/live (process+scheduler)
-# NOT /health/ready (DB) so a DB outage does NOT kill the pod — that is the
-# load balancer's decision via /health/ready.
+# Health/readiness: 10s startup, 30s interval, 3s timeout, 3 retries before
+# the orchestrator restarts the container. Uses /health/ready (DB + migrations +
+# scheduler) so a container that cannot serve requests is restarted.
+# Using /health/live would let a container with a dead DB connection stay
+# "healthy" from Docker's perspective while returning 500 for every request.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-    CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2).read()" || exit 1
+    CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2).read()" || exit 1
 
 # Phase F9 Part 6: tini as PID 1 (signal forwarding + zombie reaping).
 # Phase F9.2: the entrypoint shim runs under tini to resolve Docker secrets

@@ -138,23 +138,22 @@ export function PharmacistFeedPage() {
 
       {/* Search + filters */}
       <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
-        <div className="relative">
-          <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden
-          />
-          <Input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") applyFilters();
-            }}
-            placeholder={t("pharmacist.feed.searchPlaceholder")}
-            className="pl-9"
-            aria-label={t("pharmacist.feed.searchPlaceholder")}
-          />
-        </div>
+        {/* w-full on the wrapper so the Input's flex container spans the
+            full available width — without it the wrapper shrinks to its
+            content (icon + input) and the search bar would be narrow. */}
+        <Input
+          type="search"
+          size="md"
+          className="w-full"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") applyFilters();
+          }}
+          placeholder={t("pharmacist.feed.searchPlaceholder")}
+          aria-label={t("pharmacist.feed.searchPlaceholder")}
+          startIcon={<Search className="h-5 w-5" />}
+        />
 
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
@@ -194,7 +193,7 @@ export function PharmacistFeedPage() {
         </div>
 
         <div className="flex gap-2">
-          <Button size="sm" onClick={applyFilters}>
+          <Button size="lg" onClick={applyFilters}>
             {t("pharmacist.feed.applyFilters")}
           </Button>
           {hasFilters ? (

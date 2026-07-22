@@ -35,14 +35,16 @@ def get_client_ip(request: Request) -> str | None:
 def hash_client_ip(client_ip: str | None) -> str | None:
     """Return a salted SHA-256 hex digest of the client IP, or None.
 
-    The raw IP is never persisted at rest. The salt (JWT_SECRET_KEY) binds the
-    hash to this deployment so a dump of the login_attempts table cannot be
-    correlated across installations or reversed via rainbow tables for IPv4
-    (only ~4.3B possible IPv4 addresses).
+    The raw IP is never persisted at rest.  The salt is the dedicated
+    ``IP_HASH_SALT`` setting (or ``JWT_SECRET_KEY`` as a fallback for
+    backward compatibility).  A distinct salt means rotating the JWT secret
+    does NOT invalidate stored rate-limit IP hashes.  New deployments
+    SHOULD set ``IP_HASH_SALT`` to a unique random value.
     """
     if not client_ip:
         return None
+    salt = settings.IP_HASH_SALT or settings.JWT_SECRET_KEY
     digest = hashlib.sha256(
-        (settings.JWT_SECRET_KEY + "|" + client_ip).encode("utf-8")
+        (salt + "|" + client_ip).encode("utf-8")
     ).hexdigest()
     return digest
