@@ -13,7 +13,7 @@
 # =============================================================================
 # Stage 1 — builder : install pip dependencies
 # =============================================================================
-FROM python:3.11-slim AS builder
+FROM python:3.14-slim AS builder
 
 ENV PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
@@ -29,7 +29,7 @@ RUN pip install --no-cache-dir --upgrade pip==25.1.1 \
 # =============================================================================
 # Stage 2 — runtime : minimal production image
 # =============================================================================
-FROM python:3.11-slim AS runtime
+FROM python:3.14-slim AS runtime
 
 # Python runtime hygiene: no .pyc writes, unbuffered stdio (logs land instantly).
 ENV PYTHONDONTWRITEBYTECODE=1 \
