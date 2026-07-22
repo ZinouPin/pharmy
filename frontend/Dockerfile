@@ -15,7 +15,7 @@
 # =============================================================================
 # Stage 1 — builder : install npm deps + run vite build
 # =============================================================================
-FROM node:22-alpine AS builder
+FROM node:26-alpine AS builder
 
 ENV NPM_CONFIG_UPDATE_NOTIFIER=false \
     CI=true
