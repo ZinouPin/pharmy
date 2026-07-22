@@ -2,7 +2,7 @@ import { AppShell } from "@/layouts/app-shell";
 
 /** Patient chrome — bottom tabs (mobile) + sidebar (desktop). */
 export function PatientLayout() {
-  return <AppShell navRole="patient" />;
+  return <AppShell navRole="patient" size="xl" />;
 }
 
 /** Pharmacist chrome. Same shell; nav differs by role. */

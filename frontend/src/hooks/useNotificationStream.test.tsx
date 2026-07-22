@@ -8,6 +8,7 @@ import { tokenStore } from "@/auth/tokenStore";
 import { sessionExpiry } from "@/auth/sessionExpiry";
 import { useNotificationStream } from "@/hooks/useNotificationStream";
 import type { AuthUser } from "@/types/domain";
+import { toast } from "sonner";
 
 /**
  * useNotificationStream (F7) — the bridge that consumes the backend SSE
@@ -134,6 +135,8 @@ describe("useNotificationStream (F7 SSE hardening)", () => {
     openSseStreamSpy.mockReset();
     openSseStreamSpy.mockReturnValue(handle);
     tokenStore.set("test-token-abc");
+    vi.mocked(toast.success).mockReset();
+    vi.mocked(toast.error).mockReset();
   });
 
   afterEach(() => {
@@ -178,6 +181,15 @@ describe("useNotificationStream (F7 SSE hardening)", () => {
     client.setQueryData(keys.notifications.list(15, 0), [
       { id: "n-1", type: "x", title: "old", message: "old msg", is_read: false, created_at: "2026-01-01T00:00:00Z" },
     ]);
+    // Seed the request caches we expect the SSE invalidation to cascade to.
+    // Without `exact: false` on `keys.requests.all`, these would NOT be
+    // marked invalidated (default `exact: true` matches the literal key
+    // ["requests"] which doesn't exist in the cache).
+    client.setQueryData(keys.requests.mine(), []);
+    client.setQueryData(keys.requests.detail("abc-123"), {});
+    client.setQueryData(keys.requests.responses("abc-123"), []);
+
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
 
     const { unmount } = renderHook(() => useNotificationStream(), {
       wrapper: wrapper(client),
@@ -188,9 +200,9 @@ describe("useNotificationStream (F7 SSE hardening)", () => {
       type: "notification",
       payload: {
         id: "n-2",
-        type: "new_request",
-        title: "New request",
-        message: "Pharmacy responded",
+        type: "response_received",
+        title: "Medication Available",
+        message: "A pharmacy responded YES to your request.",
         is_read: false,
         created_at: "2026-06-01T00:00:00Z",
       },
@@ -209,6 +221,24 @@ describe("useNotificationStream (F7 SSE hardening)", () => {
     const list = client.getQueryData<unknown[]>(keys.notifications.list(15, 0))!;
     expect(list).toHaveLength(2);
     expect((list[0] as { id: string }).id).toBe("n-2");
+
+    // Regression pin: the SSE notification must invalidate the request
+    // caches with `exact: false` so the prefix `keys.requests.all` cascades
+    // to every `["requests", *]` query. The default `exact: true` is a
+    // silent no-op (no query is registered under the literal key
+    // ["requests"]) and is the reason the patient list/detail felt stale
+    // until the 15s polling safety net fired.
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: keys.requests.all,
+      exact: false,
+    });
+    // And the cascade must reach the seeded child queries.
+    await waitFor(() => {
+      expect(client.getQueryState(keys.requests.mine())?.isInvalidated).toBe(true);
+    });
+    expect(client.getQueryState(keys.requests.detail("abc-123"))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(keys.requests.responses("abc-123"))?.isInvalidated).toBe(true);
+
     unmount();
   });
 
@@ -249,5 +279,161 @@ describe("useNotificationStream (F7 SSE hardening)", () => {
 
     expect(handle.closed).toBe(true);
     unmount();
+  });
+
+  describe("SSE reconnect + gap toast", () => {
+    it("reconnects when the stream drops after a successful connection", async () => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const { unmount } = renderHook(() => useNotificationStream(), {
+        wrapper: wrapper(client),
+      });
+      await waitFor(() => expect(openSseStreamSpy).toHaveBeenCalledTimes(1));
+
+      // Simulate a successful connection
+      act(() => {
+        emit(handle, "connected", JSON.stringify({ type: "connected" }));
+      });
+
+      // The spy should return a new handle on reconnect
+      const secondHandle = makeFakeHandle();
+      openSseStreamSpy.mockReturnValue(secondHandle);
+
+      // Close the handle to trigger done.finally → scheduleReconnect
+      act(() => {
+        handle.close();
+      });
+
+      // Wait for the backoff delay (~1–2s) + reconnect
+      await waitFor(
+        () => {
+          expect(openSseStreamSpy).toHaveBeenCalledTimes(2);
+        },
+        { timeout: 5000 },
+      );
+      expect(secondHandle.closed).toBe(false);
+      unmount();
+    });
+
+    it("does not reconnect if the stream never connected", async () => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const { unmount } = renderHook(() => useNotificationStream(), {
+        wrapper: wrapper(client),
+      });
+      await waitFor(() => expect(openSseStreamSpy).toHaveBeenCalledTimes(1));
+
+      // Close without ever sending 'connected' — hadConnectedRef is false
+      act(() => {
+        handle.close();
+      });
+
+      // Give it time — should NOT reconnect
+      await new Promise((r) => setTimeout(r, 100));
+      expect(openSseStreamSpy).toHaveBeenCalledTimes(1);
+      unmount();
+    });
+
+    it("shows 'while you were away' toast when notifications arrived during disconnect", async () => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const { unmount } = renderHook(() => useNotificationStream(), {
+        wrapper: wrapper(client),
+      });
+      await waitFor(() => expect(openSseStreamSpy).toHaveBeenCalledTimes(1));
+
+      // First, establish a successful connection
+      act(() => {
+        emit(handle, "connected", JSON.stringify({ type: "connected" }));
+      });
+
+      // Seed the notification cache with items newer than the "last seen" timestamp
+      const futureTime = Date.now() + 100_000;
+      const pastTime = Date.now() - 100_000;
+      client.setQueryData(keys.notifications.list(15, 0), [
+        {
+          id: "n-gap",
+          type: "new_request",
+          title: "Missed",
+          message: "Arrived while away",
+          is_read: false,
+          created_at: new Date(futureTime).toISOString(),
+        },
+        {
+          id: "n-old",
+          type: "new_request",
+          title: "Old",
+          message: "Already seen",
+          is_read: false,
+          created_at: new Date(pastTime).toISOString(),
+        },
+      ]);
+
+      // First notification updates lastSeenRef to the notification's timestamp
+      act(() => {
+        emit(
+          handle,
+          "notification",
+          JSON.stringify({
+            type: "notification",
+            payload: {
+              id: "n-seen",
+              type: "new_request",
+              title: "Seen",
+              message: "This one was seen",
+              is_read: false,
+              created_at: new Date(pastTime).toISOString(),
+            },
+          }),
+        );
+      });
+
+      // Simulate disconnect + reconnect
+      const secondHandle = makeFakeHandle();
+      openSseStreamSpy.mockReturnValue(secondHandle);
+      act(() => {
+        handle.close();
+      });
+
+      await waitFor(
+        () => {
+          expect(openSseStreamSpy).toHaveBeenCalledTimes(2);
+        },
+        { timeout: 5000 },
+      );
+
+      // Fire 'connected' on the new handle — should trigger gap count
+      const toastSuccess = (await import("sonner")).toast.success;
+      act(() => {
+        emit(secondHandle, "connected", JSON.stringify({ type: "connected" }));
+      });
+
+      // The toast should have been called with the gap-count message
+      await waitFor(() => {
+        expect(toastSuccess).toHaveBeenCalledWith(
+          "1 new notification while you were away",
+        );
+      });
+      unmount();
+    });
+
+    it("does not show gap toast on first-ever connect (lastSeenRef is 0)", async () => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const { unmount } = renderHook(() => useNotificationStream(), {
+        wrapper: wrapper(client),
+      });
+
+      await waitFor(() => expect(openSseStreamSpy).toHaveBeenCalled());
+      const toastSuccess = (await import("sonner")).toast.success;
+
+      // Fire connected without any prior notification (lastSeenRef stays 0)
+      act(() => {
+        emit(handle, "connected", JSON.stringify({ type: "connected" }));
+      });
+
+      // Small delay to let the hook process the event
+      await new Promise((r) => setTimeout(r, 50));
+      expect(toastSuccess).not.toHaveBeenCalledWith(
+        expect.stringContaining("new notification"),
+      );
+      unmount();
+    });
   });
 });

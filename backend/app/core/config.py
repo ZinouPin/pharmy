@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     REFRESH_COOKIE_NAME: str = "pharmy_refresh"
     REFRESH_COOKIE_SECURE: bool = True
     REFRESH_COOKIE_SAMESITE: str = "lax"
-    REFRESH_COOKIE_PATH: str = "/auth"
+    REFRESH_COOKIE_PATH: str = "/"
     # Refresh-token pepper: a dedicated HMAC key for SHA-256 hashing of refresh
     # tokens before storage. MUST be >= 32 chars in production. When left empty
     # (dev/test only), hash_refresh_token falls back to JWT_SECRET_KEY.
@@ -63,6 +63,13 @@ class Settings(BaseSettings):
     PHARMACIST_REG_UPLOAD_WINDOW_SECONDS: int = 3600
     # Purge upload_attempts rows older than this (seconds). 0 disables.
     UPLOAD_ATTEMPT_RETENTION_SECONDS: int = 24 * 3600  # 24 hours
+
+    # --- Registration rate limiting (audit P0-2) ---
+    # Per-(hashed-IP) and per-identifier sliding-window limit for the patient
+    # registration endpoint. Prevents automated account creation DoS. Mirrors
+    # the pharmacist-registration upload limiter pattern.
+    REGISTRATION_RATE_LIMIT: int = 5
+    REGISTRATION_RATE_WINDOW_SECONDS: int = 3600
 
     # --- Scheduler (Objective 7) ---
     # Run the request-expiration job every N seconds. Set to 0 to disable.
@@ -176,6 +183,27 @@ class Settings(BaseSettings):
     # for the Prometheus job definition in prometheus.yml.
     METRICS_PORT: int = 9090
 
+    # --- IP-hash salt for rate-limit IP anonymisation ---
+    # A dedicated HMAC salt for SHA-256 hashing of client IPs before storage.
+    # Using a value that is SEPARATE from JWT_SECRET_KEY means rotating the
+    # JWT secret does NOT invalidate stored rate-limit IP hashes.  Defaults
+    # to JWT_SECRET_KEY for backward compatibility in existing deployments,
+    # but production configs SHOULD set a distinct value.
+    IP_HASH_SALT: str = ""
+
+    # --- Refresh session retention ---
+    # Purge refresh_sessions rows whose expires_at is older than this (seconds).
+    # Default 31 days (1 day beyond the max token lifetime of 30). 0 disables.
+    REFRESH_SESSION_RETENTION_SECONDS: int = 31 * 24 * 3600  # 31 days
+
+    # --- Upload body size limit ---
+    # Maximum upload body size in bytes. Applies to both prescription images
+    # and pharmacist proof documents. Values larger than nginx's
+    # client_max_body_size (12m) are truncated before reaching the app.
+    # This is the application-level enforcement — always hit BEFORE the file
+    # is read into memory.
+    MAX_UPLOAD_SIZE: int = 10 * 1024 * 1024  # 10 MB
+
     # --- Medication-image AI validation (see AGENTS.md) ---
     # Provider selector for the medication-only AI validation step. Empty
     # (the default) disables validation: medication create requests are
@@ -190,10 +218,46 @@ class Settings(BaseSettings):
     #   gemini     -> "gemini-1.5-flash"
     #   openrouter -> "google/gemini-2.0-flash-001"
     AI_MODEL: str = ""
-    # Total request timeout (seconds) for one AI call. Keep generous — a
-    # 5 MB JPEG sent over a slow connection routinely takes a few seconds
-    # end-to-end.
-    AI_TIMEOUT_SECONDS: int = 30
+    # Total request timeout (seconds) for one AI call. Gemini 3.x Flash is a
+    # thinking model — it emits a "thought" step before the final model_output
+    # step, which adds ~5–30s of latency even on a healthy key. Under Google
+    # load it can approach the upper bound of this window. 90s gives the
+    # thinking pass comfortable headroom while still surfacing a real
+    # timeout before the patient gives up.
+    AI_TIMEOUT_SECONDS: int = 90
+    # Maximum number of concurrent AI validation calls. Each call blocks a
+    # thread pool worker for AI_TIMEOUT_SECONDS. A bounded semaphore prevents
+    # the entire thread pool from being exhausted under concurrent medication
+    # uploads, leaving workers available for other requests (login, list, etc.).
+    # Set to 0 to disable the concurrency cap (not recommended in production).
+    AI_CONCURRENCY_LIMIT: int = 5
+
+    # --- Compliance AI detection (see AI_Compliance_Review_Implementation_Spec.md) ---
+    # Provider selector for the prescription compliance check. Empty (the
+    # default) disables the feature: prescription uploads go straight to the
+    # pharmacist feed unchanged. Set to "gemini" or "openrouter" in production
+    # to require the check. Separate from AI_PROVIDER (medication validation)
+    # so the two features can use different models / providers independently.
+    COMPLIANCE_AI_PROVIDER: str = ""
+    # API key for the configured compliance provider.
+    COMPLIANCE_AI_API_KEY: str = ""
+    # Model id forwarded to the provider. Default per provider:
+    #   gemini     -> "gemini-flash-latest"
+    #   openrouter -> "google/gemini-2.0-flash-001"
+    COMPLIANCE_AI_MODEL: str = ""
+    # Total request timeout (seconds) for one compliance AI call.
+    COMPLIANCE_AI_TIMEOUT_SECONDS: int = 90
+    # Configurable compliance engine — the backend evaluates the AI's indicator
+    # report against these thresholds. Changing regulations requires only a
+    # config change (no code change).
+    COMPLIANCE_MIN_INDICATORS: int = 3
+    COMPLIANCE_MIN_CONFIDENCE: float = 0.80
+    # Comma-separated indicator keys the AI is asked to detect.
+    COMPLIANCE_INDICATORS: str = "yellow_prescription,address,n_serie,n_ordre,sex"
+    # How long a compliance_review_pending request lives before auto-expiry.
+    COMPLIANCE_REVIEW_TTL_HOURS: int = 24
+    # How often the scheduler sweeps for expired compliance reviews (seconds).
+    SCHEDULER_COMPLIANCE_REVIEW_EXPIRE_INTERVAL_SECONDS: int = 300
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

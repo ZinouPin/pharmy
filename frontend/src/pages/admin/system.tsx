@@ -93,10 +93,7 @@ export function AdminSystemPage() {
                 label={t("admin.system.database")}
                 value={ready.checks.database}
               />
-              <HealthCheck
-                label={t("admin.system.migrations")}
-                value={ready.checks.migrations}
-              />
+              <MigrationHealthCheck value={ready.checks.migrations} />
               <SchedulerHealthCheck value={ready.checks.scheduler} />
             </div>
           )}
@@ -144,6 +141,29 @@ function HealthCheck({ label, value }: { label: string; value: string }) {
  * Any unknown string falls through to danger so a future backend regression
  * never silently renders green on this operator surface.
  */
+
+function MigrationHealthCheck({ value }: { value: string }) {
+  const { t } = useI18n();
+  // A valid Alembic head string is the success case (e.g. "s2t3u4v5w6x7").
+  // Error strings from the backend start with known prefixes.
+  const isOk = value !== "alembic_version table empty" &&
+    !value.startsWith("DB head ") &&
+    !value.startsWith("error: ");
+  const dotClass = isOk ? "bg-success" : "bg-danger";
+  const badgeTone: BadgeProps["tone"] = isOk ? "success" : "danger";
+
+  return (
+    <div data-testid="migration-card" className="flex flex-col gap-1 rounded-md border border-border p-3">
+      <span className="text-xs font-medium text-muted-foreground">{t("admin.system.migrations")}</span>
+      <span className="flex items-center gap-2">
+        <span className={cn("h-2 w-2 rounded-full", dotClass)} aria-hidden />
+        <span className="text-sm font-medium">{isOk ? t("admin.system.statusOk") : t("admin.system.statusFail")}</span>
+        <Badge tone={badgeTone} variant="soft">{value}</Badge>
+      </span>
+    </div>
+  );
+}
+
 function SchedulerHealthCheck({ value }: { value: string }) {
   const { t } = useI18n();
   const isRunning = value === "running";

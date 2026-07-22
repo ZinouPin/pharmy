@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { RequestStatusPill } from "@/components/ui/status-pill";
 import { usePharmacistHistory } from "@/hooks/usePharmacistFeed";
 import { formatRelative } from "@/lib/time";
@@ -117,18 +118,22 @@ export function PharmacistResponsesPage() {
 
       {/* Search + sort */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
-          <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden
-          />
-          <input
+        <div className="flex-1">
+          {/* Use the <Input> primitive's startIcon slot — it places the
+              icon in a flex sibling outside the <input>'s DOM box, so
+              there's no z-order interaction with the placeholder text.
+              Hand-rolling `<div className="relative">` + absolutely-
+              positioned `<Search>` over a bare <input> rendered the
+              icon over the placeholder glyphs and made "Search…" read
+              as "S[icon]rch…". <Input> handles width reservation. */}
+          <Input
             type="search"
+            size="md"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t("pharmacist.responses.searchPlaceholder")}
             aria-label={t("pharmacist.responses.searchPlaceholder")}
-            className="h-10 w-full rounded-md border border-input bg-card pl-9 pr-3 text-sm text-foreground focus:ring-2 focus:ring-ring focus-visible:outline-none"
+            startIcon={<Search className="h-5 w-5" />}
           />
         </div>
         <label className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -136,7 +141,7 @@ export function PharmacistResponsesPage() {
           <select
             value={sort}
             onChange={(e) => setSort(e.target.value as Sort)}
-            className="h-10 rounded-md border border-input bg-card px-3 text-sm text-foreground focus:ring-2 focus:ring-ring focus-visible:outline-none"
+            className="h-12 rounded-md border border-input bg-card px-3 text-sm text-foreground focus:ring-2 focus:ring-ring focus-visible:outline-none"
           >
             <option value="newest">{t("pharmacist.responses.sortNewest")}</option>
             <option value="oldest">{t("pharmacist.responses.sortOldest")}</option>

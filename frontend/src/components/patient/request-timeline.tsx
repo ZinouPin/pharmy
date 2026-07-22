@@ -76,13 +76,13 @@ export function RequestTimeline({ request, responseCount = 0 }: RequestTimelineP
       {steps.map((step, i) => {
         const isLast = i === steps.length - 1;
         return (
-          <li key={step.key} className="relative flex gap-3 pb-5 last:pb-0">
+          <li key={step.key} className="relative flex gap-3 pb-10 last:pb-0">
             {/* Connector line */}
             {!isLast ? (
               <span
                 aria-hidden
                 className={cn(
-                  "absolute left-[14px] top-7 h-[calc(100%-1rem)] w-0.5",
+                  "absolute left-4 top-8 h-[calc(100%-2rem)] w-0.5",
                   step.status === "done" ? "bg-primary" : "bg-border",
                 )}
               />
@@ -126,7 +126,7 @@ function TimelineDot({ status }: { status: StepStatus }) {
   return (
     <span
       className={cn(
-        "relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
+        "relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
         cls,
       )}
       aria-hidden

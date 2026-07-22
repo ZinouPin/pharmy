@@ -1,10 +1,11 @@
 /**
- * Profile API — self-service wilaya preferences.
+ * Profile API — self-service wilaya preferences + pharmacy address.
  *
- * Mirrors backend /me/patient-profile and /me/pharmacist-profile. These
- * endpoints return ONLY the wilaya-related fields (identity still flows
- * through the auth bootstrap). Patients store a single default wilaya;
- * pharmacists store the multi-wilaya set that scopes their feed.
+ * Mirrors backend /me/patient-profile and /me/pharmacist-profile. The
+ * pharmacist endpoint carries the multi-wilaya targeting set AND the
+ * self-editable `pharmacy_address` (1–300 chars, stripped) that flows
+ * downstream to the patient YES-response privacy reveal and the
+ * navigation-perk Google Maps URL.
  */
 import { http } from "@/api/client";
 
@@ -21,11 +22,21 @@ export interface PatientProfileUpdate {
 export interface PharmacistProfile {
   /** The pharmacist's targeted wilayas as a clean list (never null). */
   wilaya_codes: string[];
+  /** The pharmacy's street address (multi-line). Same bound as the
+   *  registration form (1–300 chars, stripped). Always present on
+   *  GET; the backend defaults to "" only for legacy rows that
+   *  somehow pre-date the column (none should exist post-registration
+   *  refactor). */
+  pharmacy_address: string;
 }
 
 export interface PharmacistProfileUpdate {
   /** Replacement set; server requires ≥1 and ≤30 valid codes. */
   wilaya_codes: string[];
+  /** Replacement pharmacy address; server requires 1–300 chars and
+   *  strips leading/trailing whitespace before length validation.
+   *  PUT = full state, so this field is always required. */
+  pharmacy_address: string;
 }
 
 export const profileApi = {

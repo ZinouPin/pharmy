@@ -77,26 +77,34 @@ export function useRequestResponses(requestId: string | undefined) {
 
 /* ----------------------------------------------------------- mutations */
 
-/** Snapshot returned from useExtendRequest's onMutate for rollback. */
-interface ExtendContext {
-  previous: MedicationRequestRead | undefined;
-}
-
 /** The set of caches touched by any request mutation. */
 function invalidateAfterRequestChange(
   queryClient: ReturnType<typeof useQueryClient>,
   requestId?: string,
 ) {
-  // List/history + dashboards always change.
-  void queryClient.invalidateQueries({ queryKey: keys.requests.all });
+  // List/history + dashboards always change. `keys.requests.all` is a PREFIX
+  // (= ["requests"]) that must cascade to mine / history / detail / responses
+  // / feed / search. React Query v5 defaults `invalidateQueries` to
+  // `exact: true`, which would match NO query — we MUST pass `exact: false`
+  // here. Same fix as `useNotificationStream.invalidateRelatedQueries` and
+  // the cross-tab bus receiver.
+  void queryClient.invalidateQueries({
+    queryKey: keys.requests.all,
+    exact: false,
+  });
   void queryClient.invalidateQueries({ queryKey: keys.dashboard.patient() });
   if (requestId) {
     // The detail + responses for this specific request.
     void queryClient.invalidateQueries({ queryKey: keys.requests.detail(requestId) });
     void queryClient.invalidateQueries({ queryKey: keys.requests.responses(requestId) });
   }
-  // Notifications (a fulfill/expire emits one server-side).
-  void queryClient.invalidateQueries({ queryKey: keys.notifications.all });
+  // Notifications (a fulfill/expire emits one server-side). Same prefix
+  // exact:false contract — `keys.notifications.all` is `["notifications"]`,
+  // a prefix that must cascade to every `["notifications", *]` cache page.
+  void queryClient.invalidateQueries({
+    queryKey: keys.notifications.all,
+    exact: false,
+  });
 }
 
 /**
@@ -142,6 +150,8 @@ export interface CreateRequestInput {
   wilaya_codes: string[];
   onProgress?: (progress: UploadProgress) => void;
   signal?: AbortSignal;
+  /** Override the axios timeout (ms). Defaults to the global 20s. */
+  timeout?: number;
 }
 
 /**
@@ -172,6 +182,7 @@ export function useCreateRequest() {
         wilaya_codes: input.wilaya_codes,
         onProgress: input.onProgress,
         signal: input.signal,
+        timeout: input.timeout,
       });
       currentCancelRef.current = handle.cancel;
       return handle.promise;
@@ -183,7 +194,16 @@ export function useCreateRequest() {
     },
     onError: (error) => {
       // Network cancellation is expected when the user hits Cancel.
-      if (error.status === 0) return;
+      if (error.status === 0 && !/timeout/i.test(error.message)) return;
+      // Timeout: the image uploaded but the server AI verification is still
+      // processing. Show a friendlier message than the generic "We couldn't
+      // post your request."
+      if (/timeout/i.test(error.message)) {
+        toast.error(
+          "Your image was uploaded but verification is taking longer than expected. Please try again in a moment.",
+        );
+        return;
+      }
       toast.error(error.message || "We couldn't post your request.");
     },
     onSettled: () => {
@@ -198,55 +218,6 @@ export function useCreateRequest() {
       currentCancelRef.current?.();
     },
   };
-}
-
-/**
- * Extend a request by +24h (F3.8). Optimistically bumps the expiry + count so
- * the countdown jumps immediately, then rolls back on 409/403.
- */
-export function useExtendRequest() {
-  const queryClient = useQueryClient();
-
-  return useMutation<MedicationRequestRead, HttpError, string, ExtendContext>({
-    mutationFn: (id) => requestsApi.extend(id),
-    onMutate: async (id): Promise<ExtendContext> => {
-      await queryClient.cancelQueries({ queryKey: keys.requests.detail(id) });
-      const previous = queryClient.getQueryData<MedicationRequestRead>(
-        keys.requests.detail(id),
-      );
-      if (previous) {
-        // Optimistic: revive + add 24h + increment. The server is authoritative.
-        const expiresAt = new Date(
-          new Date(previous.expires_at).getTime() + 24 * 60 * 60 * 1000,
-        ).toISOString();
-        queryClient.setQueryData<MedicationRequestRead>(keys.requests.detail(id), {
-          ...previous,
-          status: "active",
-          expires_at: expiresAt,
-          extension_count: previous.extension_count + 1,
-        });
-      }
-      return { previous };
-    },
-    onError: (error, id, ctx) => {
-      if (ctx?.previous) {
-        queryClient.setQueryData(keys.requests.detail(id), ctx.previous);
-      }
-      if (error.status === 409) {
-        toast.error("This request can't be extended again.");
-      } else if (error.status === 403) {
-        toast.error("You don't own this request.");
-      } else if (error.status !== 0) {
-        toast.error(error.message || "We couldn't extend this request.");
-      }
-    },
-    onSuccess: (updated, id) => {
-      queryClient.setQueryData(keys.requests.detail(id), updated);
-      invalidateAfterRequestChange(queryClient, id);
-      broadcastRequestChange(id);
-      toast.success("Request extended by 24 hours.");
-    },
-  });
 }
 
 /**

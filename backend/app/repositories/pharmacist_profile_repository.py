@@ -21,6 +21,22 @@ class PharmacistProfileRepository:
             .first()
         )
 
+    def get_many_by_user_id(self, user_ids) -> list[PharmacistProfile]:
+        """Batch-load profiles by user id (admin leaderboard detail path).
+
+        One SELECT, no N+1. Invalid ids are silently dropped; the
+        result is unordered. Empty input returns ``[]`` without
+        touching the DB.
+        """
+        uids = [uid for uid in (to_uuid(i) for i in user_ids) if uid is not None]
+        if not uids:
+            return []
+        return (
+            self.db.query(PharmacistProfile)
+            .filter(PharmacistProfile.user_id.in_(uids))
+            .all()
+        )
+
     def create(self, profile: PharmacistProfile) -> PharmacistProfile:
         """Insert a profile row (flush only; caller owns the transaction)."""
         self.db.add(profile)
@@ -38,7 +54,9 @@ class PharmacistProfileRepository:
         self.db.flush()
         return profile
 
-    def list_pending_pharmacists(self) -> list[tuple[User, PharmacistProfile]]:
+    def list_pending_pharmacists(
+        self, limit: int = 100, offset: int = 0
+    ) -> list[tuple[User, PharmacistProfile]]:
         """Pending pharmacists joined with their profile, oldest first.
 
         Returns (User, PharmacistProfile) tuples. Users without a profile are
@@ -53,6 +71,8 @@ class PharmacistProfileRepository:
             )
             .filter(User.role == "pharmacist", User.status == "pending")
             .order_by(User.created_at.asc())
+            .limit(limit)
+            .offset(offset)
             .all()
         )
 

@@ -269,7 +269,7 @@ function mapLoginError(err: unknown): LoginError {
     }
   }
   // 401 (or network) → invalid credentials is the safe default.
-  return new LoginError("invalid-credentials", "Email or password is incorrect.");
+   return new LoginError("invalid-credentials", "Phone or password is incorrect.");
 }
 
 function mapResolveRejection(

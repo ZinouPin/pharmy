@@ -155,7 +155,12 @@ def test_get_pharmacist_profile_returns_list(client, db_session):
     r = client.get("/me/pharmacist-profile", headers=h)
     assert r.status_code == 200, r.text
     # csv_to_codes preserves storage order; the CSV was stored as ",19,06,".
-    assert r.json() == {"wilaya_codes": ["19", "06"]}
+    # The response also carries the pharmacy_address (the existing
+    # `pharmacy_address="123 Test St"` set by the test helper).
+    assert r.json() == {
+        "wilaya_codes": ["19", "06"],
+        "pharmacy_address": "123 Test St",
+    }
     assert r.headers.get("cache-control") == "no-store"
 
 
@@ -167,7 +172,10 @@ def test_get_pharmacist_profile_empty_when_no_codes(client, db_session):
     h = login(_lookup_phone(db_session, "pharmacist"))
     r = client.get("/me/pharmacist-profile", headers=h)
     assert r.status_code == 200, r.text
-    assert r.json() == {"wilaya_codes": []}
+    assert r.json() == {
+        "wilaya_codes": [],
+        "pharmacy_address": "123 Test St",
+    }
 
 
 def test_get_pharmacist_profile_requires_pharmacist_role(client, db_session):
@@ -190,15 +198,24 @@ def test_put_pharmacist_profile_replaces_codes(client, db_session):
     r = client.put(
         "/me/pharmacist-profile",
         headers=h,
-        json={"wilaya_codes": ["31", "06", "25"]},
+        json={
+            "wilaya_codes": ["31", "06", "25"],
+            "pharmacy_address": "1 Rue Didouche Mourad, Alger",
+        },
     )
     assert r.status_code == 200, r.text
     # normalise_wilaya_codes sorts + dedupes; storage is deterministic.
-    assert r.json() == {"wilaya_codes": ["06", "25", "31"]}
+    assert r.json() == {
+        "wilaya_codes": ["06", "25", "31"],
+        "pharmacy_address": "1 Rue Didouche Mourad, Alger",
+    }
 
     # Persists across requests.
     r2 = client.get("/me/pharmacist-profile", headers=h)
-    assert r2.json() == {"wilaya_codes": ["06", "25", "31"]}
+    assert r2.json() == {
+        "wilaya_codes": ["06", "25", "31"],
+        "pharmacy_address": "1 Rue Didouche Mourad, Alger",
+    }
 
 
 def test_put_pharmacist_profile_dedupes(client, db_session):
@@ -209,10 +226,16 @@ def test_put_pharmacist_profile_dedupes(client, db_session):
     r = client.put(
         "/me/pharmacist-profile",
         headers=h,
-        json={"wilaya_codes": ["19", "19", "06"]},
+        json={
+            "wilaya_codes": ["19", "19", "06"],
+            "pharmacy_address": "anywhere",
+        },
     )
     assert r.status_code == 200, r.text
-    assert r.json() == {"wilaya_codes": ["06", "19"]}
+    assert r.json() == {
+        "wilaya_codes": ["06", "19"],
+        "pharmacy_address": "anywhere",
+    }
 
 
 def test_put_pharmacist_profile_rejects_empty(client, db_session):
@@ -221,7 +244,9 @@ def test_put_pharmacist_profile_rejects_empty(client, db_session):
     _create_pharmacist_profile(db_session, ph, ",19,")
     h = login(_lookup_phone(db_session, "pharmacist"))
     r = client.put(
-        "/me/pharmacist-profile", headers=h, json={"wilaya_codes": []}
+        "/me/pharmacist-profile",
+        headers=h,
+        json={"wilaya_codes": [], "pharmacy_address": "anywhere"},
     )
     assert r.status_code == 422, r.text
 
@@ -234,7 +259,7 @@ def test_put_pharmacist_profile_rejects_unknown_code(client, db_session):
     r = client.put(
         "/me/pharmacist-profile",
         headers=h,
-        json={"wilaya_codes": ["19", "ZZ"]},
+        json={"wilaya_codes": ["19", "ZZ"], "pharmacy_address": "anywhere"},
     )
     assert r.status_code == 422, r.text
 
@@ -243,7 +268,166 @@ def test_put_pharmacist_profile_requires_pharmacist_role(client, db_session):
     create, login = _helpers(client, db_session)
     create("patient", "auto-")
     h = login(_lookup_phone(db_session, "patient"))
+    # Send a valid body so the request reaches the auth check (the
+    # patient role must be rejected at the dependency, not at the body
+    # validator). With the new schema a missing `pharmacy_address` would
+    # 422 at the body validator and the 403 path would never run.
     r = client.put(
-        "/me/pharmacist-profile", headers=h, json={"wilaya_codes": ["06"]}
+        "/me/pharmacist-profile",
+        headers=h,
+        json={"wilaya_codes": ["06"], "pharmacy_address": "anywhere"},
     )
     assert r.status_code == 403, r.text
+
+
+# -----------------------------------------------------------------------
+# PUT /me/pharmacist-profile — pharmacy_address (self-service edit)
+# -----------------------------------------------------------------------
+
+class TestPharmacistAddressEdit:
+    """Self-service `pharmacy_address` edit (mirrors the registration form
+    bounds: 1–300 chars, stripped). PUT = full state, so the body must
+    always include both `wilaya_codes` and `pharmacy_address`.
+    """
+
+    def test_put_updates_address(self, client, db_session):
+        create, login = _helpers(client, db_session)
+        ph = create("pharmacist", "auto-")
+        _create_pharmacist_profile(db_session, ph, ",19,")
+        h = login(_lookup_phone(db_session, "pharmacist"))
+        r = client.put(
+            "/me/pharmacist-profile",
+            headers=h,
+            json={
+                "wilaya_codes": ["19"],
+                "pharmacy_address": "5 Avenue de la Republique",
+            },
+        )
+        assert r.status_code == 200, r.text
+        assert r.json() == {
+            "wilaya_codes": ["19"],
+            "pharmacy_address": "5 Avenue de la Republique",
+        }
+        # Persists across requests.
+        r2 = client.get("/me/pharmacist-profile", headers=h)
+        assert r2.json()["pharmacy_address"] == "5 Avenue de la Republique"
+
+    def test_put_keeps_address_when_wilaya_only_changes(
+        self, client, db_session
+    ):
+        """Proves the address field is honored, not accidentally blanked
+        when the user only edits the wilaya set."""
+        create, login = _helpers(client, db_session)
+        ph = create("pharmacist", "auto-")
+        _create_pharmacist_profile(db_session, ph, ",19,")
+        h = login(_lookup_phone(db_session, "pharmacist"))
+        # First save: set a new address.
+        r = client.put(
+            "/me/pharmacist-profile",
+            headers=h,
+            json={"wilaya_codes": ["19"], "pharmacy_address": "1 First St"},
+        )
+        assert r.status_code == 200, r.text
+        # Second save: only change the wilaya, send the SAME address.
+        r = client.put(
+            "/me/pharmacist-profile",
+            headers=h,
+            json={"wilaya_codes": ["06"], "pharmacy_address": "1 First St"},
+        )
+        assert r.status_code == 200, r.text
+        assert r.json() == {
+            "wilaya_codes": ["06"],
+            "pharmacy_address": "1 First St",
+        }
+
+    def test_put_rejects_empty_address(self, client, db_session):
+        create, login = _helpers(client, db_session)
+        ph = create("pharmacist", "auto-")
+        _create_pharmacist_profile(db_session, ph, ",19,")
+        h = login(_lookup_phone(db_session, "pharmacist"))
+        r = client.put(
+            "/me/pharmacist-profile",
+            headers=h,
+            json={"wilaya_codes": ["19"], "pharmacy_address": ""},
+        )
+        assert r.status_code == 422, r.text
+
+    def test_put_rejects_over_300_chars(self, client, db_session):
+        create, login = _helpers(client, db_session)
+        ph = create("pharmacist", "auto-")
+        _create_pharmacist_profile(db_session, ph, ",19,")
+        h = login(_lookup_phone(db_session, "pharmacist"))
+        r = client.put(
+            "/me/pharmacist-profile",
+            headers=h,
+            json={"wilaya_codes": ["19"], "pharmacy_address": "x" * 301},
+        )
+        assert r.status_code == 422, r.text
+
+    def test_put_rejects_whitespace_only_address(self, client, db_session):
+        """The Pydantic ``mode='before'`` stripper turns ``'   '`` into
+        ``''`` BEFORE the .min_length check, so a whitespace-only string
+        is rejected by the same 422 path as an empty string.
+        """
+        create, login = _helpers(client, db_session)
+        ph = create("pharmacist", "auto-")
+        _create_pharmacist_profile(db_session, ph, ",19,")
+        h = login(_lookup_phone(db_session, "pharmacist"))
+        r = client.put(
+            "/me/pharmacist-profile",
+            headers=h,
+            json={"wilaya_codes": ["19"], "pharmacy_address": "   "},
+        )
+        assert r.status_code == 422, r.text
+
+    def test_put_strips_surrounding_whitespace(self, client, db_session):
+        create, login = _helpers(client, db_session)
+        ph = create("pharmacist", "auto-")
+        _create_pharmacist_profile(db_session, ph, ",19,")
+        h = login(_lookup_phone(db_session, "pharmacist"))
+        r = client.put(
+            "/me/pharmacist-profile",
+            headers=h,
+            json={
+                "wilaya_codes": ["19"],
+                "pharmacy_address": "  5 Avenue de la Republique  ",
+            },
+        )
+        assert r.status_code == 200, r.text
+        # Stored without leading/trailing whitespace.
+        assert r.json()["pharmacy_address"] == "5 Avenue de la Republique"
+        r2 = client.get("/me/pharmacist-profile", headers=h)
+        assert r2.json()["pharmacy_address"] == "5 Avenue de la Republique"
+
+    def test_put_accepts_exactly_300_chars(self, client, db_session):
+        """The model column is String(300) — the upper bound is
+        inclusive, mirroring the registration form's `.max(300)`."""
+        create, login = _helpers(client, db_session)
+        ph = create("pharmacist", "auto-")
+        _create_pharmacist_profile(db_session, ph, ",19,")
+        h = login(_lookup_phone(db_session, "pharmacist"))
+        r = client.put(
+            "/me/pharmacist-profile",
+            headers=h,
+            json={"wilaya_codes": ["19"], "pharmacy_address": "a" * 300},
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["pharmacy_address"] == "a" * 300
+
+    def test_put_rejects_missing_address_field(self, client, db_session):
+        """Defence-in-depth: an older client that omits the field gets
+        a 422 at the body validator (not 500, not a silent 200 that
+        blanks the column)."""
+        create, login = _helpers(client, db_session)
+        ph = create("pharmacist", "auto-")
+        _create_pharmacist_profile(db_session, ph, ",19,")
+        h = login(_lookup_phone(db_session, "pharmacist"))
+        r = client.put(
+            "/me/pharmacist-profile",
+            headers=h,
+            json={"wilaya_codes": ["19"]},
+        )
+        assert r.status_code == 422, r.text
+        # Address unchanged after the failed PUT.
+        r2 = client.get("/me/pharmacist-profile", headers=h)
+        assert r2.json()["pharmacy_address"] == "123 Test St"

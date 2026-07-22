@@ -31,6 +31,7 @@ class DashboardStats(BaseModel):
     approved_manual_reviews: int
     rejected_manual_reviews: int
     expired_manual_reviews: int
+    pending_compliance_reviews: int
 
 
 class PendingPharmacistRead(BaseModel):

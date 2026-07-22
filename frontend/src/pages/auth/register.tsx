@@ -19,11 +19,20 @@ import { useAuth } from "@/auth";
 import { ROLE_HOME } from "@/lib/domain";
 import { useI18n } from "@/i18n";
 
-const schema = z
+// Mirrors backend UserRegister._validate_password (uppercase + lowercase +
+// digit). Kept in sync so a weak password is blocked client-side instead of
+// surfacing as a 422 with an unhelpful generic toast.
+export const schema = z
   .object({
     name: z.string().min(1, "auth.validation.nameRequired").max(100, "auth.validation.nameTooLong"),
     phone: z.string().min(1, "auth.validation.phoneRequired").regex(/^0\d{9}$/, "auth.validation.phoneInvalid"),
-    password: z.string().min(8, "auth.validation.passwordMin").max(255),
+    password: z
+      .string()
+      .min(8, "auth.validation.passwordMin")
+      .max(255)
+      .regex(/[A-Z]/, "auth.validation.passwordUppercase")
+      .regex(/[a-z]/, "auth.validation.passwordLowercase")
+      .regex(/\d/, "auth.validation.passwordDigit"),
     confirm: z.string().min(1, "auth.validation.confirmRequired"),
   })
   .refine((d) => d.password === d.confirm, {
@@ -75,11 +84,33 @@ export function RegisterPage() {
       setDone(true);
     } catch (err) {
       const httpError = toHttpError(err);
-      if (httpError.status === 409 || /exists|registered|already/i.test(httpError.message)) {
+      if (httpError.status === 409 || /exists|registered|already/i.test(String(httpError.message))) {
         setError("phone", { message: t("auth.register.phoneExists") });
-      } else {
-        toast.error(httpError.message || t("errors.generic"));
+        return;
       }
+      // FastAPI 422 validation errors arrive as detail: [{loc,msg,type}]. The
+      // shared ApiErrorPayload type models `detail` as string (the common
+      // case), so we cast through `unknown` here. Route password/phone
+      // messages inline so the user sees the real reason instead of a
+      // generic toast (the previous behaviour showed an unhelpful generic
+      // error because the array stringified into the toast message).
+      const detail = httpError.payload?.detail as unknown;
+      if (httpError.status === 422 && Array.isArray(detail)) {
+        let handled = false;
+        for (const e of detail as Array<{ loc?: unknown; msg?: unknown }>) {
+          const loc = Array.isArray(e?.loc) ? (e.loc as unknown[]) : [];
+          const msg = typeof e?.msg === "string" ? e.msg : "";
+          if (loc.includes("password")) {
+            setError("password", { message: msg || t("auth.validation.passwordMin") });
+            handled = true;
+          } else if (loc.includes("phone")) {
+            setError("phone", { message: msg || t("auth.validation.phoneInvalid") });
+            handled = true;
+          }
+        }
+        if (handled) return;
+      }
+      toast.error(httpError.message || t("errors.generic"));
     }
   };
 
@@ -93,7 +124,7 @@ export function RegisterPage() {
             <Brand />
           </Container>
         </header>
-        <main className="flex flex-1 items-center justify-center px-4 py-10">
+      <main className="relative z-10 flex flex-1 items-center justify-center px-4 py-10">
         <Container size="md">
             <Card>
               <CardContent className="flex flex-col items-center gap-4 p-8 text-center">
@@ -116,18 +147,19 @@ export function RegisterPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <header className="px-4 py-5 sm:px-6">
-        <Container size="lg">
-          <Brand />
-        </Container>
-      </header>
-      <main className="flex flex-1 items-center justify-center px-4 py-10">
-        <Container size="sm">
-          <div className="mb-8 flex flex-col gap-2">
-            <h1 className="text-2xl font-bold tracking-tight">{t("auth.register.title")}</h1>
-            <p className="text-sm text-muted-foreground">{t("auth.register.subtitle")}</p>
-          </div>
+    <div className="relative flex h-screen flex-col items-center justify-center overflow-hidden px-4 py-4">
+      <div className="absolute inset-0 bg-cover bg-center bg-no-repeat" style={{ backgroundImage: 'url("/login.png")' }} />
+      <div className="absolute inset-0 bg-gradient-to-t from-background/80 via-background/40 to-background/0" />
+      <Container size="sm" className="relative z-10 w-full overflow-y-auto">
+        <div className="mb-4 flex justify-center">
+          <Brand className="[&_img]:h-24" />
+        </div>
+          <Card>
+            <CardContent className="flex flex-col gap-4 p-6">
+              <div className="flex flex-col gap-2">
+                <h1 className="text-2xl font-bold tracking-tight">{t("auth.register.title")}</h1>
+                <p className="text-sm text-muted-foreground">{t("auth.register.subtitle")}</p>
+              </div>
 
           <form
             onSubmit={(e) => void handleSubmit(onSubmit)(e)}
@@ -201,7 +233,7 @@ export function RegisterPage() {
             </Button>
           </form>
 
-          <div className="mt-6 flex flex-col gap-2 text-center text-sm text-muted-foreground">
+          <div className="flex flex-col gap-2 text-center text-sm text-muted-foreground">
             <p>
               {t("auth.register.haveAccount")}{" "}
               <Link to="/login" className="font-medium text-primary hover:underline">
@@ -215,8 +247,9 @@ export function RegisterPage() {
               </Link>
             </p>
           </div>
+            </CardContent>
+          </Card>
         </Container>
-      </main>
     </div>
   );
 }

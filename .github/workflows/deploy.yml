@@ -81,6 +81,18 @@ jobs:
             echo "tag=${{ github.sha }}" >> "$GITHUB_OUTPUT"
           fi
 
+      # Export the tag + repository as a job-level output so downstream
+      # jobs (deploy) can read it. GitHub Actions does NOT propagate
+      # `steps.*.outputs` across jobs; only `jobs.<id>.outputs` cross.
+      # Without this, the deploy job sees an empty IMAGE_TAG and the
+      # rollback step falls back to ":latest" (the broken image).
+      - name: Export image metadata
+        id: export_meta
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "tag=${{ steps.meta.outputs.tag }}" >> "$GITHUB_OUTPUT"
+          echo "repo=${{ github.repository_owner }}" >> "$GITHUB_OUTPUT"
+
       - name: Build + push backend
         if: github.event_name != 'pull_request'
         uses: docker/build-push-action@v6
@@ -186,6 +198,15 @@ jobs:
           path: sbom-*.spdx.json
           retention-days: 90
 
+    # Job-level outputs — the deploy job reads `needs.build.outputs.tag`.
+    # `steps.*.outputs` are only visible inside the same job; without this
+    # block the cross-job propagation above (the `IMAGE_TAG` env on the
+    # deploy step) resolves to an empty string and the rollback falls
+    # back to ":latest" (the broken image we just pushed).
+    outputs:
+      tag: ${{ steps.export_meta.outputs.tag }}
+      repo: ${{ steps.export_meta.outputs.repo }}
+
   # ---------------------------------------------------------------------------
   # Deploy — runs only on push to main, after the build succeeds.
   # ---------------------------------------------------------------------------
@@ -216,19 +237,18 @@ jobs:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
-          IMAGE_TAG: ${{ steps.meta.outputs.tag }}
-          IMAGE_REPO: ${{ github.repository_owner }}
+          # P0-1 fix: read the tag from the build job's outputs (cross-job
+          # propagation via `needs.build.outputs.tag`), not from a step that
+          # lived inside the build job (which is invisible to this job).
+          IMAGE_TAG: ${{ needs.build.outputs.tag }}
+          IMAGE_REPO: ${{ needs.build.outputs.repo }}
         run: |
           set -euo pipefail
 
-          PREVIOUS_TAG=""
           REMOTE_HOST="${DEPLOY_USER}@${DEPLOY_HOST}"
           REMOTE_DIR="${DEPLOY_PATH}"
 
-          # Capture the previous tag for rollback.
-          PREVIOUS_TAG="$(ssh "${REMOTE_HOST}" "cat ${REMOTE_DIR}/.current-tag 2>/dev/null || echo 'latest'")"
-          echo "Previous tag: ${PREVIOUS_TAG}"
-          echo "New tag:      ${IMAGE_TAG}"
+          echo "New tag: ${IMAGE_TAG}"
 
           # Rsync the deploy artefacts (compose + infra + scripts) so the
           # host has the up-to-date compose file. The .env.production and
@@ -238,11 +258,16 @@ jobs:
             --exclude 'infra/secrets/' \
             --exclude 'infra/certs/' \
             --exclude 'infra/certbot/' \
+            --exclude '.current-tag' \
             -e ssh \
             ./ "${REMOTE_HOST}:${REMOTE_DIR}/"
 
-          # Write the new tag.
-          ssh "${REMOTE_HOST}" "echo '${IMAGE_TAG}' > ${REMOTE_DIR}/.current-tag"
+          # P0-1 fix: .current-tag is the rollback target. The deploy step
+          # used to overwrite it BEFORE the smoke tests ran, so a failed
+          # deploy left the file pointing at the broken tag. We now write
+          # it only AFTER the smoke tests pass (see step below). The
+          # rollback step reads whatever is currently in the file, which
+          # is the last-known-good tag.
 
           # ----------------------------------------------------------------
           # Phase F8.5 Part 2: safe DB migration pipeline.
@@ -266,7 +291,11 @@ jobs:
           #   * New containers unhealthy → restore backup, exit 1
           #   * Anything else explodes  → `set -euo pipefail` aborts
           # ----------------------------------------------------------------
-          PRE_MIGRATION_TAG="$(date -u +%Y%m%dT%H%M%SZ)-pre-${IMAGE_TAG}"
+          # P0-2 fix: PRE_MIGRATION_TAG is now consumed by backup.sh, which
+          # appends it to the filename as `...pre-${tag}.sql.gz.enc`. The
+          # rollback glob matches that infix. The retention sweep has a
+          # `! -name '*pre-*'` predicate so these are exempt from pruning.
+          PRE_MIGRATION_TAG="pre-${IMAGE_TAG}"
           echo "Pre-migration backup tag: ${PRE_MIGRATION_TAG}"
 
           ssh "${REMOTE_HOST}" <<EOF
@@ -275,12 +304,11 @@ jobs:
             export IMAGE_REPO='${IMAGE_REPO}'
             export IMAGE_TAG='${IMAGE_TAG}'
 
-            # 1. Pre-migration backup. We invoke the same backup container
-            #    that's used for daily backups, so the encryption key +
-            #    pgpass + uploader volume are all wired the same way. The
-            #    --rm one-shot mode produces a single .enc pair tagged
-            #    with PRE_MIGRATION_TAG, which the retention sweep
-            #    explicitly keeps for 30 days.
+            # 1. Pre-migration backup. backup.sh reads PRE_MIGRATION_TAG
+            #    and appends it to the filename so the rollback glob
+            #    `pharmy-DB-*pre-*.sql.gz.enc` can find it. The retention
+            #    sweep has a `! -name '*pre-*'` predicate so these are
+            #    exempt from the 14-day prune.
             echo "[deploy] step 1/4: pre-migration backup"
             docker compose -f docker-compose.production.yml run --rm --no-deps \
               -e PRE_MIGRATION_TAG="${PRE_MIGRATION_TAG}" \
@@ -302,12 +330,14 @@ jobs:
               exit 11
             }
 
-            # 3. Pull + start the new containers. migrate.py runs inside
-            #    the new backend's entrypoint and the alembic_advisory_lock
-            #    guarantees no two migrations run at the same time.
+            # 3. Pull + start the new containers. The compose file now
+            #    declares `image: ghcr.io/.../pharmy-backend:\${IMAGE_TAG}`
+            #    so `docker compose pull` actually pulls the specific tag
+            #    (previously the file had only `build:` and pull was a no-op,
+            #    so the rollback had nothing to roll back to).
             echo "[deploy] step 3/4: pull + start new images (migrate runs in entrypoint)"
             docker compose -f docker-compose.production.yml pull backend frontend
-            docker compose -f docker-compose.production.yml up -d --no-deps backend frontend
+            docker compose -f docker-compose.production.yml up -d --no-deps --force-recreate backend frontend
             # 4. Health gate. wait-for-healthy.sh is the existing helper.
             echo "[deploy] step 4/4: health gate"
             ./infra/scripts/wait-for-healthy.sh backend 120
@@ -352,24 +382,49 @@ jobs:
             && chmod +x /usr/local/bin/jq || (apt-get update -qq && apt-get install -y -qq jq)
           ./infra/scripts/smoke.sh
 
+      # P0-1 fix: only stamp .current-tag with the new version AFTER the
+      # smoke tests pass. The rollback step reads this file to decide what
+      # to roll back to. Previously it was written before smoke tests, so a
+      # failed deploy pointed the rollback at the broken image.
+      - name: Stamp successful deploy tag
+        if: success()
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          IMAGE_TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          ssh "${DEPLOY_USER}@${DEPLOY_HOST}" "echo '${IMAGE_TAG}' > ${DEPLOY_PATH}/.current-tag"
+          echo "Stamped .current-tag = ${IMAGE_TAG}"
+
       - name: Rollback on failure
         if: failure()
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
-          IMAGE_REPO: ${{ github.repository_owner }}
-          PREVIOUS_TAG: ${{ steps.meta.outputs.tag }}
+          IMAGE_REPO: ${{ needs.build.outputs.repo }}
+          # The tag we just attempted to deploy.
+          NEW_IMAGE_TAG: ${{ needs.build.outputs.tag }}
         run: |
           set -euo pipefail
           REMOTE_HOST="${DEPLOY_USER}@${DEPLOY_HOST}"
           REMOTE_DIR="${DEPLOY_PATH}"
 
-          # The "previous tag" is the one we read at the start of this job.
-          # If the previous run was also a failure and the tag was never
-          # written, fall back to 'latest'.
-          if [[ -z "${PREVIOUS_TAG}" || "${PREVIOUS_TAG}" == "${IMAGE_TAG}" ]]; then
-            PREVIOUS_TAG="latest"
+          # P0-1 fix: re-read the previous tag from the host's .current-tag
+          # written BEFORE the deploy started. The deploy step writes the NEW
+          # tag only AFTER smoke tests pass, so on failure .current-tag still
+          # holds the last-known-good tag. The fallback to "latest" only fires
+          # on the very first deploy (no .current-tag file exists).
+          PREVIOUS_TAG="$(ssh "${REMOTE_HOST}" "cat ${REMOTE_DIR}/.current-tag 2>/dev/null || echo 'latest'")"
+
+          # Safety: if the previous tag equals what we just tried to deploy,
+          # there is no previous version to roll back to. Bail out so we
+          # don't restart the same broken image and call it a rollback.
+          if [[ "${PREVIOUS_TAG}" == "${NEW_IMAGE_TAG}" ]]; then
+            echo "[rollback] previous tag (${PREVIOUS_TAG}) equals failed tag (${NEW_IMAGE_TAG}); nothing to roll back to." >&2
+            echo "[rollback] leaving current containers in place for operator investigation." >&2
+            exit 0
           fi
           echo "Rolling back to tag: ${PREVIOUS_TAG}"
 
@@ -377,25 +432,24 @@ jobs:
             set -euo pipefail
             cd "${REMOTE_DIR}"
             export IMAGE_REPO='${IMAGE_REPO}'
+            # P0-1 fix: compose now declares `image:` with \${IMAGE_TAG}
+            # interpolation, so pulling a specific tag and recreating the
+            # service actually deploys that tag (previously the compose file
+            # had only `build:` and the rollback rebuilt the broken source).
             export IMAGE_TAG='${PREVIOUS_TAG}'
-            docker compose -f docker-compose.production.yml up -d --no-deps backend frontend
-            ./infra/scripts/wait-for-healthy.sh backend 60 || true
+            docker compose -f docker-compose.production.yml pull backend frontend
+            docker compose -f docker-compose.production.yml up -d --no-deps --force-recreate backend frontend
+            ./infra/scripts/wait-for-healthy.sh backend 90 || true
 
-            # Phase F8.5 Part 2: if the deploy step captured a pre-migration
-            # backup AND migration was the failure (not just health), restore
-            # the DB to its pre-migration state. The pre-migration backup
-            # path is documented in the deploy step above; we re-discover it
-            # by mtime here so the rollback step is independent of any
-            # cross-step variable passing.
+            # P0-2 fix: find pre-migration backup by the naming convention
+            # backup.sh actually uses (pharmy-DB-<timestamp>pre-<tag>.sql.gz.enc).
+            # The old glob `pharmy-DB-*pre-*.sql.gz.enc` was correct in shape;
+            # the bug was that backup.sh never received PRE_MIGRATION_TAG so
+            # no file was ever named with the `pre-` infix. That is now plumbed
+            # through (see deploy step), so the glob finds the file.
             PRE_MIG_FILE="\$(ls -1t ./backups/pharmy-DB-*pre-*.sql.gz.enc 2>/dev/null | head -1 || true)"
             if [[ -n "\${PRE_MIG_FILE}" ]]; then
               echo "[rollback] restoring pre-migration DB from \${PRE_MIG_FILE}"
-              # Decrypt to a temp file, pipe through psql into the live
-              # postgres container. The schema+data will reflect the old
-              # (pre-migration) state. Existing connections are closed by
-              # the container's restart; in-flight transactions that
-              # touched the new schema (if any) will fail and the API
-              # returns 500s until the old image's healthcheck passes.
               TMPF="\$(mktemp)"
               trap 'rm -f "\${TMPF}"' EXIT
               openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \

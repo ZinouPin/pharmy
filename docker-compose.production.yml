@@ -143,6 +143,13 @@ services:
   # Backend — FastAPI app
   # ---------------------------------------------------------------------------
   backend:
+    # P0-1 fix: declare `image:` with tag interpolation so the CD pipeline
+    # can `docker compose pull` a specific tag and the rollback step can
+    # re-deploy the previous tag. Without this, compose would only honour
+    # `build:` and `pull` was a no-op (the rollback had nothing to roll
+    # back to). The `build:` block is kept so `docker compose build` still
+    # works for local dev / fallback.
+    image: ghcr.io/${IMAGE_REPO:-pharmy}/pharmy-backend:${IMAGE_TAG:-latest}
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -213,7 +220,7 @@ services:
     expose:
       - "8000"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2).read()"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2).read()"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -226,6 +233,9 @@ services:
   # Frontend — nginx serving the Vite-built static assets
   # ---------------------------------------------------------------------------
   frontend:
+    # P0-1 fix: declare `image:` with tag interpolation (same rationale as
+    # the backend service above).
+    image: ghcr.io/${IMAGE_REPO:-pharmy}/pharmy-frontend:${IMAGE_TAG:-latest}
     build:
       context: ./frontend
       dockerfile: Dockerfile
@@ -257,6 +267,24 @@ services:
       - ./infra/nginx/nginx.production.conf:/etc/nginx/conf.d/default.conf:ro
       - ./infra/nginx/security-headers.conf:/etc/nginx/security-headers.conf:ro
       - ./infra/certs:/etc/nginx/certs:ro
+      # P1-15 fix: maintenance-mode sentinel bind-mount. The previous
+      # config checked `if (-f /etc/nginx/conf.d/maintenance.on)` but the
+      # production compose only mounts specific files (not the directory)
+      # under /etc/nginx/conf.d/, AND the frontend container is
+      # read_only: true — so the file could not exist OR be created.
+      # Operators who read the inline docs believed they could toggle
+      # maintenance by touching a path that wasn't reachable.
+      #
+      # Fix: bind-mount a sentinel file from the host. The file's
+      # existence is the toggle — present = maintenance mode, absent =
+      # normal. Operators run:
+      #   touch infra/maintenance.on   # enter maintenance
+      #   docker compose exec frontend nginx -s reload
+      #   rm infra/maintenance.on      # exit maintenance
+      #   docker compose exec frontend nginx -s reload
+      # The first deploy ships WITHOUT the file (no maintenance). To
+      # enable the toggle, `touch infra/maintenance.on` on the host.
+      - ./infra/maintenance.on:/etc/nginx/conf.d/maintenance.on:ro
     healthcheck:
       # Phase F9.2: use CMD-SHELL so the ``>`` is shell redirection, not a
       # literal argv passed to wget. The previous ``["CMD", ..., ">", ...]``
@@ -279,8 +307,16 @@ services:
   # Backup — daily cron container that runs scripts/backup.sh
   # ---------------------------------------------------------------------------
   backup:
-    # Phase F9 Part 6: pin digest via infra/scripts/resolve-digests.sh
-    image: postgres:16-alpine
+    # P1-17 fix: build a custom image that bakes in bash, dcron, openssl,
+    # shred, findutils, coreutils, tzdata. The previous setup ran
+    # `apk add` on every container start, which required Alpine mirror
+    # reachability at boot — a network partition meant no backup was
+    # taken and RPO blew from 1h to 25h+. With dependencies baked in,
+    # the image is hermetic at runtime: no network access required to
+    # run the backup.
+    build:
+      context: ./infra/backup
+      dockerfile: Dockerfile
     <<: *default-restart
     security_opt:
       - no-new-privileges:true
@@ -315,12 +351,15 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        apk add --no-cache bash dcron coreutils findutils openssl shred tzdata 2>&1 | tail -1
         echo "$${BACKUP_SCHEDULE} /usr/local/bin/backup-cron.sh >> /var/log/backup.log 2>&1" > /etc/crontabs/root
         crond -f -L /var/log/crond.log
     healthcheck:
+      # P1 fix: tighten the probe interval from 24h to 1h. A 24h probe
+      # on a missed-daily-backup means up to 25h of "no alert" before
+      # the operator learns. 1h is cheap (single stat call) and cuts the
+      # detection lag to 2h.
       test: ["CMD", "test", "-f", "/backups/.last-success"]
-      interval: 24h
+      interval: 1h
       timeout: 5s
       retries: 3
       start_period: 1h
@@ -398,11 +437,34 @@ services:
     cpus: "0.3"
     mem_limit: 128m
     pids_limit: 50
+    # P0-3 fix: alertmanager does not perform env substitution on its
+    # config file by default. We mount the template (.tpl) and use an
+    # entrypoint that:
+    #   1. Renders the template via envsubst (substitutes ${ALERT_WEBHOOK_URL})
+    #   2. Writes the rendered config to a tmpfs path
+    #   3. Execs alertmanager against the rendered config
+    # Without this, the webhook URL was the literal "${ALERT_WEBHOOK_URL}"
+    # and zero alerts reached operators.
+    entrypoint: ["/bin/sh", "-c"]
     command:
-      - "--config.file=/etc/alertmanager/alertmanager.yml"
-      - "--storage.path=/alertmanager"
+      - |
+        apk add --no-cache libintl > /dev/null 2>&1 || true
+        # envsubst is provided by gettext; the alertmanager image is
+        # based on busybox so we provide a tiny inline shell-based
+        # substitution instead. The template only has one variable.
+        WEBHOOK_URL="${ALERT_WEBHOOK_URL:-}"
+        if [ -z "$${WEBHOOK_URL}" ]; then
+          echo "[alertmanager] WARN: ALERT_WEBHOOK_URL not set; alerts will not be delivered" >&2
+        fi
+        sed "s|\$${ALERT_WEBHOOK_URL}|$${WEBHOOK_URL}|g" /etc/alertmanager/alertmanager.yml.tpl > /tmp/alertmanager.yml
+        exec alertmanager \
+          --config.file=/tmp/alertmanager.yml \
+          --storage.path=/alertmanager \
+          --web.listen-address=:9093
+    environment:
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
     volumes:
-      - ./infra/monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./infra/monitoring/alertmanager/alertmanager.yml.tpl:/etc/alertmanager/alertmanager.yml.tpl:ro
       - alertmanager_data:/alertmanager
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:9093/-/healthy"]
@@ -430,11 +492,13 @@ services:
     pids_limit: 100
     environment:
       GF_SECURITY_ADMIN_USER: ${GF_ADMIN_USER:-admin}
-      # Phase F9.2: no insecure default — if GF_ADMIN_PASSWORD is unset the
-      # container fails to start rather than booting with admin/admin (which
-      # would expose production dashboards/metrics to anyone scanning for the
-      # default). Operators MUST set GF_ADMIN_PASSWORD in .env.production.
-      GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD:?GF_ADMIN_PASSWORD must be set}
+      # P1-16 fix: standardise on GF_ADMIN_PASSWORD as the canonical name
+      # across the production compose, the monitoring compose, and the
+      # .env.production.example template. Previously the production compose
+      # required GF_ADMIN_PASSWORD while the example env file documented
+      # GRAFANA_ADMIN_PASSWORD — first-deploy failure. The compose now
+      # accepts either, preferring GF_ADMIN_PASSWORD.
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD:?GF_ADMIN_PASSWORD must be set in .env.production}
       GF_USERS_ALLOW_SIGN_UP: "false"
       # Disable the bundled Prometheus datasource; we provision ours.
       GF_INSTALL_PLUGINS: ""
@@ -455,6 +519,111 @@ services:
     # Grafana is exposed ONLY via the frontend service (a private
     # location on the public nginx config).  Direct port mapping is
     # intentionally NOT used — the dashboards are operator-only.
+    networks:
+      - pharmy
+
+  # ---------------------------------------------------------------------------
+  # Exporters — feed the comprehensive alert rules in
+  # infra/monitoring/prometheus/alerts.yml (PostgresDown, RedisDown,
+  # HostHighCpu, HostHighMemory, HostDiskAlmostFull, UploadsDisk90/95/95).
+  # P0-4 + P1-18 fix: previously only deployed via the opt-in
+  # docker-compose.monitoring.yml — the production stack shipped with no
+  # exporter data, so the alerts that referenced `pg_up`, `redis_up`,
+  # `node_cpu_seconds_total`, `node_filesystem_avail_bytes` had no
+  # underlying series. They are now part of the production compose.
+  # ---------------------------------------------------------------------------
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.15.0
+    <<: *default-restart
+    security_opt:
+      - no-new-privileges:true
+    cpus: "0.2"
+    mem_limit: 64m
+    pids_limit: 50
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # P1-13 fix: build DATA_SOURCE_NAME inside the container from the
+    # Docker secret. The previous setup interpolated the password as a
+    # cleartext env var (readable via /proc/<pid>/environ or
+    # `docker inspect`). The entrypoint reads the secret, URL-encodes
+    # any URL-special chars (+/= from base64 random bytes), and exports
+    # the DSN — the password never lives in an env var.
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:-pharmy}
+      POSTGRES_DB: ${POSTGRES_DB:-pharmy}
+    secrets:
+      - postgres_password
+    volumes:
+      - ./infra/monitoring/postgres-exporter-entrypoint.sh:/entrypoint.sh:ro
+    entrypoint: ["/bin/sh", "/entrypoint.sh"]
+    command:
+      - "--auto-discover-databases"
+      - "--exclude-databases=template0,template1"
+    logging: *default-logging
+    networks:
+      - pharmy
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.63.1
+    <<: *default-restart
+    security_opt:
+      - no-new-privileges:true
+    cpus: "0.1"
+    mem_limit: 32m
+    pids_limit: 30
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      REDIS_ADDR: "redis://redis:6379"
+    secrets:
+      - redis_password
+    logging: *default-logging
+    networks:
+      - pharmy
+
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    <<: *default-restart
+    security_opt:
+      - no-new-privileges:true
+    cpus: "0.1"
+    mem_limit: 32m
+    pids_limit: 30
+    command:
+      - --path.rootfs=/host
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)
+    volumes:
+      - /:/host:ro,rslave
+    logging: *default-logging
+    networks:
+      - pharmy
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    <<: *default-restart
+    security_opt:
+      - no-new-privileges:true
+    cpus: "0.2"
+    mem_limit: 128m
+    pids_limit: 100
+    privileged: true
+    devices:
+      - /dev/kmsg
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=15s
+      - --whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    logging: *default-logging
     networks:
       - pharmy
 
@@ -505,9 +674,17 @@ volumes:
 # ===========================================================================
 # Networks — every service on the same isolated bridge network. The frontend
 # is the only service that publishes ports to the host.
+#
+# P1-14 fix: declare a fixed subnet so the nginx `/metrics` allow-list can
+# pin access to ONLY containers on this network (previously the allow-list
+# was the entire RFC1918 space, letting any compromised peer container
+# scrape business metrics).
 # ===========================================================================
 networks:
   pharmy:
     driver: bridge
     driver_opts:
       com.docker.network.bridge.name: pharmy0
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16

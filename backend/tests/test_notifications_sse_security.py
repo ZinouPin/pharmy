@@ -1,17 +1,18 @@
 """F7 hardening tests for the notification SSE endpoint.
 
-Two invariants this file pins:
+Invariants this file pins:
 
-1. ``_resolve_user_for_stream`` (the SSE auth dep) accepts the JWT in
-   either the ``Authorization`` header or the legacy ``?token=`` query.
-   The Authorization form is what the F7 hardened frontend uses so the
-   bearer never lands in a URL — reverse-proxy / APM access logs
-   therefore can't leak it.
+1. ``_resolve_user_for_stream`` (the SSE auth dep) ONLY accepts the JWT
+   in the ``Authorization`` header.  The query-string form (``?token=``)
+   was removed in the F7 hardening pass — tokens in URLs are a privacy
+   and operational hazard (they leak to access logs, APM tools, and the
+   ``Referer`` header).  The frontend uses a fetch-based SSE client that
+   sends the header.
 
 2. The ``RequestLoggingMiddleware`` records ``request.url.path`` (NOT
-   the full URL). Even if a caller (or a pre-F7 client) does pass the
-   token in the query string, the access log line only contains the
-   path — the token is never persisted in the platform's audit trail.
+   the full URL).  Even if a misconfigured client does include a query
+   parameter, the access log line only contains the path — the token is
+   never persisted in the platform's audit trail.
 
 We don't drive the streaming response end-to-end here (see
 ``test_notifications_stream.py`` for that note) — the auth path is
@@ -58,7 +59,6 @@ def test_resolve_user_accepts_authorization_header(db_session):
     result = _resolve_user_for_stream(
         request=req,
         db=db_session,
-        token=None,
     )
     assert str(result.id) == str(user.id)
 
@@ -83,19 +83,19 @@ class _FakeRequest:
         return default
 
 
-def test_resolve_user_via_query_token_for_back_compat(db_session):
-    """Legacy ``?token=`` auth still works (curl / Node / older browsers)."""
+def test_resolve_user_rejects_query_token(db_session):
+    """``?token=`` query param is rejected (bearer token must be in header only)."""
     user = _make_patient(db_session, "0900000011", token_version=7)
     from app.core.security import create_access_token
 
     token = create_access_token(str(user.id), role="patient", token_version=7)
     req = _FakeRequest(authorization=None)
-    result = _resolve_user_for_stream(
-        request=req,
-        db=db_session,
-        token=token,
-    )
-    assert str(result.id) == str(user.id)
+    with pytest.raises(HTTPException) as exc:
+        _resolve_user_for_stream(
+            request=req,
+            db=db_session,
+        )
+    assert exc.value.status_code == 401
 
 
 def test_resolve_user_rejects_missing_token(db_session):
@@ -103,7 +103,7 @@ def test_resolve_user_rejects_missing_token(db_session):
     _make_patient(db_session, "0900000012")
     req = _FakeRequest(authorization=None)
     with pytest.raises(HTTPException) as exc:
-        _resolve_user_for_stream(request=req, db=db_session, token=None)
+        _resolve_user_for_stream(request=req, db=db_session)
     assert exc.value.status_code == 401
 
 

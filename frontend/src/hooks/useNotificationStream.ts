@@ -43,12 +43,28 @@ function invalidateRelatedQueries(
   // and count are updated via setQueryData to avoid race conditions
   // where a background refetch returns stale data before the server
   // transaction commits.
+  //
+  // NOTE: `keys.requests.all` is a PREFIX (= ["requests"]) that is
+  // expected to cascade to every `["requests", *]` query active in the
+  // cache (mine, history, detail, responses, feed, search, ...).
+  // React Query v5 defaults to `exact: true`, which would match NO
+  // query (no query is registered under the literal key ["requests"]).
+  // We MUST pass `exact: false` here or the SSE notification path
+  // silently no-ops and the 15s polling safety net is the only thing
+  // refreshing the patient's list/detail. Mirrors the bus receiver
+  // fix in `@/lib/crossTab`.
   if (role === "patient") {
     void queryClient.invalidateQueries({ queryKey: keys.dashboard.patient() });
-    void queryClient.invalidateQueries({ queryKey: keys.requests.all });
+    void queryClient.invalidateQueries({
+      queryKey: keys.requests.all,
+      exact: false,
+    });
   } else if (role === "pharmacist") {
     void queryClient.invalidateQueries({ queryKey: keys.dashboard.pharmacist() });
-    void queryClient.invalidateQueries({ queryKey: keys.requests.all });
+    void queryClient.invalidateQueries({
+      queryKey: keys.requests.all,
+      exact: false,
+    });
     void queryClient.invalidateQueries({
       queryKey: keys.responses.pharmacistHistory(),
     });
@@ -118,62 +134,13 @@ export function useNotificationStream(): void {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const handleRef = useRef<SseClientHandle | null>(null);
-
-  // Connect / reconnect whenever the user identity changes.
-  useEffect(() => {
-    const token = tokenStore.get();
-    if (!token || !user) {
-      return;
-    }
-
-    const apiBase = (import.meta.env.VITE_API_URL ?? "/api").replace(/\/+$/, "");
-    const url = `${apiBase}/notifications/stream`;
-    const handle = openSseStream(url, {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
-    handleRef.current = handle;
-
-    handle.addEventListener("connected", () => {
-      // Channel is live.
-    });
-
-    // F7.1 — the server emits this named event right before it closes the
-    // stream because auth failed mid-connection (suspend / logout-all /
-    // deletion). We clear the session and open the existing session-expired
-    // dialog preserving the current route.
-    handle.addEventListener("auth_expired", () => {
-      const returnTo = window.location.pathname + window.location.search;
-      tokenStore.clear();
-      sessionExpiry.trigger(returnTo);
-      handle.close();
-    });
-
-    handle.addEventListener("notification", (raw) => {
-      const ev = parseEventData(raw.data);
-      if (!ev || ev.type !== "notification" || !ev.payload) return;
-      handleNotification(queryClient, user.role, ev.payload);
-    });
-
-    // Swallow stream errors so an unhandled rejection doesn't crash the
-    // page. The browser's EventSource used to log via `onerror`; the
-    // fetch-based equivalent is the `done` promise rejecting.
-    handle.done.catch(() => {
-      // eslint-disable-next-line no-console
-      console.debug("[sse] connection error, will not auto-reconnect");
-    });
-
-    return () => {
-      handle.close();
-      handleRef.current = null;
-    };
-  }, [user, queryClient]);
+  const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelledRef = useRef(false);
+  const attemptRef = useRef(0);
+  const hadConnectedRef = useRef(false);
+  const lastSeenRef = useRef<number>(0);
 
   // Close the active stream the moment the token is cleared (e.g. logout).
-  // Without this the post-logout fetch would still be running with the now-
-  // invalid token, and a re-login would race the closure.
   useEffect(() => {
     return tokenStore.subscribe((newToken) => {
       if (!newToken) {
@@ -182,4 +149,128 @@ export function useNotificationStream(): void {
       }
     });
   }, []);
+
+  // Connect / reconnect with exponential backoff whenever the user identity
+  // changes or the stream drops mid-flight.
+  useEffect(() => {
+    cancelledRef.current = false;
+    hadConnectedRef.current = false;
+    attemptRef.current = 0;
+
+    function cleanupReconnect(): void {
+      if (reconnectTimeoutRef.current !== null) {
+        clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = null;
+      }
+    }
+
+    function scheduleReconnect(): void {
+      if (cancelledRef.current) return;
+      if (!tokenStore.get()) return;
+      if (attemptRef.current > 10) return;
+
+      const delay =
+        Math.min(30_000, 1000 * 2 ** attemptRef.current) +
+        Math.random() * 1000;
+      attemptRef.current += 1;
+
+      cleanupReconnect();
+      reconnectTimeoutRef.current = setTimeout(() => {
+        reconnectTimeoutRef.current = null;
+        doConnect();
+      }, delay);
+    }
+
+    function doConnect(): void {
+      if (cancelledRef.current) return;
+
+      const token = tokenStore.get();
+      if (!token || !user) return;
+
+      const apiBase = (import.meta.env.VITE_API_URL ?? "/api").replace(
+        /\/+$/,
+        "",
+      );
+      const url = `${apiBase}/notifications/stream`;
+      const handle = openSseStream(url, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      handleRef.current = handle;
+
+      handle.addEventListener("connected", () => {
+        if (cancelledRef.current) return;
+        hadConnectedRef.current = true;
+        attemptRef.current = 0;
+
+        // "While you were away" toast: count notifications that arrived
+        // in the React Query cache since lastSeenRef (set on every
+        // previous SSE message).
+        if (lastSeenRef.current > 0) {
+          const entries = queryClient.getQueriesData<NotificationRead[]>({
+            queryKey: keys.notifications.all,
+          });
+          let gapCount = 0;
+          for (const [, data] of entries) {
+            if (!Array.isArray(data)) continue;
+            for (const n of data) {
+              if (n.created_at) {
+                const t = new Date(n.created_at).getTime();
+                if (t > lastSeenRef.current) gapCount++;
+              }
+            }
+          }
+          if (gapCount > 0) {
+            toast.success(
+              gapCount === 1
+                ? "1 new notification while you were away"
+                : `${gapCount} new notifications while you were away`,
+            );
+          }
+        }
+      });
+
+      // P1-11 fix: guard the auth_expired handler against duplicate events.
+      // The handler fires unconditionally on every `auth_expired` SSE event;
+      // if the backend sends the event more than once (reverse-proxy
+      // retries, network glitches) the dialog re-opens mid-typing and
+      // discards whatever the user had typed. The ref is reset on every
+      // (re)connect so a fresh stream that delivers a real auth_expired
+      // (e.g. after a long session) still fires the dialog correctly.
+      const authExpiredSeenRef = { current: false };
+      handle.addEventListener("auth_expired", () => {
+        if (authExpiredSeenRef.current) return;
+        authExpiredSeenRef.current = true;
+        const returnTo = window.location.pathname + window.location.search;
+        tokenStore.clear();
+        sessionExpiry.trigger(returnTo);
+        handle.close();
+      });
+
+      handle.addEventListener("notification", (raw) => {
+        const ev = parseEventData(raw.data);
+        if (!ev || ev.type !== "notification" || !ev.payload) return;
+        handleNotification(queryClient, user.role, ev.payload);
+        const t = ev.payload.created_at;
+        if (t) lastSeenRef.current = Math.max(lastSeenRef.current, new Date(t).getTime());
+      });
+
+      handle.done.finally(() => {
+        if (cancelledRef.current) return;
+        if (hadConnectedRef.current) scheduleReconnect();
+      });
+    }
+
+    cleanupReconnect();
+    doConnect();
+
+    return () => {
+      cancelledRef.current = true;
+      cleanupReconnect();
+      handleRef.current?.close();
+      handleRef.current = null;
+    };
+  }, [user, queryClient]);
 }

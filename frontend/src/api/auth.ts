@@ -4,6 +4,7 @@
  * Pharmacist registration is multipart/form-data (proof document upload).
  */
 import { http } from "@/api/client";
+import type { AxiosRequestConfig } from "axios";
 import type { TokenResponse, User, UserRole } from "@/types/domain";
 
 export interface PatientRegisterPayload {
@@ -51,11 +52,18 @@ export const authApi = {
       form.append("wilaya_codes", code);
     }
     form.set("proof_document", payload.proof_document);
+    // P1-8 fix: do NOT pass a Content-Type header. Setting
+    // ``Content-Type: multipart/form-data`` WITHOUT a boundary omits
+    // the delimiter the backend needs to find part boundaries; the
+    // codebase's own ``upload.ts`` documents this exact anti-pattern.
+    // axios + the browser's XHR will inject the correct
+    // ``multipart/form-data; boundary=...`` automatically when given
+    // a FormData body and no Content-Type. The two API modules MUST
+    // agree — upload.ts omits the header; this module now does too.
     return http<User>({
       method: "POST",
       url: "/auth/register/pharmacist",
       data: form,
-      headers: { "Content-Type": "multipart/form-data" },
     });
   },
 
@@ -82,5 +90,10 @@ export const authApi = {
       method: "POST",
       url: "/auth/logout-all",
     });
+  },
+
+  /** GET /auth/me — return the current authenticated user (id, name, phone, role, status, created_at). */
+  me(config?: AxiosRequestConfig): Promise<User> {
+    return http<User>({ method: "GET", url: "/auth/me", ...config });
   },
 } as const;

@@ -1,18 +1,23 @@
 /**
  * Wilaya preference card — the patient's single default wilaya, or the
- * pharmacist's multi-wilaya targeting set, editable in the Profile page.
+ * pharmacist's multi-wilaya targeting set + pharmacy address, editable
+ * in the Profile page.
  *
  * Patients: a single default wilaya, used to preselect the create-request
  * form. Pharmacists: the multi-wilaya set that scopes their feed
- * (server-side filter via _viewer_wilaya_codes).
+ * (server-side filter via _viewer_wilaya_codes) AND the pharmacy
+ * address (1–300 chars, multi-line) that flows downstream to the
+ * patient YES-response privacy reveal and the navigation-perk Google
+ * Maps URL.
  *
  * The card reuses <WilayaMultiSelect> for both. For patients we constrain
  * it to a single selection by replacing the whole list on change; for
  * pharmacists we pass the value through unchanged (the component is
- * multi-select by design).
+ * multi-select by design). The pharmacist card also carries a free-text
+ * address field, both committed with a single Save button.
  */
 import { useEffect, useState } from "react";
-import { MapPin } from "lucide-react";
+import { Building2, MapPin } from "lucide-react";
 import { toast } from "sonner";
 
 import { useAuth } from "@/auth";
@@ -26,8 +31,13 @@ import {
 import { findWilaya, useWilayas } from "@/lib/algeria";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
 import { LoadingSpinner } from "@/components/ui/spinner";
+import { Input } from "@/components/ui/input";
 import { WilayaMultiSelect } from "@/components/ui/wilaya-multi-select";
+
+/** Mirrors `PHARMACY_ADDRESS_MAX` in `backend/app/schemas/profile.py`. */
+const PHARMACY_ADDRESS_MAX = 300;
 
 export function WilayaPreferenceCard() {
   const { role } = useAuth();
@@ -110,7 +120,7 @@ function PatientWilayaCard() {
             onClick={handleSave}
             disabled={!dirty || update.isPending}
             loading={update.isPending}
-            size="sm"
+            size="lg"
           >
             {t("profile.save")}
           </Button>
@@ -125,24 +135,47 @@ function PatientWilayaCard() {
 function PharmacistWilayaCard() {
   const { t } = useI18n();
   const { role, status } = useAuth();
-  const { data, isLoading } = usePharmacistProfile(role, status);
+  const { data } = usePharmacistProfile(role, status);
   const update = useUpdatePharmacistProfile();
 
+  // PUT = full state: both fields are always sent together, so we track
+  // them as a pair. The initial values come from the server-rendered
+  // profile; the user edits one or both and presses a single Save.
   const [draft, setDraft] = useState<string[] | null>(null);
-  const seeded = draft !== null || !isLoading;
+  const [draftAddress, setDraftAddress] = useState<string | null>(null);
+  const seeded = draft !== null && draftAddress !== null;
 
   useEffect(() => {
-    if (draft === null && data) setDraft(data.wilaya_codes);
-  }, [data, draft]);
+    // Re-seed from the server ONLY on first load (draft === null) so a
+    // cross-tab save doesn't clobber an in-progress edit. The address
+    // uses the same one-shot seeding — typing in the field pins the
+    // draft to the user input.
+    if (data && draft === null) setDraft(data.wilaya_codes);
+    if (data && draftAddress === null) setDraftAddress(data.pharmacy_address);
+  }, [data, draft, draftAddress]);
 
-  const current = draft ?? [];
-  const serverValue = data?.wilaya_codes ?? [];
-  const dirty = !sameSet(current, serverValue);
+  const currentCodes = draft ?? [];
+  const serverCodes = data?.wilaya_codes ?? [];
+  const currentAddress = draftAddress ?? "";
+  const serverAddress = data?.pharmacy_address ?? "";
+  const trimmedAddress = currentAddress.trim();
+  const codesDirty = !sameSet(currentCodes, serverCodes);
+  const addressDirty = currentAddress !== serverAddress;
+  const dirty = codesDirty || addressDirty;
+  const canSave =
+    dirty &&
+    !update.isPending &&
+    currentCodes.length > 0 &&
+    trimmedAddress.length > 0 &&
+    trimmedAddress.length <= PHARMACY_ADDRESS_MAX;
 
   function handleSave() {
-    if (!dirty || draft === null || draft.length === 0) return;
+    if (!canSave) return;
     update.mutate(
-      { wilaya_codes: draft },
+      {
+        wilaya_codes: currentCodes,
+        pharmacy_address: trimmedAddress,
+      },
       {
         onSuccess: () => toast.success(t("profile.saved")),
         onError: () => toast.error(t("profile.saveFailed")),
@@ -159,26 +192,54 @@ function PharmacistWilayaCard() {
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <p className="text-xs text-muted-foreground">{t("profile.pharmacistWilayaHint")}</p>
+        <p className="text-xs text-muted-foreground">
+          {t("profile.pharmacistWilayaHint")}
+        </p>
         {!seeded ? (
           <div className="flex h-9 items-center">
             <LoadingSpinner size="sm" />
           </div>
         ) : (
           <WilayaMultiSelect
-            value={current}
+            value={currentCodes}
             onChange={setDraft}
             label={t("profile.wilayaTitle")}
             placeholder="Search by wilaya..."
             required
           />
         )}
+        <Field
+          label={t("profile.pharmacistAddressLabel")}
+          hint={t("profile.pharmacistAddressHint")}
+          required
+          error={
+            trimmedAddress.length > PHARMACY_ADDRESS_MAX
+              ? t("profile.addressTooLong", { max: PHARMACY_ADDRESS_MAX })
+              : undefined
+          }
+        >
+          {({ id, describedBy, invalid }) => (
+            <Input
+              id={id}
+              invalid={invalid}
+              aria-describedby={describedBy}
+              size="lg"
+              maxLength={PHARMACY_ADDRESS_MAX}
+              placeholder={t("profile.addressPlaceholder")}
+              startIcon={<Building2 className="h-5 w-5" />}
+              value={currentAddress}
+              onChange={(e) => setDraftAddress(e.target.value)}
+              disabled={!seeded}
+              data-testid="pharmacist-address-input"
+            />
+          )}
+        </Field>
         <div className="flex justify-end">
           <Button
             onClick={handleSave}
-            disabled={!dirty || update.isPending || current.length === 0}
+            disabled={!canSave}
             loading={update.isPending}
-            size="sm"
+            size="lg"
           >
             {t("profile.save")}
           </Button>

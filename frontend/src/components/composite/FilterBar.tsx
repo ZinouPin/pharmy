@@ -51,12 +51,12 @@ export function FilterBar({
         {(onApply || (hasFilters && onClear)) ? (
           <div className="flex flex-wrap gap-2">
             {onApply ? (
-              <Button size="sm" onClick={onApply}>
+              <Button size="lg" onClick={onApply}>
                 {applyLabel}
               </Button>
             ) : null}
             {hasFilters && onClear ? (
-              <Button size="sm" variant="ghost" onClick={onClear}>
+              <Button size="lg" variant="ghost" onClick={onClear}>
                 {clearLabel}
               </Button>
             ) : null}

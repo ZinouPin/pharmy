@@ -148,4 +148,50 @@ describe("AdminSystemPage", () => {
       expect(statusOf(card)).toBe("Fail");
     });
   });
+
+  describe("migration readiness card", () => {
+    async function renderWithMigrations(migrations: string) {
+      vi.mocked(getLive).mockResolvedValue({ status: "ok", scheduler: "running" });
+      vi.mocked(getReady).mockResolvedValue({
+        status: "ok",
+        checks: { database: "ok", migrations, scheduler: "running" },
+      });
+      renderPage();
+      return screen.findByTestId("migration-card");
+    }
+
+    function dotOf(card: HTMLElement): HTMLElement | null {
+      return card.querySelector("span[aria-hidden='true']");
+    }
+
+    function statusOf(card: HTMLElement): string {
+      return card.querySelector(".text-sm.font-medium")?.textContent ?? "";
+    }
+
+    it("shows green dot and OK for a valid migration head string", async () => {
+      const card = await renderWithMigrations("s2t3u4v5w6x7");
+      expect(dotOf(card)?.className).toContain("bg-success");
+      expect(statusOf(card)).toBe("OK");
+      expect(card).toHaveTextContent("s2t3u4v5w6x7");
+    });
+
+    it("shows red dot and Fail when the alembic_version table is empty", async () => {
+      const card = await renderWithMigrations("alembic_version table empty");
+      expect(dotOf(card)?.className).toContain("bg-danger");
+      expect(statusOf(card)).toBe("Fail");
+      expect(card).toHaveTextContent("alembic_version table empty");
+    });
+
+    it("shows red dot and Fail for a migration head mismatch", async () => {
+      const card = await renderWithMigrations("DB head 'abc' != expected ['xyz']");
+      expect(dotOf(card)?.className).toContain("bg-danger");
+      expect(statusOf(card)).toBe("Fail");
+    });
+
+    it("shows red dot and Fail for an error string", async () => {
+      const card = await renderWithMigrations("error: connection failed");
+      expect(dotOf(card)?.className).toContain("bg-danger");
+      expect(statusOf(card)).toBe("Fail");
+    });
+  });
 });

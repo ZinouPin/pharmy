@@ -14,8 +14,7 @@ psycopg[binary]==3.3.4          # Postgres driver — binary client (no C compil
 alembic==1.18.4                # Schema migrations — version-controlled DDL
 
 # ===== Auth =====
-passlib[bcrypt]==1.7.4         # Password hashing — bcrypt context
-bcrypt==4.0.1                  # Native bcrypt (C dep, ~10× faster than passlib's pure-py fallback)
+bcrypt==4.0.1                  # Password hashing — bcrypt
 python-jose[cryptography]==3.5.0  # JWT encode/decode (HS256, RS256)
 
 # ===== I/O =====
@@ -37,11 +36,13 @@ redis==8.0.1                   # Redis driver — cache layer, rate-limit counte
 # ===== Media processing =====
 # Phase F8.5 Part 4 — EXIF stripping on the upload pipeline. Pillow
 # handles PNG + WebP losslessly; piexif handles JPEG by EXIF-segment
-# removal (bit-perfect, no re-encode). Both are tiny, pure-Python (with
-# a C-accelerated Pillow core); we pin the patch versions for
-# reproducible builds.
+# removal (bit-perfect, no re-encode); pillow-heif registers the HEIF
+# plugin with Pillow for HEIC/HEIF support. All three are tiny,
+# pure-Python (with a C-accelerated Pillow core); we pin the patch
+# versions for reproducible builds.
 piexif==1.1.3
 Pillow==12.3.0
+pillow-heif==1.4.0
 
 # ===== Optional / feature-gated =====
 # opentelemetry-api  # Phase F9 Part 1 — distributed tracing (install if OTEL_ENABLED=1)

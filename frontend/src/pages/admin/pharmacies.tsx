@@ -33,7 +33,7 @@ import { useI18n } from "@/i18n";
 import { USER_STATUS_META } from "@/lib/domain";
 import type { PharmacyAdmin } from "@/types/domain";
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 10;
 
 /** Admin pharmacies & phone-perk management page — /admin/pharmacies */
 export function AdminPharmaciesPage() {

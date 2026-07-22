@@ -34,7 +34,7 @@ import { formatDateTime } from "@/lib/time";
 import { USER_ROLE_LABEL, USER_STATUS_META } from "@/lib/domain";
 import type { AdminUserListItem, UserRole, UserStatus } from "@/types/domain";
 
-const PAGE_SIZE = 25;
+const PAGE_SIZE = 10;
 const ROLES: (UserRole | undefined)[] = [undefined, "patient", "pharmacist", "admin"];
 const STATUSES: (UserStatus | undefined)[] = [undefined, "active", "pending", "approved", "rejected", "suspended"];
 

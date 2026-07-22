@@ -32,6 +32,10 @@ TYPE_ACCEPTANCE_CANCELLED = "acceptance_cancelled"
 TYPE_MANUAL_REVIEW_APPROVED = "manual_review_approved"
 TYPE_MANUAL_REVIEW_REJECTED = "manual_review_rejected"
 TYPE_MANUAL_REVIEW_EXPIRED = "manual_review_expired"
+# Compliance review moderation notifications.
+TYPE_COMPLIANCE_REVIEW_APPROVED = "compliance_review_approved"
+TYPE_COMPLIANCE_REVIEW_REJECTED = "compliance_review_rejected"
+TYPE_COMPLIANCE_REVIEW_EXPIRED = "compliance_review_expired"
 
 
 class NotificationService:

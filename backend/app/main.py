@@ -13,6 +13,7 @@ from starlette.status import HTTP_403_FORBIDDEN, HTTP_404_NOT_FOUND
 from starlette.status import HTTP_409_CONFLICT, HTTP_422_UNPROCESSABLE_ENTITY
 
 from app.core import telemetry as telemetry_module
+from app.core.admin_events import admin_bus
 from app.core.config import settings, validate_jwt_secret, validate_threadpool_size, validate_trusted_hosts
 from app.core.logging_config import configure_logging
 from app.core.metrics import mount_metrics
@@ -25,7 +26,9 @@ from app.middleware.request_logging import (
 from app.middleware.metrics import HTTPMetricsMiddleware
 from app.routers import (
     admin,
+    admin_compliance_reviews,
     admin_manual_reviews,
+    admin_operations,
     analytics,
     auth,
     dashboard,
@@ -121,6 +124,19 @@ async def lifespan(app: FastAPI):
 
     configure_telemetry(app)
 
+    # --- Image sanitizer capability check (missing dep → startup WARNING) ---
+    from app.core.image_sanitizer import get_capabilities
+
+    for fmt, available in get_capabilities().items():
+        if not available:
+            logger.warning(
+                "image_sanitizer: %s EXIF stripping unavailable — "
+                "metadata may leak to disk for %s uploads. "
+                "Install missing dependencies.",
+                fmt.upper(),
+                fmt,
+            )
+
     # --- F7.1: fail fast on any insecure / missing security-critical config ---
     # Runs before anything else so an unsafe configuration never serves a request.
     from app.core.config import validate_security_config
@@ -169,6 +185,10 @@ async def lifespan(app: FastAPI):
 
     # SSE bus: the request handler thread needs to enqueue onto THIS loop.
     notification_bus.set_event_loop(asyncio.get_running_loop())
+    # F10 — admin operations feed has its own broadcast bus; share
+    # the same loop so publishers (request handlers) can enqueue
+    # onto it from sync code.
+    admin_bus.set_event_loop(asyncio.get_running_loop())
 
     scheduler = start_scheduler()
     logger.info(
@@ -217,6 +237,21 @@ async def lifespan(app: FastAPI):
         except (asyncio.TimeoutError, Exception):  # noqa: BLE001
             logger.warning("SSE drain timed out or failed; continuing")
 
+        # F10 — drain admin operations feed subscribers (separate
+        # bus, same shutdown discipline). Best-effort; the bus is
+        # in-process and any stuck subscriber cannot block the
+        # container past the timeout.
+        try:
+            from app.core.config import settings as _settings
+            drain_timeout = float(
+                getattr(_settings, "SSE_DRAIN_TIMEOUT_SECONDS", 5.0)
+            )
+            await asyncio.wait_for(
+                admin_bus.close_all(), timeout=drain_timeout
+            )
+        except (asyncio.TimeoutError, Exception):  # noqa: BLE001
+            logger.warning("admin event bus drain timed out or failed; continuing")
+
         # Phase F9 Part 4: close the Redis client pool so the asyncio
         # loop can shut down. The cache service uses a single
         # module-level ``redis.Redis`` client; ``aclose()`` flushes
@@ -249,6 +284,7 @@ async def lifespan(app: FastAPI):
         # late-arriving request thread during shutdown) becomes a no-op
         # instead of crashing on `loop.is_closed()`.
         notification_bus.set_event_loop(None)  # type: ignore[arg-type]
+        admin_bus.set_event_loop(None)  # type: ignore[arg-type]
         logger.info("application shut down")
 
 
@@ -344,7 +380,7 @@ app.add_middleware(
     # Tighten the method/header wildcards now that credentials are allowed.
     # With allow_credentials=True Starlette reflects the Origin rather than
     # echoing "*", but the wildcard still grants more than any route uses.
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-ID"],
 )
 
@@ -360,6 +396,8 @@ app.include_router(pharmacy_responses.router)
 app.include_router(my_requests.router)
 app.include_router(admin.router)
 app.include_router(admin_manual_reviews.router)
+app.include_router(admin_compliance_reviews.router)
+app.include_router(admin_operations.router)
 app.include_router(dashboard.router)
 app.include_router(analytics.router)
 app.include_router(notifications.router)

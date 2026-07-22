@@ -47,11 +47,13 @@ def admin_dashboard(
     response_model=list[PendingPharmacistRead],
 )
 def list_pending_pharmacists(
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     admin: User = Depends(get_current_admin),
 ) -> list[PendingPharmacistRead]:
-    """List pending pharmacists with their profile info, oldest first."""
-    return AdminService(db).get_pending_pharmacists()
+    """List pending pharmacists with their profile info, oldest first, paginated."""
+    return AdminService(db).get_pending_pharmacists(limit=limit, offset=offset)
 
 
 @router.post(

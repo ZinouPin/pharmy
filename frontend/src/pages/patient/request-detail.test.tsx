@@ -17,7 +17,6 @@ const mUseCancelAcceptance = vi.fn();
 const mUseConfirmFulfillmentByPatient = vi.fn();
 const mUseUndoFulfillment = vi.fn();
 const mUseDeleteRequest = vi.fn();
-const mUseExtendRequest = vi.fn();
 
 vi.mock("@/hooks/usePatientRequests", () => ({
   useRequestDetail: () => mUseRequestDetail(),
@@ -27,7 +26,6 @@ vi.mock("@/hooks/usePatientRequests", () => ({
   useConfirmFulfillmentByPatient: () => mUseConfirmFulfillmentByPatient(),
   useUndoFulfillment: () => mUseUndoFulfillment(),
   useDeleteRequest: () => mUseDeleteRequest(),
-  useExtendRequest: () => mUseExtendRequest(),
 }));
 
 vi.mock("@/hooks/useCountdownExpiry", () => ({
@@ -85,7 +83,6 @@ function setupIdleHook() {
   mUseConfirmFulfillmentByPatient.mockReturnValue({ mutateAsync: vi.fn(), isPending: false });
   mUseUndoFulfillment.mockReturnValue({ mutateAsync: vi.fn(), isPending: false });
   mUseDeleteRequest.mockReturnValue({ mutateAsync: vi.fn(), isPending: false });
-  mUseExtendRequest.mockReturnValue({ mutateAsync: vi.fn(), isPending: false });
 }
 
 function renderPage() {

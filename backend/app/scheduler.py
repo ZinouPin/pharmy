@@ -8,22 +8,19 @@ Runs three jobs:
   * retention_cleanup — purges aged login_attempts and read notifications
     so the tables stay bounded (Phase 12 O11).
 
-Both open their OWN short-lived DB session via SessionLocal and commit/roll
+All jobs open their OWN short-lived DB session via SessionLocal and commit/roll
 back independently of request sessions. Each run is instrumented with
 Prometheus counters (Phase 12 O6) and a misfire_grace_time so a missed tick
 under load is caught up rather than dropped.
 
-============================================================================
-PRODUCTION / MULTI-WORKER LIMITATION (unchanged from Phase 9)
-============================================================================
-With uvicorn --workers N each process runs its own scheduler, so each job
-fires N times. Both jobs are idempotent (atomic UPDATE / DELETE guarded by a
-WHERE clause), so duplicate runs are harmless but wasteful. For >1 worker,
-set SCHEDULER_EXPIRE_INTERVAL_SECONDS=0 and SCHEDULER_CLEANUP_INTERVAL_SECONDS=0
-to disable the in-process scheduler, and run one external trigger
-(scripts/run_expiration_job.py and scripts/run_cleanup_job.py) from cron on a
-single host.
-============================================================================
+MULTI-WORKER SAFETY
+-------------------
+Each job uses a PostgreSQL advisory lock (``pg_try_advisory_xact_lock``) so
+that only ONE worker executes the job at a time.  In a deployment with
+``uvicorn --workers N``, every worker's scheduler fires on its own interval
+tick, but only the first to acquire the lock actually runs the job.  The
+other workers skip their tick and wait for the next interval.  This is
+transparent — no config change is needed when scaling workers.
 """
 import logging
 import time
@@ -41,7 +38,15 @@ _current_scheduler: BackgroundScheduler | None = None
 
 
 def _run_with_metrics(job_name: str, fn) -> None:
-    """Wrap a job: open session, run, record metrics + last-run, never raise."""
+    """Wrap a job: open session, run, record metrics + last-run, never raise.
+
+    Uses a PostgreSQL advisory lock to ensure only ONE worker executes the
+    job at a time.  In a multi-worker deployment (e.g. ``uvicorn --workers 4``),
+    each worker's scheduler fires on its own interval tick, but only the first
+    to acquire the lock actually runs the job.  The other workers skip their
+    tick and wait for the next interval.
+    """
+    from app.core.dblock import pg_try_advisory_lock
     from app.core.metrics import (
         scheduler_failures_total,
         scheduler_last_run_seconds,
@@ -53,7 +58,15 @@ def _run_with_metrics(job_name: str, fn) -> None:
     scheduler_runs_total.labels(job=job_name).inc()
     scheduler_last_run_seconds.labels(job=job_name).set_to_current_time()
     try:
-        fn(db)
+        with pg_try_advisory_lock(db, f"scheduler_{job_name}") as acquired:
+            if not acquired:
+                logger.debug(
+                    "scheduler: %s — lock held by another worker, skipping",
+                    job_name,
+                )
+                db.close()
+                return
+            fn(db)
     except Exception:
         scheduler_failures_total.labels(job=job_name).inc()
         # Transient DB errors must not take the scheduler down. The next tick
@@ -101,6 +114,18 @@ def _expire_manual_reviews_job() -> None:
     _run_with_metrics("expire_manual_reviews", _expire_manual_reviews_impl)
 
 
+def _expire_compliance_reviews_impl(db) -> None:
+    from app.services.compliance_review_service import ComplianceReviewService
+
+    count = ComplianceReviewService(db).expire_compliance_reviews()
+    if count:
+        logger.info("scheduler: expired %d compliance reviews", count)
+
+
+def _expire_compliance_reviews_job() -> None:
+    _run_with_metrics("expire_compliance_reviews", _expire_compliance_reviews_impl)
+
+
 def start_scheduler() -> BackgroundScheduler | None:
     """Start the background scheduler if either job is enabled.
 
@@ -112,11 +137,14 @@ def start_scheduler() -> BackgroundScheduler | None:
     expire_interval = settings.SCHEDULER_EXPIRE_INTERVAL_SECONDS
     cleanup_interval = settings.SCHEDULER_CLEANUP_INTERVAL_SECONDS
     manual_review_interval = settings.SCHEDULER_MANUAL_REVIEW_EXPIRE_INTERVAL_SECONDS
+    compliance_review_interval = settings.SCHEDULER_COMPLIANCE_REVIEW_EXPIRE_INTERVAL_SECONDS
 
     if (not expire_interval or expire_interval <= 0) and (
         not cleanup_interval or cleanup_interval <= 0
     ) and (
         not manual_review_interval or manual_review_interval <= 0
+    ) and (
+        not compliance_review_interval or compliance_review_interval <= 0
     ):
         logger.info("scheduler: disabled (all intervals <=0)")
         _current_scheduler = None
@@ -142,6 +170,17 @@ def start_scheduler() -> BackgroundScheduler | None:
             _expire_manual_reviews_job,
             trigger=IntervalTrigger(seconds=manual_review_interval),
             id="expire_manual_reviews",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=300,
+        )
+        jobs += 1
+    if compliance_review_interval and compliance_review_interval > 0:
+        scheduler.add_job(
+            _expire_compliance_reviews_job,
+            trigger=IntervalTrigger(seconds=compliance_review_interval),
+            id="expire_compliance_reviews",
             replace_existing=True,
             max_instances=1,
             coalesce=True,
@@ -181,10 +220,13 @@ def scheduler_status() -> dict[str, Any]:
     expire_interval = settings.SCHEDULER_EXPIRE_INTERVAL_SECONDS
     cleanup_interval = settings.SCHEDULER_CLEANUP_INTERVAL_SECONDS
     manual_review_interval = settings.SCHEDULER_MANUAL_REVIEW_EXPIRE_INTERVAL_SECONDS
+    compliance_review_interval = settings.SCHEDULER_COMPLIANCE_REVIEW_EXPIRE_INTERVAL_SECONDS
     enabled = (expire_interval and expire_interval > 0) or (
         cleanup_interval and cleanup_interval > 0
     ) or (
         manual_review_interval and manual_review_interval > 0
+    ) or (
+        compliance_review_interval and compliance_review_interval > 0
     )
     if not enabled:
         return {
@@ -192,6 +234,7 @@ def scheduler_status() -> dict[str, Any]:
             "expire_interval_seconds": expire_interval,
             "cleanup_interval_seconds": cleanup_interval,
             "manual_review_expire_interval_seconds": manual_review_interval,
+            "compliance_review_expire_interval_seconds": compliance_review_interval,
         }
     running = _current_scheduler is not None and _current_scheduler.running
     return {
@@ -200,5 +243,6 @@ def scheduler_status() -> dict[str, Any]:
         "expire_interval_seconds": expire_interval,
         "cleanup_interval_seconds": cleanup_interval,
         "manual_review_expire_interval_seconds": manual_review_interval,
+        "compliance_review_expire_interval_seconds": compliance_review_interval,
         "jobs": [j.id for j in (_current_scheduler.get_jobs() if _current_scheduler else [])],
     }

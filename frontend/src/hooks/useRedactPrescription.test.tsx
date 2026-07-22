@@ -24,6 +24,7 @@ vi.mock("tesseract.js", () => ({
   createWorker: vi.fn(async () => ({
     recognize: mRecognize,
     terminate: vi.fn(async () => {}),
+    setParameters: vi.fn(async () => {}),
   })),
 }));
 

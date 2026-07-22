@@ -134,4 +134,20 @@ describe("PharmacistResponsesPage", () => {
     expect(screen.getByText("Insulin")).toBeInTheDocument();
     expect(screen.queryByText("Amoxicillin")).toBeNull();
   });
+
+  it("search input renders an icon that is a flex sibling, not an absolute overlay (no icon-overlap regression)", () => {
+    historyState.data = [item({ id: "r1", description: "Amox" })];
+    renderPage();
+    const search = screen.getByLabelText(/search/i) as HTMLInputElement;
+    // The <Input> primitive wraps the field in a flex container; the icon
+    // lives in a sibling <span aria-hidden="true"> to the left of the
+    // <input>, not as an absolute overlay on top of the <input>.
+    const wrapper = search.parentElement;
+    expect(wrapper).toBeInTheDocument();
+    expect(wrapper?.className).toMatch(/flex.*items-center/);
+    const iconContainer = wrapper?.querySelector("[aria-hidden='true']");
+    expect(iconContainer).toBeTruthy();
+    // The icon is a sibling of the <input>, NOT an ancestor/overlay.
+    expect(iconContainer?.contains(search)).toBe(false);
+  });
 });

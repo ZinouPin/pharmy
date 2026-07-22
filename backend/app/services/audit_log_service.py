@@ -32,6 +32,77 @@ class AuditLogService:
         self.db = db
         self.repo = AuditLogRepository(db)
 
+    def log_action_and_publish(
+        self,
+        action: str,
+        entity_type: str,
+        actor_user_id=None,
+        entity_id=None,
+        details: str | None = None,
+    ) -> AuditLog | None:
+        """Convenience: log_action + publish the event to the admin bus.
+
+        Identical contract to ``log_action`` (savepoint, swallow
+        failures). The publish runs AFTER the audit row is flushed
+        and ONLY if the log row was successfully created — a missing
+        audit row should never produce a phantom admin event. The
+        publish itself is also best-effort: a bus failure must never
+        roll back the caller's transaction.
+
+        The ``event_payload`` carried on the SSE frame is a thin
+        envelope — the admin's historical page re-derives the full
+        event from the audit row when it materialises the feed, so
+        this live notification only needs ``kind`` (derived from
+        ``action``) and a couple of human-readable strings.
+        """
+        log = self.log_action(
+            action=action,
+            entity_type=entity_type,
+            actor_user_id=actor_user_id,
+            entity_id=entity_id,
+            details=details,
+        )
+        if log is None:
+            return None
+        try:
+            from app.core.admin_events import (
+                AdminEventEnvelope,
+                admin_bus,
+            )
+            from app.services.admin_operations_service import (
+                AUDIT_ACTION_TO_KIND,
+                EVENT_TITLE_BY_KIND,
+            )
+
+            kind = AUDIT_ACTION_TO_KIND.get(action, "pharmacist_response_yes")
+            title = EVENT_TITLE_BY_KIND.get(kind, action)
+            admin_bus.publish(
+                AdminEventEnvelope(
+                    type="admin_event",
+                    payload={
+                        "id": f"audit:{log.id}",
+                        "kind": kind,
+                        "title": title,
+                        "description": (details or title),
+                        "request_id": (
+                            str(entity_id)
+                            if entity_type == "medication_request" and entity_id is not None
+                            else None
+                        ),
+                        "request_type": None,
+                        "pharmacy_name": None,
+                        "assigned_pharmacist": None,
+                        "actor_name": None,
+                        "occurred_at": log.created_at.isoformat(),
+                    },
+                )
+            )
+        except Exception:  # noqa: BLE001
+            # Best-effort: a publish failure must never roll back the
+            # caller's business transaction.
+            pass
+        return log
+
     # --- write (fire-and-forget) ---
 
     def log_action(

@@ -2,8 +2,13 @@
 
 # Secrets — MUST NOT be committed
 .env
-.env.*
+.env.*.local
+.env.*.production
+# Track example config templates so developers see required structure.
 !.env.example
+!.env.production.example
+!.env.secrets.example
+!.env.local.example
 # Docker secret files written by infra/scripts/init-secrets.sh
 infra/secrets/
 # TLS certificates issued by certbot
@@ -49,3 +54,9 @@ pytest_output*.txt
 vitest_output*.txt
 sse_test_output.txt
 infra/security/reports/
+
+# Agent scratch / debug captures (stdout/stderr dumps from earlier sessions)
+_*.out
+_*.txt
+backend/_shellcheck.py
+backend/_yamlcheck.py

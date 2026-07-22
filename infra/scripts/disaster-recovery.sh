@@ -33,6 +33,14 @@ ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 BACKUP_DIR="${BACKUP_DIR:-${ROOT_DIR}/backups}"
 COMPOSE_FILE="${ROOT_DIR}/docker-compose.production.yml"
 
+# P0-5 fix: the encryption key is mandatory for the encrypted backups
+# produced since Phase F8.5 Part 5. Without it the restore below cannot
+# decrypt the dump.
+ENCRYPTION_KEY="${BACKUP_ENCRYPTION_KEY:-/run/secrets/backup_encryption_key}"
+if [[ ! -s "${ENCRYPTION_KEY}" && -s "${ROOT_DIR}/infra/secrets/backup_encryption_key" ]]; then
+  ENCRYPTION_KEY="${ROOT_DIR}/infra/secrets/backup_encryption_key"
+fi
+
 echo "==============================================="
 echo " Pharmy Disaster Recovery"
 echo " Time:        $(date -Iseconds)"
@@ -64,16 +72,34 @@ echo "  preflight OK"
 # --- pick the backup -----------------------------------------------------
 echo
 echo "[2/6] selecting backup"
+# P0-5 fix: backup.sh produces .sql.gz.enc / .tar.gz.enc by default. The
+# previous glob (`pharmy-DB-*.sql.gz` without the trailing `.enc`) found
+# nothing, and the script aborted with "no DB backup found". We now prefer
+# .enc, fall back to plaintext for legacy snapshots.
 if [[ -n "${BACKUP_TIMESTAMP:-}" ]]; then
   TS="${BACKUP_TIMESTAMP}"
-  DB_FILE="${BACKUP_DIR}/pharmy-DB-${TS}.sql.gz"
-  UPLOADS_FILE="${BACKUP_DIR}/pharmy-UPLOADS-${TS}.tar.gz"
+  if [[ -f "${BACKUP_DIR}/pharmy-DB-${TS}.sql.gz.enc" ]]; then
+    DB_FILE="${BACKUP_DIR}/pharmy-DB-${TS}.sql.gz.enc"
+  else
+    DB_FILE="${BACKUP_DIR}/pharmy-DB-${TS}.sql.gz"
+  fi
+  if [[ -f "${BACKUP_DIR}/pharmy-UPLOADS-${TS}.tar.gz.enc" ]]; then
+    UPLOADS_FILE="${BACKUP_DIR}/pharmy-UPLOADS-${TS}.tar.gz.enc"
+  else
+    UPLOADS_FILE="${BACKUP_DIR}/pharmy-UPLOADS-${TS}.tar.gz"
+  fi
 else
-  DB_FILE="$(ls -1t "${BACKUP_DIR}"/pharmy-DB-*.sql.gz 2>/dev/null | head -1 || true)"
-  UPLOADS_FILE="$(ls -1t "${BACKUP_DIR}"/pharmy-UPLOADS-*.tar.gz 2>/dev/null | head -1 || true)"
+  DB_FILE="$(ls -1t "${BACKUP_DIR}"/pharmy-DB-*.sql.gz.enc 2>/dev/null | head -1 || true)"
+  if [[ -z "${DB_FILE}" ]]; then
+    DB_FILE="$(ls -1t "${BACKUP_DIR}"/pharmy-DB-*.sql.gz 2>/dev/null | grep -v '\.enc$' | head -1 || true)"
+  fi
+  UPLOADS_FILE="$(ls -1t "${BACKUP_DIR}"/pharmy-UPLOADS-*.tar.gz.enc 2>/dev/null | head -1 || true)"
+  if [[ -z "${UPLOADS_FILE}" ]]; then
+    UPLOADS_FILE="$(ls -1t "${BACKUP_DIR}"/pharmy-UPLOADS-*.tar.gz 2>/dev/null | grep -v '\.enc$' | head -1 || true)"
+  fi
 fi
 if [[ -z "${DB_FILE}" || ! -f "${DB_FILE}" ]]; then
-  echo "ERROR: no DB backup found" >&2
+  echo "ERROR: no DB backup found in ${BACKUP_DIR}" >&2
   exit 1
 fi
 if [[ -z "${UPLOADS_FILE}" || ! -f "${UPLOADS_FILE}" ]]; then
@@ -81,6 +107,17 @@ if [[ -z "${UPLOADS_FILE}" || ! -f "${UPLOADS_FILE}" ]]; then
 fi
 echo "  using DB backup:      ${DB_FILE}"
 echo "  using uploads backup: ${UPLOADS_FILE:-<none>}"
+
+# P0-5 fix: refuse to continue if the backup is encrypted and the key is
+# not present — there is no point dropping the live DB only to fail the
+# restore step because we can't decrypt the dump.
+if [[ "${DB_FILE}" == *.enc ]]; then
+  if [[ ! -s "${ENCRYPTION_KEY}" ]]; then
+    echo "ERROR: encrypted DB backup requires BACKUP_ENCRYPTION_KEY" >&2
+    echo "       (expected at ${ENCRYPTION_KEY})" >&2
+    exit 1
+  fi
+fi
 
 # --- stop the stack ------------------------------------------------------
 echo
@@ -91,13 +128,33 @@ docker compose -f "${COMPOSE_FILE}" stop backend frontend
 # --- restore the database ------------------------------------------------
 echo
 echo "[4/6] restoring database"
+# P0-5 fix: production compose names the postgres service `postgres`
+# (not `db`, which is the dev-only compose name). Use whichever is up.
+PG_SVC="postgres"
+if ! docker compose -f "${COMPOSE_FILE}" ps postgres >/dev/null 2>&1; then
+  if docker compose -f "${COMPOSE_FILE}" ps db >/dev/null 2>&1; then
+    PG_SVC="db"
+  fi
+fi
 # Drop + recreate so we don't carry over incompatible state.
-docker compose -f "${COMPOSE_FILE}" exec -T db \
+docker compose -f "${COMPOSE_FILE}" exec -T "${PG_SVC}" \
   psql -U "${POSTGRES_USER:-pharmy}" -d postgres -c "DROP DATABASE IF EXISTS pharmy;" >/dev/null
-docker compose -f "${COMPOSE_FILE}" exec -T db \
+docker compose -f "${COMPOSE_FILE}" exec -T "${PG_SVC}" \
   psql -U "${POSTGRES_USER:-pharmy}" -d postgres -c "CREATE DATABASE pharmy OWNER ${POSTGRES_USER:-pharmy};" >/dev/null
 
-if ! gunzip -c "${DB_FILE}" | docker compose -f "${COMPOSE_FILE}" exec -T db \
+# P0-5 fix: decrypt encrypted backups before piping into psql. Plaintext
+# backups skip the openssl step.
+restore_db_pipe() {
+  if [[ "${DB_FILE}" == *.enc ]]; then
+    openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+      -in "${DB_FILE}" \
+      -pass "file:${ENCRYPTION_KEY}"
+  else
+    gunzip -c "${DB_FILE}"
+  fi
+}
+
+if ! restore_db_pipe | docker compose -f "${COMPOSE_FILE}" exec -T "${PG_SVC}" \
      psql -U "${POSTGRES_USER:-pharmy}" -d pharmy -v ON_ERROR_STOP=1 >/dev/null 2>&1; then
   echo "ERROR: DB restore failed" >&2
   exit 2
@@ -110,8 +167,17 @@ echo "[5/6] restoring uploads"
 if [[ -n "${UPLOADS_FILE}" && -f "${UPLOADS_FILE}" ]]; then
   # The uploads volume is bind-mounted into the backend container at
   # /app/uploads. We exec into the backend (which has tar) to extract.
-  docker compose -f "${COMPOSE_FILE}" exec -T backend \
-    sh -c "rm -rf /app/uploads/* && tar -xzf - -C /app/uploads" < "${UPLOADS_FILE}"
+  # P0-5 fix: decrypt encrypted uploads archives before tar extraction.
+  if [[ "${UPLOADS_FILE}" == *.enc ]]; then
+    openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+      -in "${UPLOADS_FILE}" \
+      -pass "file:${ENCRYPTION_KEY}" \
+    | docker compose -f "${COMPOSE_FILE}" exec -T backend \
+        sh -c "rm -rf /app/uploads/* && tar -xz -C /app/uploads"
+  else
+    docker compose -f "${COMPOSE_FILE}" exec -T backend \
+      sh -c "rm -rf /app/uploads/* && tar -xzf - -C /app/uploads" < "${UPLOADS_FILE}"
+  fi
   echo "  uploads restore OK"
 else
   echo "  (no uploads backup to restore)"

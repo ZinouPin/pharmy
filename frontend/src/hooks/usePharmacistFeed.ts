@@ -383,12 +383,22 @@ export function useRespondToRequest() {
 
       // Invalidate everything a response touches. `requests.all` covers the
       // feed/search + pharmacist detail keys; the rest are scoped explicitly.
-      void queryClient.invalidateQueries({ queryKey: keys.requests.all });
+      // `exact: false` is required — `keys.requests.all` is a PREFIX
+      // (= ["requests"]) and React Query v5 defaults `invalidateQueries`
+      // to exact match, which would match NO query. Same fix as
+      // `useNotificationStream` and `usePatientRequests`.
+      void queryClient.invalidateQueries({
+        queryKey: keys.requests.all,
+        exact: false,
+      });
       void queryClient.invalidateQueries({
         queryKey: keys.responses.pharmacistHistory(),
       });
       void queryClient.invalidateQueries({ queryKey: keys.analytics.pharmacist() });
-      void queryClient.invalidateQueries({ queryKey: keys.notifications.all });
+      void queryClient.invalidateQueries({
+        queryKey: keys.notifications.all,
+        exact: false,
+      });
 
       // Broadcast to other tabs of either user so the patient side refreshes
       // without a manual reload.

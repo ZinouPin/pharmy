@@ -217,7 +217,14 @@ export const ImageDropzone = forwardRef<HTMLButtonElement, ImageDropzoneProps>(
           ref={browseInputRef}
           id={browseInputId}
           type="file"
-          accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+          // P1-1 fix: include image/jfif. The backend, the magic-byte
+          // detector, and imageValidation.ts all accept .jfif; without
+          // this attribute, native file pickers grey out the .jfif
+          // files that Windows + web-saved image downloads produce.
+          // The three allowlists (backend MIME, backend ext, frontend
+          // accept) must stay in sync — see AGENTS.md "Medication-image
+          // file format support".
+          accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/jfif"
           className="sr-only"
           tabIndex={-1}
           onChange={(e) => pickFromEvent(e.target.files)}
@@ -226,7 +233,7 @@ export const ImageDropzone = forwardRef<HTMLButtonElement, ImageDropzoneProps>(
         <input
           id={cameraInputId}
           type="file"
-          accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+          accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/jfif"
           capture="environment"
           className="sr-only"
           tabIndex={-1}

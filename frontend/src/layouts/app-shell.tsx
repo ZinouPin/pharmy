@@ -56,18 +56,18 @@ export function AppShell({ navRole: role, size = "lg", children }: AppShellProps
 
       {/* Desktop sidebar */}
       <aside
-        className="hidden w-64 shrink-0 border-r border-border bg-card lg:flex lg:flex-col"
+        className="hidden w-[16rem] shrink-0 border-r border-border bg-card lg:flex lg:flex-col"
         aria-label="Primary"
       >
-        <div className="px-5 py-5">
+        <div className="px-6 py-6">
           <Brand subtitle={USER_ROLE_LABEL[role]} />
         </div>
-        <nav className="flex flex-1 flex-col gap-1 px-3" aria-label="Primary navigation">
+        <nav className="flex flex-1 flex-col gap-2 px-4" aria-label="Primary navigation">
           {nav.map((item) => (
             <DesktopNavItem key={item.to} item={item} badge={badgeFor(item, unreadCount)} />
           ))}
         </nav>
-        <div className="border-t border-border p-3">
+        <div className="border-t border-border p-4">
           <UserMenu />
         </div>
       </aside>
@@ -80,7 +80,7 @@ export function AppShell({ navRole: role, size = "lg", children }: AppShellProps
             <Brand />
           </div>
           <div className="hidden flex-1 lg:block" />
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-3">
             {/* Status badge for gated pharmacists */}
             {role === "pharmacist" && status && status !== "approved" ? (
               <Badge tone={status === "pending" ? "warning" : "danger"} className="hidden sm:inline-flex">
@@ -88,7 +88,7 @@ export function AppShell({ navRole: role, size = "lg", children }: AppShellProps
               </Badge>
             ) : null}
             <ThemeToggle />
-            <NotificationBell />
+            <span className="ml-1"><NotificationBell /></span>
             <div className="hidden lg:block">
               <UserMenu />
             </div>
@@ -142,7 +142,7 @@ function DesktopNavItem({
       end={item.to === "/admin"}
       className={({ isActive }) =>
         cn(
-          "group relative flex items-center gap-3 rounded-button px-3 py-2 text-sm font-medium transition-colors duration-fast ease-standard",
+          "group relative flex items-center gap-3 rounded-button px-4 py-3 text-base font-medium transition-colors duration-fast ease-standard",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           isActive
             ? "bg-primary-50 text-primary-700"
@@ -160,7 +160,7 @@ function DesktopNavItem({
               isActive ? "opacity-100" : "opacity-0",
             )}
           />
-          <NavIcon name={item.icon} className="h-5 w-5 shrink-0" />
+          <NavIcon name={item.icon} className="h-6 w-6 shrink-0" />
           <span className="flex-1">{item.label}</span>
           {badge ? (
             <span className="flex h-5 min-w-[1.25rem] items-center justify-center rounded-badge bg-danger px-1 text-[10px] font-semibold text-danger-foreground">
@@ -218,13 +218,13 @@ function UserMenu() {
       <DropdownMenu.DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="flex w-full items-center gap-2 rounded-button p-2 text-left transition-colors duration-fast ease-standard hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex w-full items-center gap-3 rounded-button p-3 text-left transition-colors duration-fast ease-standard hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <Avatar name={displayName} size="md" />
+          <Avatar name={displayName} size="lg" />
           <span className="hidden min-w-0 flex-1 flex-col lg:flex">
-            <span className="truncate text-sm font-medium text-foreground">{displayName}</span>
+            <span className="truncate text-base font-medium text-foreground">{displayName}</span>
             {role ? (
-              <span className="text-xs capitalize text-muted-foreground">{USER_ROLE_LABEL[role]}</span>
+              <span className="text-sm capitalize text-muted-foreground">{USER_ROLE_LABEL[role]}</span>
             ) : null}
           </span>
         </button>
@@ -235,10 +235,16 @@ function UserMenu() {
           <div className="truncate text-sm font-medium text-foreground">{user?.phone}</div>
         </DropdownMenu.DropdownMenuLabel>
         <DropdownMenu.DropdownMenuSeparator />
-        <DropdownMenu.DropdownMenuItem onSelect={() => void signOut()}>
+        <DropdownMenu.DropdownMenuItem
+          onSelect={() => void signOut()}
+          className="gap-3 px-4 py-3 text-base [&_svg]:h-5 [&_svg]:w-5"
+        >
           <LogOut aria-hidden /> Sign out
         </DropdownMenu.DropdownMenuItem>
-        <DropdownMenu.DropdownMenuItem onSelect={() => void signOut({ everywhere: true })}>
+        <DropdownMenu.DropdownMenuItem
+          onSelect={() => void signOut({ everywhere: true })}
+          className="gap-3 px-4 py-3 text-base [&_svg]:h-5 [&_svg]:w-5"
+        >
           <LogOutIcon aria-hidden /> Sign out everywhere
         </DropdownMenu.DropdownMenuItem>
       </DropdownMenu.DropdownMenuContent>

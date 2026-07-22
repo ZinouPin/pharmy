@@ -1,10 +1,11 @@
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_admin
+from app.core.upload_validation import check_upload_size
 from app.database.session import get_db
 from app.models.user import User
 from app.schemas.manual_review import (
@@ -91,8 +92,17 @@ def manual_review_cancel(
     db: Session = Depends(get_db),
     admin: User = Depends(get_current_admin),
 ) -> MessageResponse:
-    """Release the review lock."""
+    """Release the review lock.
+
+    P1-1 fix: explicit `db.commit()` after the service call. The service
+    uses `flush()` only, mirroring `get_detail` (line 53) and `heartbeat`
+    (line 85) which both commit. Without the commit, `get_db()` rolls
+    back the flush on session close — the admin sees success but the
+    lock is still held for 15 minutes. They cannot approve/reject and
+    no other admin can take over.
+    """
     ManualReviewService(db).cancel_review(review_id, admin)
+    db.commit()
     return MessageResponse(message="Review cancelled.")
 
 
@@ -113,6 +123,7 @@ def manual_review_approve(
 )
 def manual_review_approve_with_edit(
     review_id: str,
+    request: Request,
     image: UploadFile = File(...),
     db: Session = Depends(get_db),
     admin: User = Depends(get_current_admin),
@@ -123,6 +134,7 @@ def manual_review_approve_with_edit(
     as the patient upload (content type, extension, size, magic bytes,
     EXIF strip).
     """
+    check_upload_size(request, image)
     result = ManualReviewService(db).approve_with_edit(
         review_id, admin, image
     )
@@ -135,6 +147,7 @@ def manual_review_approve_with_edit(
 )
 def manual_review_redact(
     review_id: str,
+    request: Request,
     image: UploadFile = File(...),
     db: Session = Depends(get_db),
     admin: User = Depends(get_current_admin),
@@ -150,6 +163,7 @@ def manual_review_redact(
     ``approve-with-edit`` so the swap can happen on its own and the
     status flip can be its own deliberate click.
     """
+    check_upload_size(request, image)
     result = ManualReviewService(db).redact(review_id, admin, image)
     return ManualReviewRedactResponse(**result)
 

@@ -1,7 +1,7 @@
 import re
 from datetime import datetime, timezone
 
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.medication_request import MedicationRequest
@@ -535,6 +535,253 @@ class MedicationRequestRepository:
             )
             .scalar()
             or 0
+        )
+
+    # --- admin operations dashboard (F10) ---
+    # All read-only aggregate queries. Filter by optional date range
+    # (created_at) and request_type. Used by AdminOperationsService
+    # to power the operations dashboard, charts, and live feed.
+
+    def count_by_request_type(
+        self, request_type: str, date_from: datetime | None = None, date_to: datetime | None = None
+    ) -> int:
+        """Total requests of a single type in the date window (inclusive)."""
+        q = self.db.query(func.count(MedicationRequest.id)).filter(
+            MedicationRequest.request_type == request_type
+        )
+        if date_from is not None:
+            q = q.filter(MedicationRequest.created_at >= date_from)
+        if date_to is not None:
+            q = q.filter(MedicationRequest.created_at <= date_to)
+        return q.scalar() or 0
+
+    def count_unassigned_active(self) -> int:
+        """Active requests that have received ZERO pharmacy responses.
+
+        Drives the "Unassigned" queue size on the system health card. A
+        single correlated subquery, scoped to ``status='active'`` so
+        non-active rows (e.g. ``pending_fulfillment``) are excluded.
+        """
+        from sqlalchemy import exists, select
+
+        return (
+            self.db.query(func.count(MedicationRequest.id))
+            .filter(
+                MedicationRequest.status == "active",
+                ~exists().where(
+                    PharmacyResponse.request_id == MedicationRequest.id
+                ),
+            )
+            .scalar()
+            or 0
+        )
+
+    def daily_creation_counts(
+        self,
+        date_from: datetime,
+        date_to: datetime,
+        request_type: str | None = None,
+    ) -> list[dict]:
+        """One row per day with the count of new requests that day.
+
+        Used to render the request-trend line chart. The query is
+        GROUP BY DATE(created_at); on SQLite we rely on the implicit
+        date coercion of the ISO string (works for both date+time
+        columns in SQLite and Postgres). The bucket key is the ISO
+        calendar date in UTC.
+        """
+        from sqlalchemy import cast, Date, select
+
+        day_col = cast(MedicationRequest.created_at, Date)
+        stmt = (
+            select(day_col.label("day"), func.count(MedicationRequest.id).label("count"))
+            .where(
+                MedicationRequest.created_at >= date_from,
+                MedicationRequest.created_at <= date_to,
+            )
+            .group_by(day_col)
+            .order_by(day_col)
+        )
+        if request_type is not None:
+            stmt = stmt.where(MedicationRequest.request_type == request_type)
+        rows = self.db.execute(stmt).all()
+        return [
+            {"day": row.day.isoformat(), "count": int(row.count)} for row in rows
+        ]
+
+    def avg_seconds_to_first_response(
+        self, date_from: datetime, date_to: datetime
+    ) -> float | None:
+        """Mean time from request creation to the first pharmacy response.
+
+        Computed as AVG(earliest_response.created_at - request.created_at)
+        over requests that have at least one response AND were created in
+        the window. Returns ``None`` when no qualifying rows exist (so the
+        UI renders "—" instead of a fake 0).
+        """
+        from sqlalchemy import select
+
+        earliest = (
+            select(
+                PharmacyResponse.request_id.label("rid"),
+                func.min(PharmacyResponse.created_at).label("first_at"),
+            )
+            .group_by(PharmacyResponse.request_id)
+            .subquery()
+        )
+        stmt = (
+            select(
+                func.avg(
+                    func.extract(
+                        "epoch",
+                        earliest.c.first_at - MedicationRequest.created_at,
+                    )
+                )
+            )
+            .join(earliest, earliest.c.rid == MedicationRequest.id)
+            .where(
+                MedicationRequest.created_at >= date_from,
+                MedicationRequest.created_at <= date_to,
+            )
+        )
+        val = self.db.execute(stmt).scalar()
+        return float(val) if val is not None else None
+
+    def avg_seconds_to_fulfillment(
+        self, date_from: datetime, date_to: datetime
+    ) -> float | None:
+        """Mean time from request creation to fulfilment.
+
+        Only counts ``status='fulfilled'`` rows with a non-null
+        ``fulfilled_at`` stamp, created in the window. Returns ``None``
+        when no qualifying rows exist.
+        """
+        stmt = (
+            select(
+                func.avg(
+                    func.extract(
+                        "epoch",
+                        MedicationRequest.fulfilled_at - MedicationRequest.created_at,
+                    )
+                )
+            )
+            .where(
+                MedicationRequest.status == "fulfilled",
+                MedicationRequest.fulfilled_at.isnot(None),
+                MedicationRequest.created_at >= date_from,
+                MedicationRequest.created_at <= date_to,
+            )
+        )
+        val = self.db.execute(stmt).scalar()
+        return float(val) if val is not None else None
+
+    def avg_seconds_total_completion(
+        self, date_from: datetime, date_to: datetime
+    ) -> float | None:
+        """Alias of :meth:`avg_seconds_to_fulfillment` (same lifecycle).
+
+        Exposed as a separate name so the dashboard can decide whether
+        to add a separate "Time to ANY terminal status" metric in the
+        future without changing the existing chart.
+        """
+        return self.avg_seconds_to_fulfillment(date_from, date_to)
+
+    def list_admin(
+        self,
+        *,
+        request_type: str | None = None,
+        statuses: list[str] | None = None,
+        pharmacy_id: str | None = None,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
+        search: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        sort: str = "created_at_desc",
+    ) -> list[MedicationRequest]:
+        """Admin-shaped list query — every request, every status, with
+        optional filters. Sorted newest first by default.
+
+        All filtering is in SQL; the search is a case-insensitive LIKE
+        across the patient name + phone + description + UUID, escaped
+        to defeat wildcards. The ``pharmacy_id`` filter scopes to
+        requests that the pharmacy responded to (joined through
+        ``pharmacy_responses``).
+
+        N+1 prevention: the count endpoint, the response_count
+        batched lookup, and the patient batched lookup all live in
+        :class:`AdminOperationsService`. The repo only returns ORM
+        rows.
+        """
+        from sqlalchemy import or_
+
+        query = self.db.query(MedicationRequest)
+
+        if request_type is not None:
+            query = query.filter(MedicationRequest.request_type == request_type)
+        if statuses:
+            query = query.filter(MedicationRequest.status.in_(statuses))
+        if date_from is not None:
+            query = query.filter(MedicationRequest.created_at >= date_from)
+        if date_to is not None:
+            query = query.filter(MedicationRequest.created_at <= date_to)
+        if pharmacy_id is not None:
+            pid = to_uuid(pharmacy_id)
+            if pid is not None:
+                query = query.join(
+                    PharmacyResponse,
+                    PharmacyResponse.request_id == MedicationRequest.id,
+                ).filter(PharmacyResponse.pharmacist_id == pid)
+                query = query.distinct()
+        if search is not None and search.strip():
+            from app.repositories.user_repository import UserRepository
+
+            term = f"%{_escape_like_pattern(search.strip().lower())}%"
+            patient_ids_subq = (
+                self.db.query(User.id)
+                .filter(
+                    or_(
+                        func.lower(User.name).like(term, escape="\\"),
+                        func.lower(User.phone).like(term, escape="\\"),
+                    )
+                )
+                .subquery()
+            )
+            query = query.filter(
+                or_(
+                    func.lower(MedicationRequest.description).like(
+                        term, escape="\\"
+                    ),
+                    MedicationRequest.patient_id.in_(
+                        select(patient_ids_subq.c.id)
+                    ),
+                    func.lower(MedicationRequest.id.cast(__import__("sqlalchemy").String)).like(
+                        term, escape="\\"
+                    ),
+                )
+            )
+
+        if sort == "created_at_asc":
+            query = query.order_by(MedicationRequest.created_at.asc())
+        elif sort == "status_asc":
+            query = query.order_by(
+                MedicationRequest.status.asc(),
+                MedicationRequest.created_at.desc(),
+            )
+        else:
+            query = query.order_by(MedicationRequest.created_at.desc())
+
+        return query.offset(offset).limit(limit).all()
+
+    def list_by_ids(self, ids) -> list[MedicationRequest]:
+        """Batch load requests by id (admin detail's pre-loaded set)."""
+        uuids = [uid for uid in (to_uuid(i) for i in ids) if uid is not None]
+        if not uuids:
+            return []
+        return (
+            self.db.query(MedicationRequest)
+            .filter(MedicationRequest.id.in_(uuids))
+            .all()
         )
 
     # --- expiration scheduler ---

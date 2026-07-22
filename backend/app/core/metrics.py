@@ -172,6 +172,20 @@ scheduler_last_run_seconds = Gauge(
 # ============================================================================
 # Rate limit metrics (legacy — Phase F8.5 Part 9)
 # ============================================================================
+# ============================================================================
+# Image sanitization metrics (audit P1-3)
+# ============================================================================
+image_sanitizer_failures_total = Counter(
+    "image_sanitizer_failures_total",
+    "Total EXIF/metadata stripping failures by format. The original bytes "
+    "(potentially containing GPS) are persisted when this counter increments.",
+    ["format"],
+    registry=REGISTRY,
+)
+
+# ============================================================================
+# Rate limit metrics (legacy — Phase F8.5 Part 9)
+# ============================================================================
 rate_limit_rejections_total = Counter(
     "rate_limit_rejections_total",
     "Total requests rejected with HTTP 429 by a rate limiter.",

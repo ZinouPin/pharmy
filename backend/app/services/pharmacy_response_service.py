@@ -130,8 +130,9 @@ class PharmacyResponseService:
                 message="A pharmacy responded NO to your request.",
             )
 
-        # 8. Audit (best-effort; never breaks the response).
-        self.audit.log_action(
+        # 8. Audit (best-effort; never breaks the response) + admin
+        # event publish (F10 — Live Operations Feed).
+        self.audit.log_action_and_publish(
             action="response_submitted",
             entity_type=ENTITY_PHARMACY_RESPONSE,
             actor_user_id=pharmacist.id,

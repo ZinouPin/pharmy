@@ -40,7 +40,17 @@ export function isFullPrescription(input: {
   prescription_mode?: PrescriptionModeField;
   /** View field — pharmacist UI models use this. */
   prescriptionMode?: PrescriptionModeField;
+  /** Wire field — patient-side DTOs use snake_case. */
+  request_type?: string | null;
+  /** View field — pharmacist UI models use camelCase. */
+  requestType?: string | null;
 }): boolean {
+  // Medication requests have no prescription-mode concept — the
+  // photo IS the medication. Never show a "Full prescription" badge
+  // regardless of description or legacy DB value. The type is conveyed
+  // by the <RequestTypeBadge> already rendered next to it.
+  const reqType = input.request_type ?? input.requestType;
+  if (reqType === "medication") return false;
   const mode = input.prescription_mode ?? input.prescriptionMode ?? null;
   if (mode === "full") return true;
   if (mode === "specific") return false;

@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
 import { keys } from "@/api";
-import { useAcceptResponse, useCreateRequest, useExtendRequest, useDeleteRequest, useCancelAcceptance } from "@/hooks/usePatientRequests";
+import { useAcceptResponse, useCreateRequest, useDeleteRequest, useCancelAcceptance } from "@/hooks/usePatientRequests";
 import type { MedicationRequestRead } from "@/types/domain";
 
 vi.mock("@/api", async () => {
@@ -13,7 +13,6 @@ vi.mock("@/api", async () => {
     ...actual,
     requestsApi: {
       ...actual.requestsApi,
-      extend: vi.fn(),
       delete: vi.fn(),
       createWithProgress: vi.fn(),
     },
@@ -113,36 +112,6 @@ describe("useCancelAcceptance", () => {
 
     const { result } = renderHook(() => useCancelAcceptance(), { wrapper: wrapper(client) });
     await result.current.mutateAsync({ responseId: "resp-1", requestId: "r-1" });
-
-    await waitFor(() => {
-      expect(emitSpy).toHaveBeenCalledTimes(1);
-    });
-    const keysArg = emitSpy.mock.calls[0]?.[0] as readonly unknown[][] | undefined;
-    expect(keysArg).toBeDefined();
-    expect(keysArg!).toContainEqual(keys.requests.all);
-    expect(keysArg!).toContainEqual(keys.analytics.pharmacist());
-  });
-});
-
-describe("useExtendRequest", () => {
-  beforeEach(() => {
-    vi.mocked(requestsApi.extend).mockReset();
-    emitSpy.mockClear();
-  });
-
-  it("broadcasts a cross-tab invalidation on success", async () => {
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-    });
-
-    const initial = makeRequest();
-    client.setQueryData(keys.requests.detail(initial.id), initial);
-
-    const extended = { ...initial, extension_count: 1 };
-    vi.mocked(requestsApi.extend).mockResolvedValueOnce(extended);
-
-    const { result } = renderHook(() => useExtendRequest(), { wrapper: wrapper(client) });
-    await result.current.mutateAsync(initial.id);
 
     await waitFor(() => {
       expect(emitSpy).toHaveBeenCalledTimes(1);

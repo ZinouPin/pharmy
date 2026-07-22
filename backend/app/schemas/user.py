@@ -24,6 +24,17 @@ class UserRegister(BaseModel):
             raise ValueError("phone must be in 0XXXXXXXXX format.")
         return v
 
+    @field_validator("password")
+    @classmethod
+    def _validate_password(cls, v: str) -> str:
+        if not re.search(r"[A-Z]", v):
+            raise ValueError("password must contain at least one uppercase letter.")
+        if not re.search(r"[a-z]", v):
+            raise ValueError("password must contain at least one lowercase letter.")
+        if not re.search(r"\d", v):
+            raise ValueError("password must contain at least one digit.")
+        return v
+
 
 class UserLogin(BaseModel):
     phone: str = Field(..., min_length=1, max_length=32)

@@ -13,7 +13,7 @@ from app.api.deps import (
     require_patient_write,
     require_pharmacist_write,
 )
-from app.api.http_cache import check_304, tag_response
+from app.core.upload_validation import check_upload_size
 from app.database.session import get_db
 from app.models.user import User
 from app.schemas.medication_request import (
@@ -38,6 +38,7 @@ class FulfillRequest(BaseModel):
 
 @router.post("", response_model=MedicationRequestRead, status_code=201)
 def create_request(
+    request: Request,
     image: UploadFile = File(...),
     description: str | None = Form(None),
     with_chifa: bool = Form(False),
@@ -69,6 +70,7 @@ def create_request(
     patient: User = Depends(require_patient_write),
 ) -> MedicationRequestRead:
     """Create a medication request (patient only). Multipart/form-data."""
+    check_upload_size(request, image)
     # Validate the mode early so callers get a clean 422 instead of a
     # server-side error during persistence. NULL is allowed (legacy path).
     if prescription_mode is not None and prescription_mode not in {"full", "specific"}:
@@ -116,19 +118,29 @@ def list_requests_feed(
 
 @router.get("/me", response_model=list[MedicationRequestRead])
 def list_my_requests(
-    request: Request,
     response: Response,
     skip: int = Query(0, ge=0, description="Number of results to skip"),
     limit: int = Query(100, ge=1, le=100, description="Maximum number of results to return"),
     db: Session = Depends(get_db),
     patient: User = Depends(get_current_patient),
 ) -> list[MedicationRequestRead]:
-    """List the authenticated patient's medication requests."""
-    items = MedicationRequestService(db).list_for_patient(patient, skip=skip, limit=limit)
-    if cached := check_304(request, items):
-        return cached
-    tag_response(response, items)
-    return [MedicationRequestRead.model_validate(r) for r in items]
+    """List the authenticated patient's medication requests.
+
+    Each item carries a `response_count` (live COUNT(*) over
+    `pharmacy_responses`, batched in one query — no N+1) so the
+    frontend can render the "X responses" pill on each list card
+    without a per-row fetch.
+    """
+    # Cache-Control: no-store — the ETag fingerprint excludes the `status`
+    # column (and status-affecting fields), so a confirm_fulfillment /
+    # undo_fulfillment changes the row's state without changing the ETag.
+    # Without this header the browser would serve a stale 304 body to
+    # React Query and the patient's list page would show the request in
+    # the wrong tab. See AGENTS.md "ETag-safe patient list endpoints".
+    response.headers["Cache-Control"] = "no-store"
+    return MedicationRequestService(db).list_for_patient(
+        patient, skip=skip, limit=limit
+    )
 
 
 @router.get("/active", response_model=list[MedicationRequestPublicItem])
@@ -194,19 +206,20 @@ def search_requests(
 
 @router.get("/history", response_model=list[MedicationRequestRead])
 def list_request_history(
-    request: Request,
     response: Response,
     skip: int = Query(0, ge=0, description="Number of results to skip"),
     limit: int = Query(100, ge=1, le=100, description="Maximum number of results to return"),
     db: Session = Depends(get_db),
     patient: User = Depends(get_current_patient),
 ) -> list[MedicationRequestRead]:
-    """Patient history: fulfilled / expired / cancelled requests, newest first."""
-    items = MedicationRequestService(db).get_patient_history(patient, skip=skip, limit=limit)
-    if cached := check_304(request, items):
-        return cached
-    tag_response(response, items)
-    return [MedicationRequestRead.model_validate(r) for r in items]
+    """Patient history: fulfilled / expired / cancelled requests, newest first.
+
+    Each item carries `response_count` for the same reason as `/me`.
+    """
+    response.headers["Cache-Control"] = "no-store"
+    return MedicationRequestService(db).get_patient_history(
+        patient, skip=skip, limit=limit
+    )
 
 
 @router.get("/{request_id}", response_model=MedicationRequestRead)
@@ -215,9 +228,12 @@ def get_request(
     db: Session = Depends(get_db),
     patient: User = Depends(get_current_patient),
 ) -> MedicationRequestRead:
-    """Get a medication request by ID (patient only, owner only)."""
-    request = MedicationRequestService(db).get_for_patient(request_id, patient)
-    return MedicationRequestRead.model_validate(request)
+    """Get a medication request by ID (patient only, owner only).
+
+    Includes `response_count` so the detail page can show "Responses (N)"
+    without a follow-up query.
+    """
+    return MedicationRequestService(db).get_for_patient(request_id, patient)
 
 
 @router.post(

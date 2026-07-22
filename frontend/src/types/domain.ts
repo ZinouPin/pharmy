@@ -63,7 +63,8 @@ export type RequestStatus =
   | "fulfilled"
   | "expired"
   | "cancelled"
-  | "pending_manual_review";
+  | "pending_manual_review"
+  | "compliance_review_pending";
 
 /**
  * Prescription type the patient chose when creating the request.
@@ -116,6 +117,11 @@ export interface MedicationRequestRead {
    *  (legacy rows default to "prescription"). */
   request_type: RequestType;
   created_at: string;
+  /** Number of pharmacy responses (YES + NO) on this request.
+   *  Populated by the backend on `/requests/me`, `/requests/history`,
+   *  and `/requests/{id}` (a single batched COUNT(*) over the page —
+   *  no N+1). Defaults to 0 on legacy shapes / older server builds. */
+  response_count?: number;
 }
 
 /** Anonymous feed item (pharmacist-facing). No patient info, signed image_url. */
@@ -285,7 +291,240 @@ export interface AdminDashboardStats {
   approved_manual_reviews: number;
   rejected_manual_reviews: number;
   expired_manual_reviews: number;
+  pending_compliance_reviews: number;
 }
+
+/* ------------------------------------------- Admin Operations & Analytics */
+
+/**
+ * Discriminated union of every event kind the live operations feed can
+ * emit. Mirrors the backend's `AdminEventKind` Literal. The frontend
+ * switches on this to pick the icon + colour.
+ */
+export type AdminEventKind =
+  | "request_created"
+  | "request_prescription_created"
+  | "request_medication_created"
+  | "ai_compliance_completed"
+  | "request_entered_manual_review"
+  | "request_entered_compliance_review"
+  | "manual_review_approved"
+  | "manual_review_rejected"
+  | "manual_review_expired"
+  | "compliance_review_approved"
+  | "compliance_review_rejected"
+  | "compliance_review_expired"
+  | "pharmacist_response_yes"
+  | "pharmacist_response_no"
+  | "request_fulfilled"
+  | "request_cancelled"
+  | "request_expired"
+  | "pharmacist_approved"
+  | "pharmacist_rejected";
+
+export interface OperationsKpis {
+  total_prescription_requests: number;
+  total_medication_requests: number;
+  total_requests: number;
+  pending_requests: number;
+  accepted_requests: number;
+  rejected_requests: number;
+  fulfilled_requests: number;
+  compliance_review_requests: number;
+  today_requests: number;
+  this_week_requests: number;
+  this_month_requests: number;
+}
+
+export interface StatusDistribution {
+  status: string;
+  count: number;
+}
+
+export interface DailyTrendPoint {
+  day: string;
+  count: number;
+  request_type: "prescription" | "medication" | "all";
+}
+
+export interface PerformanceMetrics {
+  avg_seconds_to_first_response: number | null;
+  avg_seconds_to_fulfillment: number | null;
+  avg_seconds_total_completion: number | null;
+  fulfillment_rate: number;
+  rejection_rate: number;
+  compliance_review_rate: number;
+}
+
+export interface AiAnalytics {
+  total_ai_analyses: number;
+  compliance_reviews_triggered: number;
+  admin_approved_after_ai: number;
+  admin_rejected_after_ai: number;
+  true_positive_rate: number;
+  false_positive_rate: number;
+}
+
+export interface TopPharmacyItem {
+  pharmacist_id: string;
+  pharmacy_name: string;
+  total_responses: number;
+  yes_responses: number;
+  fulfilled_count: number;
+  distinct_requests: number;
+  fulfillment_rate: number | null;
+  acceptance_rate: number | null;
+  avg_response_seconds: number | null;
+}
+
+export interface TopPharmaciesResponse {
+  items: TopPharmacyItem[];
+}
+
+export type HealthStatus =
+  | "healthy"
+  | "warning"
+  | "critical"
+  | "unknown"
+  | "not_applicable"
+  | "disabled";
+
+export interface HealthCard {
+  key: string;
+  label: string;
+  status: HealthStatus;
+  value: string | null;
+  detail: string | null;
+}
+
+export interface SystemHealthSnapshot {
+  cards: HealthCard[];
+  active_pharmacists: number;
+  active_users: number;
+  queue_pending_manual_reviews: number;
+  queue_pending_compliance_reviews: number;
+  queue_unassigned_active: number;
+  avg_api_response_ms: number | null;
+  error_rate_24h: number | null;
+  snapshot_at: string;
+}
+
+export interface AdminEvent {
+  id: string;
+  kind: AdminEventKind;
+  title: string;
+  description: string;
+  request_id: string | null;
+  request_type: "prescription" | "medication" | null;
+  pharmacy_name: string | null;
+  assigned_pharmacist: string | null;
+  actor_name: string | null;
+  occurred_at: string;
+}
+
+export interface AdminEventListResponse {
+  items: AdminEvent[];
+  next_cursor: string | null;
+  has_more: boolean;
+}
+
+export interface AdminRequestListItem {
+  id: string;
+  patient_id: string;
+  patient_name: string | null;
+  patient_phone: string | null;
+  status: RequestStatus;
+  request_type: "prescription" | "medication";
+  prescription_mode: "full" | "specific" | null;
+  with_chifa: boolean;
+  wilaya_codes: string[];
+  description: string | null;
+  expires_at: string;
+  created_at: string;
+  fulfilled_at: string | null;
+  fulfillment_cycles: number;
+  response_count: number;
+  image_path: string | null;
+  has_compliance_report: boolean;
+}
+
+export interface AdminRequestListResponse {
+  items: AdminRequestListItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AdminTimelineEntry {
+  id: string;
+  kind: string;
+  title: string;
+  description: string;
+  actor_name: string | null;
+  occurred_at: string;
+}
+
+export interface AdminResponseSummary {
+  id: string;
+  response_status: "YES" | "NO";
+  pharmacy_id: string;
+  pharmacy_name: string | null;
+  pharmacist_name: string | null;
+  response_at: string;
+}
+
+export interface AdminRequestDetail {
+  id: string;
+  patient_id: string;
+  patient_name: string | null;
+  patient_phone: string | null;
+  status: RequestStatus;
+  request_type: "prescription" | "medication";
+  prescription_mode: "full" | "specific" | null;
+  with_chifa: boolean;
+  wilaya_codes: string[];
+  description: string | null;
+  image_path: string;
+  expires_at: string;
+  extension_count: number;
+  fulfillment_cycles: number;
+  fulfilled_at: string | null;
+  accepted_response_id: string | null;
+  fulfilled_by_response_id: string | null;
+  created_at: string;
+  compliance_status: string | null;
+  compliance_provider: string | null;
+  compliance_checked_at: string | null;
+  compliance_report: Record<string, { detected: boolean; confidence: number }> | null;
+  compliance_review_expires_at: string | null;
+  manual_review_expires_at: string | null;
+  manual_review_locked_by: string | null;
+  manual_review_lock_expires_at: string | null;
+  response_count: number;
+  yes_responses: number;
+  no_responses: number;
+  fanned_out_to_count: number;
+  responses: AdminResponseSummary[];
+  timeline: AdminTimelineEntry[];
+}
+
+export interface OperationsDashboardResponse {
+  kpis: OperationsKpis;
+  status_distribution: StatusDistribution[];
+  daily_trend: DailyTrendPoint[];
+  performance: PerformanceMetrics;
+  ai_analytics: AiAnalytics;
+  top_pharmacies: TopPharmacyItem[];
+  date_from: string;
+  date_to: string;
+}
+
+export type OperationsSort = "created_at_desc" | "created_at_asc" | "status_asc";
+export type TopPharmaciesSortBy =
+  | "volume"
+  | "fulfillment_rate"
+  | "speed"
+  | "acceptance_rate";
 
 /* ------------------------------------------------------------- Analytics */
 
@@ -447,6 +686,59 @@ export interface ManualReviewApprovedResponse {
 }
 
 export interface ManualReviewRedactResponse {
+  message: string;
+  request_id: string;
+  image_path: string;
+  status: string;
+}
+
+/* ----------------------------------------- Compliance review moderation */
+
+export interface ComplianceIndicatorResult {
+  detected: boolean;
+  confidence: number;
+}
+
+export interface ComplianceReviewListItem {
+  id: string;
+  patient_name: string;
+  patient_phone: string;
+  submitted_at: string;
+  waiting_seconds: number;
+  expires_at: string;
+  seconds_remaining: number;
+  compliance_status: string | null;
+  compliance_provider: string | null;
+  lock: LockStatus;
+}
+
+export interface ComplianceReviewDetail {
+  id: string;
+  patient_name: string;
+  patient_phone: string;
+  submitted_at: string;
+  expires_at: string;
+  seconds_remaining: number;
+  description: string | null;
+  compliance_report: Record<string, ComplianceIndicatorResult> | null;
+  compliance_provider: string | null;
+  compliance_checked_at: string | null;
+  lock: LockStatus;
+  image_path: string;
+}
+
+export interface ComplianceReviewListResponse {
+  items: ComplianceReviewListItem[];
+  total: number;
+}
+
+export interface ComplianceReviewApprovedResponse {
+  message: string;
+  request_id: string;
+  status: string;
+}
+
+export interface ComplianceReviewRedactResponse {
   message: string;
   request_id: string;
   image_path: string;

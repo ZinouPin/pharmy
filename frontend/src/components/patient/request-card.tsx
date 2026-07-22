@@ -43,7 +43,11 @@ export function RequestCard({
   const typedDescription = request.description?.trim();
   // Title: typed medication name when present, otherwise the generic
   // "Full prescription" label so the card never reads as broken/empty.
-  const title = typedDescription || t("patient.myRequests.fullPrescription");
+  // For medication requests the "Full prescription" label doesn't apply
+  // (the photo IS the medication, and the type badge already says "Medication").
+  const title =
+    typedDescription ||
+    (request.request_type === "medication" ? "" : t("patient.myRequests.fullPrescription"));
   // Delete is allowed only on active/expired; fulfilled is a completed
   // transaction and must be preserved.
   const canDelete = onDelete && (request.status === "active" || request.status === "expired");
@@ -85,7 +89,9 @@ export function RequestCard({
                 <Countdown expiresAt={request.expires_at} className="text-xs" />
               ) : (
                 <span className="text-xs text-muted-foreground">
-                  {request.status === "expired" || request.status === "fulfilled"
+                  {request.status === "expired" ||
+                  request.status === "fulfilled" ||
+                  request.status === "pending_fulfillment"
                     ? formatDate(request.expires_at)
                     : null}
                 </span>

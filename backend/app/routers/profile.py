@@ -99,12 +99,15 @@ def get_pharmacist_profile(
     db: Session = Depends(get_db),
     pharmacist: User = Depends(get_current_approved_pharmacist),
 ) -> JSONResponse:
-    """Return the pharmacist's targeted wilayas as a list."""
+    """Return the pharmacist's targeted wilayas + pharmacy address."""
     profile = PharmacistProfileRepository(db).get_by_user_id(
         str(pharmacist.id)
     )
     codes = csv_to_codes(profile.wilaya_codes) if profile else []
-    payload = PharmacistProfileRead(wilaya_codes=codes).model_dump()
+    address = profile.pharmacy_address if profile else ""
+    payload = PharmacistProfileRead(
+        wilaya_codes=codes, pharmacy_address=address
+    ).model_dump()
     return JSONResponse(content=payload, headers=_NO_STORE)
 
 
@@ -114,11 +117,21 @@ def update_pharmacist_profile(
     db: Session = Depends(get_db),
     pharmacist: User = Depends(require_pharmacist_write),
 ) -> JSONResponse:
-    """Replace the pharmacist's targeted wilaya set.
+    """Replace the pharmacist's targeted wilaya set AND pharmacy address.
 
-    Requires ≥1 and ≤30 codes. These are the same bounds used at
-    registration; they live here as a defensive check so the endpoint
-    cannot be used to bypass the registration validation.
+    Both fields are required (PUT = full state). The same bounds used at
+    registration live here as a defensive check so the endpoint cannot be
+    used to bypass the registration validation:
+
+    * ``wilaya_codes``: ≥1 and ≤30.
+    * ``pharmacy_address``: already validated by the Pydantic schema
+      (1-300 chars, stripped). The Pydantic validator raises 422
+      automatically on empty / whitespace-only / over-300; this handler
+      only re-checks the wilaya bounds.
+
+    The new address takes effect immediately: existing YES-response
+    payloads (patient surface) and the navigation-perk Google Maps URL
+    read the column at request time, so no backfill is required.
     """
     if not body.wilaya_codes:
         raise HTTPException(
@@ -150,9 +163,11 @@ def update_pharmacist_profile(
             detail="Pharmacist profile not found.",
         )
     profile.wilaya_codes = codes_to_csv(normalised)
+    profile.pharmacy_address = body.pharmacy_address
     repo.update(profile)
     db.commit()
     payload = PharmacistProfileRead(
-        wilaya_codes=csv_to_codes(profile.wilaya_codes)
+        wilaya_codes=csv_to_codes(profile.wilaya_codes),
+        pharmacy_address=profile.pharmacy_address,
     ).model_dump()
     return JSONResponse(content=payload, headers=_NO_STORE)

@@ -121,5 +121,55 @@ export const keys = {
       ["admin", "manual-reviews", { limit, offset }] as const,
     manualReviewDetail: (id: string) =>
       ["admin", "manual-reviews", "detail", id] as const,
+    complianceReviews: (limit: number, offset: number) =>
+      ["admin", "compliance-reviews", { limit, offset }] as const,
+    complianceReviewDetail: (id: string) =>
+      ["admin", "compliance-reviews", "detail", id] as const,
+    /**
+     * Operations & Analytics Dashboard (F10). The `all` prefix is the
+     * invalidation target — every page-level key under it must be
+     * refreshed when the underlying data changes. Per AGENTS.md, all
+     * callers MUST pass `exact: false` when invalidating this prefix
+     * (React Query v5 defaults to `exact: true`, which would silently
+     * no-op).
+     */
+    operations: {
+      all: ["admin", "operations"] as const,
+      dashboard: (filters: {
+        dateFrom?: string;
+        dateTo?: string;
+      }) => ["admin", "operations", "dashboard", filters] as const,
+      requests: (filters: {
+        requestType?: "prescription" | "medication";
+        statuses?: string[];
+        pharmacyId?: string;
+        dateFrom?: string;
+        dateTo?: string;
+        search?: string;
+        sort?: "created_at_desc" | "created_at_asc" | "status_asc";
+        limit: number;
+        offset: number;
+      }) => ["admin", "operations", "requests", filters] as const,
+      requestDetail: (id: string) =>
+        ["admin", "operations", "requests", "detail", id] as const,
+      topPharmacies: (filters: {
+        dateFrom?: string;
+        dateTo?: string;
+        sortBy?: "volume" | "fulfillment_rate" | "speed" | "acceptance_rate";
+        limit: number;
+      }) => ["admin", "operations", "pharmacies", filters] as const,
+      events: (filters: {
+        kinds?: string[];
+        requestType?: "prescription" | "medication";
+        pharmacyId?: string;
+        dateFrom?: string;
+        dateTo?: string;
+        aiOnly?: boolean;
+        complianceOnly?: boolean;
+        cursor?: string;
+        limit: number;
+      }) => ["admin", "operations", "events", filters] as const,
+      health: () => ["admin", "operations", "health"] as const,
+    },
   },
 } as const;

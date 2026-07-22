@@ -37,7 +37,13 @@ const schema = z
   .object({
     name: z.string().min(1, "auth.validation.nameRequired").max(100, "auth.validation.nameTooLong"),
     phone: z.string().min(1, "auth.validation.phoneRequired").regex(/^0\d{9}$/, "auth.validation.phoneInvalid"),
-    password: z.string().min(8, "auth.validation.passwordMin").max(255),
+    password: z
+      .string()
+      .min(8, "auth.validation.passwordMin")
+      .max(255)
+      .regex(/[A-Z]/, "auth.validation.passwordUppercase")
+      .regex(/[a-z]/, "auth.validation.passwordLowercase")
+      .regex(/\d/, "auth.validation.passwordDigit"),
     confirm: z.string().min(1, "auth.validation.confirmRequired"),
     pharmacy_name: z.string().min(1, "auth.validation.fieldRequired").max(200),
     pharmacy_address: z.string().min(1, "auth.validation.fieldRequired").max(300),
@@ -166,22 +172,21 @@ export function RegisterPharmacistPage() {
   const tr = (key: string | undefined): string | undefined => (key ? t(key) : undefined);
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <header className="px-4 py-5 sm:px-6">
-        <Container size="lg">
-          <Brand />
-        </Container>
-      </header>
-      <main className="flex flex-1 items-start justify-center px-4 py-10">
-        <Container size="md">
-          <div className="mb-8 flex flex-col gap-2">
+    <div className="relative flex h-screen flex-col items-center justify-center overflow-hidden px-4 py-4">
+      <div className="absolute inset-0 bg-cover bg-center bg-no-repeat" style={{ backgroundImage: 'url("/loginpharm.png")' }} />
+      <div className="absolute inset-0 bg-gradient-to-t from-background/80 via-background/40 to-background/0" />
+      <Container size="md" className="relative z-10 w-full overflow-y-auto no-scrollbar">
+        <div className="mb-4 flex justify-center">
+          <Brand className="[&_img]:h-24" />
+        </div>
+          <div className="mb-4 flex flex-col gap-2">
             <h1 className="text-2xl font-bold tracking-tight">{t("auth.registerPharmacist.title")}</h1>
             <p className="text-sm text-muted-foreground">{t("auth.registerPharmacist.subtitle")}</p>
           </div>
 
           <form
             onSubmit={(e) => void handleSubmit(onSubmit)(e)}
-            className="flex flex-col gap-6"
+            className="flex flex-col gap-4"
             noValidate
           >
             {/* Account */}
@@ -362,7 +367,7 @@ export function RegisterPharmacistPage() {
             </Button>
           </form>
 
-          <div className="mt-6 flex flex-col gap-2 text-center text-sm text-muted-foreground">
+          <div className="mt-4 flex flex-col gap-2 text-center text-sm text-muted-foreground">
             <p>
               {t("auth.registerPharmacist.areYouPatient")}{" "}
               <Link to="/register" className="font-medium text-primary hover:underline">
@@ -377,7 +382,6 @@ export function RegisterPharmacistPage() {
             </p>
           </div>
         </Container>
-      </main>
     </div>
   );
 }

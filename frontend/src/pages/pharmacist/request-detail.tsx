@@ -100,9 +100,9 @@ export function PharmacistRequestDetailPage() {
   // would read "Untitled prescription request" and the pharmacist would
   // think the request is broken/empty.
   const fullRx = isFullPrescription(request);
-  const pageTitle = fullRx
-    ? t("pharmacist.detail.fullPrescriptionTitle")
-    : request.description!.trim();
+  const pageTitle =
+    request.description?.trim() ||
+    (request.requestType === "medication" ? "" : t("pharmacist.detail.fullPrescriptionTitle"));
   // Phase 17 — useMyResponseFor now fetches from the server, so `mine.data`
   // is `PharmacyResponseRead | null | undefined`. Use it directly to drive
   // both the "responded?" flag and the CTA gating.
@@ -321,11 +321,6 @@ export function PharmacistRequestDetailPage() {
               </MetaRow>
               <MetaRow icon={<Clock className="h-3.5 w-3.5" />} label={t("pharmacist.detail.status")}>
                 {request.status}
-              </MetaRow>
-              <MetaRow icon={<Timer className="h-3.5 w-3.5" />} label={t("patient.detail.extensions")}>
-                {request.extensionCount > 0
-                  ? t("pharmacist.detail.extensions", { count: request.extensionCount })
-                  : t("pharmacist.detail.noExtensions")}
               </MetaRow>
             </CardContent>
           </Card>

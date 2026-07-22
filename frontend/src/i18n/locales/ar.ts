@@ -3,10 +3,34 @@ import { dictionary as en } from "@/i18n/locales/en";
 
 export const dictionary: Dictionary = {
   ...en,
+  auth: {
+    ...en.auth,
+    register: {
+      ...en.auth.register,
+      passwordHint: "8 أحرف على الأقل تتضمّن حرفاً كبيراً وحرفاً صغيراً ورقماً واحداً.",
+    },
+    registerPharmacist: {
+      ...en.auth.registerPharmacist,
+      passwordHint: "8 أحرف على الأقل تتضمّن حرفاً كبيراً وحرفاً صغيراً ورقماً واحداً.",
+    },
+    validation: {
+      ...en.auth.validation,
+      passwordUppercase: "حرف كبير واحد على الأقل",
+      passwordLowercase: "حرف صغير واحد على الأقل",
+      passwordDigit: "رقم واحد على الأقل",
+    },
+  },
   patient: {
     ...en.patient,
     newRequest: {
       ...en.patient.newRequest,
+      processing: {
+        ...en.patient.newRequest.processing,
+        aiAnalyzing: "جارٍ تحليل الوصفة الطبية…",
+        aiVerifying: "جارٍ التحقق من الامتثال للوائح…",
+        aiFinalizing: "جارٍ إنهاء طلبك…",
+        hint: "يستغرق هذا عادةً 10 إلى 30 ثانية",
+      },
       redaction: {
         ...en.patient.newRequest.redaction,
         manualModeBanner:

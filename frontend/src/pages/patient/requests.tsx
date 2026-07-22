@@ -33,19 +33,22 @@ export function PatientRequestsPage() {
   // Request currently in the delete-confirm dialog (null = dialog closed).
   const [deleteTarget, setDeleteTarget] = useState<MedicationRequestRead | null>(null);
 
-  // Merge active + history into a single source of truth, then classify. The
-  // backend returns active-only from /me and terminal-only from /history, so a
-  // request can't appear in both.
+  // Merge in-flight + history into a single source of truth, then classify. The
+  // backend returns all statuses from /me (active + pending_fulfillment) and
+  // terminal-only from /history (fulfilled/expired/cancelled), so a request
+  // can't appear in both.
   const all = useMemo<MedicationRequestRead[]>(() => {
-    const active = (activeQuery.data ?? []).filter((r) => r.status === "active");
+    const inFlight = (activeQuery.data ?? []).filter(
+      (r) => r.status === "active" || r.status === "pending_fulfillment",
+    );
     const terminal = historyQuery.data ?? [];
-    return [...active, ...terminal];
+    return [...inFlight, ...terminal];
   }, [activeQuery.data, historyQuery.data]);
 
   const counts = useMemo(() => {
     const c = { active: 0, fulfilled: 0, expired: 0 };
     for (const r of all) {
-      if (r.status === "active") c.active += 1;
+      if (r.status === "active" || r.status === "pending_fulfillment") c.active += 1;
       else if (r.status === "fulfilled") c.fulfilled += 1;
       else if (r.status === "expired") c.expired += 1;
     }
@@ -55,7 +58,11 @@ export function PatientRequestsPage() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const matching = all.filter((r) => {
-      if (r.status !== tab) return false;
+      const matchesTab =
+        tab === "active"
+          ? r.status === "active" || r.status === "pending_fulfillment"
+          : r.status === tab;
+      if (!matchesTab) return false;
       if (!q) return true;
       return (r.description ?? "").toLowerCase().includes(q);
     });
@@ -122,24 +129,27 @@ export function PatientRequestsPage() {
 
       {/* Search + sort */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <Input
-          type="search"
-          className="flex-1"
-          startIcon={<Search className="h-4 w-4" />}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={t("patient.myRequests.searchPlaceholder")}
-          aria-label={t("patient.myRequests.searchPlaceholder")}
-        />
-        <Select
-          value={sort}
-          onChange={(e) => setSort(e.target.value as Sort)}
-          aria-label={t("patient.myRequests.sortLabel")}
-          className="sm:w-auto"
-        >
-          <option value="newest">{t("patient.myRequests.sortNewest")}</option>
-          <option value="oldest">{t("patient.myRequests.sortOldest")}</option>
-        </Select>
+        <div className="flex-1">
+          <Input
+            type="search"
+            startIcon={<Search className="h-5 w-5" />}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t("patient.myRequests.searchPlaceholder")}
+            aria-label={t("patient.myRequests.searchPlaceholder")}
+          />
+        </div>
+        <div className="flex-shrink-0">
+          <Select
+            value={sort}
+            onChange={(e) => setSort(e.target.value as Sort)}
+            aria-label={t("patient.myRequests.sortLabel")}
+            className="sm:w-auto"
+          >
+            <option value="newest">{t("patient.myRequests.sortNewest")}</option>
+            <option value="oldest">{t("patient.myRequests.sortOldest")}</option>
+          </Select>
+        </div>
       </div>
 
       {/* Body */}
@@ -182,6 +192,7 @@ export function PatientRequestsPage() {
             <RequestCard
               key={r.id}
               request={r}
+              responseCount={r.response_count}
               onDelete={() => setDeleteTarget(r)}
               deleting={deleteReq.isPending && deleteReq.variables === r.id}
             />

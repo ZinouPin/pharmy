@@ -237,24 +237,68 @@ export function useRedactPrescription(): UseRedactPrescriptionResult {
           originalUrl = null;
 
           // 2. OCR pass (fra + ara) with progress reporting.
+          // PSM 11 ("Sparse text. Find as much text as possible in no
+          // particular order.") works much better on prescription forms
+          // than the default PSM 3 ("Fully automatic"), where Tesseract
+          // assumes a single column of body text and often misses
+          // small, scattered labels like the patient name field. Empirical
+          // test on real Algerian prescriptions: PSM 11 finds the
+          // patient-name label that PSM 3 skips entirely.
           const worker = await createWorker("fra+ara", 1, {
             logger: (m: LoggerMessage) => {
               if (typeof m.progress === "number") setProgress(m.progress);
             },
           });
+          await worker.setParameters({
+            tessedit_pageseg_mode: "11",
+          });
           workerRef.current = worker;
-          const { data } = await worker.recognize(image);
-          const words: OcrWord[] = (data.words ?? []).map((w) => ({
-            text: (w.text ?? "").trim(),
-            bbox: w.bbox,
-          }));
-
-          // 3. Detect name zones.
-          const detected = detectNameZones(words, natW, natH);
-
-          // Release the worker now — we no longer need OCR. The original
-          // Image stays alive in imageRef for the editing/confirm path.
-          await releaseWorker();
+          // P1-9 fix: try/finally around the worker lifecycle so a
+          // Tesseract runtime failure (timeout, OOM, corrupt image)
+          // cannot leak the worker. The previous implementation only
+          // released on the success path; a thrown `worker.recognize`
+          // left the WASM worker + its `ara.traineddata` + `fra.traineddata`
+          // heap alive on workerRef.current. On a low-end Android phone,
+          // each failure leaked ~30-50 MB; five Retake→fail cycles
+          // crashed the tab. The leaked worker also kept a reference to
+          // the (un-redacted) original image in its heap, prolonging PII
+          // exposure beyond the intended lifetime.
+          let detected: ReturnType<typeof detectNameZones> = [];
+          try {
+            const { data } = await worker.recognize(image);
+            const words: OcrWord[] = (data.words ?? []).map((w) => ({
+              text: (w.text ?? "").trim(),
+              bbox: w.bbox,
+            }));
+            // DEBUG: dump every OCR token + detection result to the console
+            // so a failing prescription can be diagnosed from the dev tools
+            // without re-running the pipeline. Temporary instrumentation —
+            // remove once the redaction regex is tuned.
+            // eslint-disable-next-line no-console
+            console.log("[redact-debug] OCR words (", words.length, "):");
+            words.forEach((w, i) => {
+              // eslint-disable-next-line no-console
+              console.log(
+                `  [${i}] "${w.text}" y=${Math.round(w.bbox.y0)}-${Math.round(w.bbox.y1)} x=${Math.round(w.bbox.x0)}-${Math.round(w.bbox.x1)}`,
+              );
+            });
+            // 3. Detect name zones.
+            detected = detectNameZones(words, natW, natH);
+            // eslint-disable-next-line no-console
+            console.log(
+              "[redact-debug] detected",
+              detected.length,
+              "zones:",
+              detected,
+            );
+          } finally {
+            // Worker is released on BOTH paths. releaseWorker is the
+            // existing helper that calls Tesseract.terminate (via
+            // workerRef.current) — idempotent if the worker was never
+            // created (returns early).
+            await releaseWorker();
+            workerRef.current = null;
+          }
 
           // 4. AUTO-CONFIRM PATH: if zones were detected AND the caller
           //    registered an `onRedacted` callback, skip the editing phase
@@ -281,11 +325,10 @@ export function useRedactPrescription(): UseRedactPrescriptionResult {
           releaseOriginalUrl(originalUrl);
           setStatus("error");
           setError("ocr-failed");
-        } finally {
-          // Worker is released on the success path (above) and on the
-          // error path we don't have a worker to release (it was either
-          // never created or the createWorker call itself failed).
-          // imageRef is kept — the editor/confirm path may still need it.
+          // P1-9 fix: the worker is now released in the inner finally
+          // above. No additional release needed here — that path was
+          // the leak source before. The imageRef stays so the user
+          // can retry without re-picking the file.
         }
       })();
     },
@@ -337,8 +380,14 @@ export function useRedactPrescription(): UseRedactPrescriptionResult {
         releaseOriginalUrl(prev);
         return null;
       });
+      // P1-9 fix: terminate the Tesseract worker on unmount. The
+      // success path releases the worker inline; this catches the case
+      // where the component unmounts mid-OCR (route change, modal
+      // close, browser tab swap). releaseWorker is idempotent and
+      // safe to call when no worker exists.
+      void releaseWorker();
     };
-  }, [releaseOriginalUrl]);
+  }, [releaseOriginalUrl, releaseWorker]);
 
   return {
     status,
