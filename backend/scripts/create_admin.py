@@ -64,9 +64,21 @@ def _bootstrap_env_from_secrets() -> None:
             os.environ["JWT_SECRET_KEY"] = open(jwt_path).read().rstrip("\n")
 
 
-def main() -> int:
-    _bootstrap_env_from_secrets()
+# P1-19 fix: bootstrap the env BEFORE the app.* imports below. The imports
+# trigger pydantic-settings validation, which fails with "Field required"
+# if DATABASE_URL / JWT_SECRET_KEY are not in the process env. Running the
+# bootstrap at module level guarantees the env is populated before any
+# `from app...` import is resolved.
+_bootstrap_env_from_secrets()
 
+from sqlalchemy import select  # noqa: E402  (import after env bootstrap)
+
+from app.core.security import hash_password  # noqa: E402
+from app.database.session import SessionLocal  # noqa: E402
+from app.models.user import User  # noqa: E402
+
+
+def main() -> int:
     parser = argparse.ArgumentParser(description="Seed an admin user.")
     parser.add_argument("--phone", default=DEFAULT_PHONE)
     parser.add_argument("--password", default=DEFAULT_PASSWORD)
