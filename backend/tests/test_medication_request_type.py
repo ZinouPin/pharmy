@@ -407,11 +407,10 @@ def test_openai_compatible_base_uses_bearer_auth(monkeypatch, tmp_path):
     assert captured["body"]["model"] == "probe-model"
     assert captured["body"]["messages"][0]["role"] == "user"
     content = captured["body"]["messages"][0]["content"]
+    from app.services.medication_validation import _build_prompt
     assert content[0] == {
         "type": "text",
-        "text": __import__(
-            "app.services.medication_validation", fromlist=["_MEDICATION_PROMPT"]
-        )._MEDICATION_PROMPT,
+        "text": _build_prompt(),
     }
     assert content[1]["type"] == "image_url"
     assert content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
@@ -521,11 +520,11 @@ def test_gemini_provider_build_body_uses_interactions_shape(monkeypatch, tmp_pat
     assert body["model"] == "models/gemini-3.5-flash"
     # Input is a flat list of typed Content blocks.
     assert isinstance(body["input"], list)
-    import app.services.medication_validation as mod
+    from app.services.medication_validation import _build_prompt
 
     assert body["input"][0] == {
         "type": "text",
-        "text": mod._MEDICATION_PROMPT,
+        "text": _build_prompt(),
     }
     assert body["input"][1]["type"] == "image"
     assert body["input"][1]["mime_type"] == "image/jpeg"
@@ -668,6 +667,134 @@ def test_search_requests_filters_by_request_type(client, db_session):
         "/requests/search", headers=hph, params={"request_type": "bogus"}
     )
     assert r_bad.status_code == 400, r_bad.text
+
+
+# --- Prompt categories (Phase F10 extension) --------------------------------
+
+
+def test_default_prompt_lists_categories(monkeypatch):
+    """Default MEDICATION_PROMPT_CATEGORIES produces a pharmacy-product prompt."""
+    from app.services.medication_validation import _build_prompt, _PROMPT_CACHE
+    monkeypatch.setattr("app.services.medication_validation._PROMPT_CACHE", None)
+    prompt = _build_prompt()
+    assert "medical equipment" in prompt
+    assert "cosmetics" in prompt
+    assert "baby milk" in prompt
+    assert "baby cereal" in prompt
+    assert "baby diapers" in prompt
+    assert "baby articles" in prompt
+    assert "Pharmacy products include:" in prompt
+    assert "YES or NO" in prompt
+
+
+def test_empty_categories_falls_back_to_legacy_wording(monkeypatch):
+    """Empty MEDICATION_PROMPT_CATEGORIES preserves the original medication-only prompt."""
+    from app.core import config as _config
+    from app.services.medication_validation import _build_prompt, _PROMPT_CACHE
+    monkeypatch.setattr("app.services.medication_validation._PROMPT_CACHE", None)
+    monkeypatch.setattr(_config.settings, "MEDICATION_PROMPT_CATEGORIES", "")
+    prompt = _build_prompt()
+    assert "medication box" in prompt
+    assert "blister pack" in prompt
+    assert "medication product" in prompt
+    assert "Pharmacy products include" not in prompt
+
+
+def test_single_category_uses_singular_grammar(monkeypatch):
+    """A single category produces a clean prompt without 'or' joining."""
+    from app.core import config as _config
+    from app.services.medication_validation import _build_prompt, _PROMPT_CACHE
+    monkeypatch.setattr("app.services.medication_validation._PROMPT_CACHE", None)
+    monkeypatch.setattr(_config.settings, "MEDICATION_PROMPT_CATEGORIES", "omega-3 pills")
+    prompt = _build_prompt()
+    assert "omega-3 pills" in prompt
+    assert "Pharmacy products include: omega-3 pills." in prompt
+
+
+def test_two_categories_use_or(monkeypatch):
+    """Two categories are joined with 'or', not commas."""
+    from app.core import config as _config
+    from app.services.medication_validation import _build_prompt, _PROMPT_CACHE
+    monkeypatch.setattr("app.services.medication_validation._PROMPT_CACHE", None)
+    monkeypatch.setattr(_config.settings, "MEDICATION_PROMPT_CATEGORIES", "a, b")
+    prompt = _build_prompt()
+    assert "Pharmacy products include: a, or b." in prompt
+
+
+def test_blank_whitespace_categories_falls_back(monkeypatch):
+    """Whitespace-only categories produce the same legacy prompt."""
+    from app.core import config as _config
+    from app.services.medication_validation import _build_prompt, _PROMPT_CACHE
+    monkeypatch.setattr("app.services.medication_validation._PROMPT_CACHE", None)
+    monkeypatch.setattr(_config.settings, "MEDICATION_PROMPT_CATEGORIES", "  ,  ,  ")
+    prompt = _build_prompt()
+    assert "medication product" in prompt
+    assert "Pharmacy products include" not in prompt
+
+
+def test_prompt_cache_returns_same_string(monkeypatch):
+    """Subsequent calls return the cached prompt without re-reading settings."""
+    from app.services.medication_validation import _build_prompt, _PROMPT_CACHE
+    monkeypatch.setattr("app.services.medication_validation._PROMPT_CACHE", None)
+    first = _build_prompt()
+    second = _build_prompt()
+    assert first is second
+
+
+def test_prompt_response_shape_unchanged(monkeypatch):
+    """The new prompt still produces YES/NO responses parsed identically."""
+    from app.services.medication_validation import _parse_yes_no, _build_prompt
+
+    # The prompt always ends with "YES or NO" — this is invariant.
+    prompt = _build_prompt()
+    assert "YES" in prompt and "NO" in prompt
+    # _parse_yes_no works the same way regardless of prompt wording.
+    assert _parse_yes_no("YES") is True
+    assert _parse_yes_no("NO") is False
+
+
+def test_prompt_injected_into_both_providers(monkeypatch, tmp_path):
+    """Both _GeminiProvider._build_body and _OpenAICompatibleProvider._build_body
+    use _build_prompt(), not a hardcoded string."""
+    from app.core import config as _config
+    from app.services.medication_validation import (
+        _GeminiProvider,
+        _OpenAICompatibleProvider,
+        _build_prompt,
+        _PROMPT_CACHE,
+    )
+
+    monkeypatch.setattr("app.services.medication_validation._PROMPT_CACHE", None)
+    monkeypatch.setattr(_config.settings, "MEDICATION_PROMPT_CATEGORIES", "test-cat")
+
+    img = tmp_path / "rx.jpg"
+    img.write_bytes(b"\xff\xd8\xff\xe0fake")
+
+    class _FakeStorage:
+        def exists(self, path):
+            return True
+
+        def absolute_path(self, path):
+            return str(img)
+
+    import app.core.storage as storage_mod
+    monkeypatch.setattr(storage_mod, "get_storage", lambda: _FakeStorage())
+
+    expected_text = _build_prompt()
+
+    # Gemini
+    gemini = _GeminiProvider(api_key="k", model="m")
+    gemini_body = gemini._build_body("rx.jpg")
+    assert gemini_body["input"][0]["text"] == expected_text
+
+    # OpenAI-compatible
+    class _Probe(_OpenAICompatibleProvider):
+        _ENDPOINT = "https://probe.example"
+        _DISPLAY_NAME = "Probe"
+
+    probe = _Probe(api_key="k", model="m")
+    probe_body = probe._build_body("rx.jpg")
+    assert probe_body["messages"][0]["content"][0]["text"] == expected_text
 
 
 def test_prescription_regression_flow_unchanged(client, db_session):

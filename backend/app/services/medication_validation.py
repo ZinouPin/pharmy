@@ -1,10 +1,11 @@
 """Medication-image AI validation provider (see AGENTS.md).
 
 A thin abstraction that lets the request creation pipeline ask a single
-question — "is this image a medication product?" — without coupling to
-NVIDIA NIM, Gemini, OpenRouter, or any future provider. The provider returns
-``True`` when the AI believes the image is a medication product and ``False``
-otherwise. Anything else (timeout, bad response, network error) is
+question — "is this image a valid pharmacy-stock item?" — without coupling
+to NVIDIA NIM, Gemini, OpenRouter, or any future provider. The provider
+returns ``True`` when the AI believes the image is a pharmacy-stock product
+(e.g. a medication, medical equipment, cosmetic, baby product, etc.) and
+``False`` otherwise. Anything else (timeout, bad response, network error) is
 raised as :class:`MedicationValidationError` and converted to a 503 at
 the service boundary.
 
@@ -60,7 +61,7 @@ class MedicationValidationProvider(Protocol):
     """
 
     def validate(self, image_path: str) -> bool:
-        """Return ``True`` iff ``image_path`` is a medication product image.
+        """Return ``True`` iff ``image_path`` is a pharmacy-stock product image.
 
         ``image_path`` is a Storage-relative key (e.g.
         ``medication_requests/abc123.png``). Implementations are
@@ -74,15 +75,47 @@ class MedicationValidationProvider(Protocol):
 # --- provider implementations -------------------------------------------
 
 
-# A deliberately minimal prompt. The AI is asked ONE question; it is
-# NOT asked to read text, identify the medication, classify the disease,
-# or give medical advice. Locking the prompt to a single binary answer
-# keeps the response shape trivial to parse and the surface area small.
-_MEDICATION_PROMPT = (
-    "Look at this image. Is it a photo of an actual medication product "
-    "(a medication box, bottle, package, or blister pack)? "
-    "Answer with only YES or NO, nothing else."
-)
+# Lazy-built prompt. On first call _build_prompt() reads
+# MEDICATION_PROMPT_CATEGORIES from settings and builds a prompt string
+# that lists the accepted pharmacy-stock categories. Empty categories
+# falls back to the original "medication only" wording.
+_PROMPT_CACHE: str | None = None
+
+
+def _build_prompt() -> str:
+    """Build the AI prompt from settings.MEDICATION_PROMPT_CATEGORIES.
+
+    Empty -> legacy "medication only" wording (narrow).
+    Non-empty -> "pharmacy product" wording listing all accepted categories.
+    Result is cached on first call (settings don't change at runtime).
+    """
+    global _PROMPT_CACHE
+    if _PROMPT_CACHE is not None:
+        return _PROMPT_CACHE
+    cats = (settings.MEDICATION_PROMPT_CATEGORIES or "").strip()
+    if not cats:
+        prompt = (
+            "Look at this image. Is it a photo of an actual medication product "
+            "(a medication box, bottle, package, or blister pack)? "
+            "Answer with only YES or NO, nothing else."
+        )
+    else:
+        items = [c.strip() for c in cats.split(",") if c.strip()]
+        if not items:
+            prompt = (
+                "Look at this image. Is it a photo of an actual medication product "
+                "(a medication box, bottle, package, or blister pack)? "
+                "Answer with only YES or NO, nothing else."
+            )
+        else:
+            joined = ", ".join(items[:-1]) + ", or " + items[-1] if len(items) > 1 else items[0]
+            prompt = (
+                "Look at this image. Is it a photo of a pharmacy product? "
+                f"Pharmacy products include: {joined}. "
+                "Answer with only YES or NO, nothing else."
+            )
+    _PROMPT_CACHE = prompt
+    return prompt
 
 
 class _GeminiProvider:
@@ -156,7 +189,7 @@ class _GeminiProvider:
         return {
             "model": model_ref,
             "input": [
-                {"type": "text", "text": _MEDICATION_PROMPT},
+                {"type": "text", "text": _build_prompt()},
                 {
                     "type": "image",
                     "data": b64,
@@ -250,7 +283,7 @@ class _OpenAICompatibleProvider:
                 {
                     "role": "user",
                     "content": [
-                        {"type": "text", "text": _MEDICATION_PROMPT},
+                        {"type": "text", "text": _build_prompt()},
                         {"type": "image_url", "image_url": {"url": data_url}},
                     ],
                 }

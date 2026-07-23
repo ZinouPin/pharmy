@@ -310,6 +310,7 @@ production-ready:
 - Env config (see `app/core/config.py`): `AI_PROVIDER` (empty | `gemini` | `openrouter`), `AI_API_KEY`, `AI_MODEL`, `AI_TIMEOUT_SECONDS`. Empty `AI_PROVIDER` is the documented "off" mode (dev / CI). Unknown provider or missing key with a configured name logs a warning and degrades to no-op (request passes through unchanged). This is the SAME pattern as the empty-Redis / empty-AI modes.
 - Switch providers by setting env vars ONLY — no code change. Adding a third provider means writing a new class in `medication_validation.py` and adding a branch in `get_provider()`.
 - HTTP error mapping: 422 (AI returned False) → "doesn't look like a medication" with a friendly retry message; 503 (AI provider error / unavailable) → "verification temporarily unavailable, try again". `medication_request_service._run_medication_ai_validation` cleans up the saved file in BOTH cases so a rejected/errored medication photo never leaks on disk. The original Prescription image is NEVER affected — its lifecycle is unchanged.
+- **Prompt categories env var** `MEDICATION_PROMPT_CATEGORIES` (in `config.py` and `.env.example`) controls which product types the AI accepts. Default = medications + medical equipment + cosmetics + baby products. Empty = legacy strict-medication-only prompt. The prompt is built once at first call and cached in `_PROMPT_CACHE`; the cache must be reset to `None` in tests that change the env var (use `monkeypatch.setattr("app.services.medication_validation._PROMPT_CACHE", None)`).
 
 ## Medication-image file format support (HEIC/JFIF)
 

@@ -232,6 +232,18 @@ class Settings(BaseSettings):
     # Set to 0 to disable the concurrency cap (not recommended in production).
     AI_CONCURRENCY_LIMIT: int = 5
 
+    # --- Medication prompt categories ---
+    # Comma-separated list of product categories the AI should accept as
+    # valid pharmacy-stock items when validating a medication-type request.
+    # Empty string preserves the legacy behaviour (only strict medications
+    # accepted). Default includes medications + the six categories requested
+    # by the operator: medical equipment, cosmetics, and four baby-product
+    # types.
+    MEDICATION_PROMPT_CATEGORIES: str = (
+        "medication, medical equipment, cosmetics, "
+        "baby milk, baby cereal, baby diapers, baby articles"
+    )
+
     # --- Compliance AI detection (see AI_Compliance_Review_Implementation_Spec.md) ---
     # Provider selector for the prescription compliance check. Empty (the
     # default) disables the feature: prescription uploads go straight to the
