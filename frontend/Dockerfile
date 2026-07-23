@@ -56,7 +56,7 @@ RUN find /build/dist -name "*.map" -delete
 # =============================================================================
 # Stage 2 — runtime : nginx serving the static dist + a cache-friendly config
 # =============================================================================
-FROM nginx:1.27-alpine AS runtime
+FROM nginx:1.31-alpine AS runtime
 
 # Phase F9 Part 6: tini as PID 1 (signal forwarding + zombie reaping).
 # P1-19 fix: also install `gettext` for the `envsubst` binary the entrypoint
