@@ -27,8 +27,16 @@ if [ ! -f "${TEMPLATE}" ]; then
     exit 1
 fi
 
-# Render: substitute ${VAR} from the process environment.
-envsubst < "${TEMPLATE}" > "${RENDERED}"
+# Render: substitute ONLY the variables we explicitly allow-list. The
+# default envsubst substitutes every $VAR / ${VAR} it sees — which would
+# mangle nginx variables like $uri, $host, $remote_addr, $scheme, etc.
+# that appear throughout the config (and that have nothing to do with the
+# envsubst task). Passing a space-separated list of variable names limits
+# the substitution to those vars and leaves the nginx variables alone.
+# Reference: gettext envsubst(1) — `If only a subset of the shell
+# variables are to be substituted, give their names as arguments to
+# envsubst.`
+envsubst '${PUBLIC_DOMAIN} ${API_DOMAIN}' < "${TEMPLATE}" > "${RENDERED}"
 echo "[entrypoint] rendered ${TEMPLATE} -> ${RENDERED}"
 
 # Hand off to the original CMD (tini is PID 1; this exec is PID-behind-tini).
