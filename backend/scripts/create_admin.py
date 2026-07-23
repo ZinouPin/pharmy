@@ -6,10 +6,17 @@ using the app's own bcrypt hashing, so the credentials work against /auth/login.
 Usage:
     python -m scripts.create_admin                          # defaults
     python -m scripts.create_admin --phone 0990000999 --password secret --name "Jane"
+
+P1-19 fix: if invoked via `docker exec` (bypassing the container's normal
+entrypoint), DATABASE_URL / JWT_SECRET_KEY are not in the process env. The
+entrypoint shim (`scripts/entrypoint-backend.sh`) normally reads them from
+the Docker secret files at /run/secrets/; this script does the same as a
+fallback so the operator does not have to know about that wiring.
 """
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 
@@ -27,7 +34,39 @@ DEFAULT_NAME = "Platform Admin"
 _PHONE_REGEX = re.compile(r"^0\d{9}$")
 
 
+def _bootstrap_env_from_secrets() -> None:
+    """Read DATABASE_URL / JWT_SECRET_KEY from Docker secrets if not already set.
+
+    The production container's entrypoint (`scripts/entrypoint-backend.sh`)
+    assembles these env vars from /run/secrets/postgres_password and
+    /run/secrets/jwt_secret. When an operator runs this script via
+    `docker exec` they bypass the entrypoint, so pydantic-settings fails
+    with "Field required" before the script can do anything. This helper
+    mirrors the entrypoint's logic so the script is self-sufficient.
+
+    No-op outside a container (the secret files won't exist).
+    """
+    secret_dir = "/run/secrets"
+
+    if "DATABASE_URL" not in os.environ:
+        pg_pass_path = os.path.join(secret_dir, "postgres_password")
+        if os.path.exists(pg_pass_path):
+            pg_user = os.environ.get("POSTGRES_USER", "pharmy")
+            pg_db = os.environ.get("POSTGRES_DB", "pharmy")
+            pg_pass = open(pg_pass_path).read().rstrip("\n")
+            os.environ["DATABASE_URL"] = (
+                f"postgresql+psycopg://{pg_user}:{pg_pass}@postgres:5432/{pg_db}"
+            )
+
+    if "JWT_SECRET_KEY" not in os.environ:
+        jwt_path = os.path.join(secret_dir, "jwt_secret")
+        if os.path.exists(jwt_path):
+            os.environ["JWT_SECRET_KEY"] = open(jwt_path).read().rstrip("\n")
+
+
 def main() -> int:
+    _bootstrap_env_from_secrets()
+
     parser = argparse.ArgumentParser(description="Seed an admin user.")
     parser.add_argument("--phone", default=DEFAULT_PHONE)
     parser.add_argument("--password", default=DEFAULT_PASSWORD)
