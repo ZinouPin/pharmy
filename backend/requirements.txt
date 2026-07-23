@@ -28,7 +28,7 @@ APScheduler==3.11.2            # In-process scheduler — expiry + cleanup cron
 prometheus-client==0.25.0      # /metrics endpoint — HTTP latencies, request counts
 
 # ===== Error tracking =====
-sentry-sdk[fastapi]==2.25.1    # Error capture + performance tracing (FastAPI integration)
+sentry-sdk[fastapi]==2.66.1    # Error capture + performance tracing (FastAPI integration)
 
 # ===== HTTP client =====
 httpx==0.28.1                   # Async HTTP client — AI provider calls (medication validation, compliance detection)
