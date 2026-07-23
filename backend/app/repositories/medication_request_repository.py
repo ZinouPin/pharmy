@@ -125,16 +125,22 @@ class MedicationRequestRepository:
 
         Joined through pharmacy_responses; any request status included.
         Newest request first.
+
+        Uses a subquery for distinct request_ids instead of SELECT DISTINCT
+        on the full MedicationRequest row to avoid Postgres failing with
+        "could not identify an equality operator for type json" when the
+        model has JSON columns (e.g. compliance_report).
         """
         phid = to_uuid(pharmacist_id)
-        return (
-            self.db.query(MedicationRequest)
-            .join(
-                PharmacyResponse,
-                PharmacyResponse.request_id == MedicationRequest.id,
-            )
+        request_ids_subq = (
+            self.db.query(PharmacyResponse.request_id)
             .filter(PharmacyResponse.pharmacist_id == phid)
             .distinct()
+            .subquery()
+        )
+        return (
+            self.db.query(MedicationRequest)
+            .filter(MedicationRequest.id.in_(select(request_ids_subq.c.request_id)))
             .order_by(MedicationRequest.created_at.desc())
             .offset(skip)
             .limit(limit)
@@ -728,11 +734,15 @@ class MedicationRequestRepository:
         if pharmacy_id is not None:
             pid = to_uuid(pharmacy_id)
             if pid is not None:
-                query = query.join(
-                    PharmacyResponse,
-                    PharmacyResponse.request_id == MedicationRequest.id,
-                ).filter(PharmacyResponse.pharmacist_id == pid)
-                query = query.distinct()
+                request_ids_subq = (
+                    self.db.query(PharmacyResponse.request_id)
+                    .filter(PharmacyResponse.pharmacist_id == pid)
+                    .distinct()
+                    .subquery()
+                )
+                query = query.filter(
+                    MedicationRequest.id.in_(select(request_ids_subq.c.request_id))
+                )
         if search is not None and search.strip():
             from app.repositories.user_repository import UserRepository
 

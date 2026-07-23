@@ -176,6 +176,21 @@ class TestListHistoryForPharmacist:
         assert len(skipped) == 3
         assert skipped[0].id == all_[2].id
 
+    def test_dedup_when_two_pharmacists_respond_to_same_request(self, db_session):
+        """Two pharmacists responding to the same request — each pharmacist's
+        history gets exactly ONE row (no duplicate from JOIN)."""
+        pat = _patient(db_session)
+        pharm_a = _pharmacist(db_session)
+        pharm_b = _pharmacist(db_session)
+        req = _request(db_session, pat)
+        _response(db_session, pharm_a, req)
+        _response(db_session, pharm_b, req)
+        db_session.commit()
+        repo = MedicationRequestRepository(db_session)
+        # Each pharmacist sees the request exactly once in their history
+        assert len(repo.list_history_for_pharmacist(pharm_a.id)) == 1
+        assert len(repo.list_history_for_pharmacist(pharm_b.id)) == 1
+
 
 # ---------------------------------------------------------------------------
 # list_active
