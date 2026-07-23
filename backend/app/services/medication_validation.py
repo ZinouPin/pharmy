@@ -93,10 +93,15 @@ def _build_prompt() -> str:
     if _PROMPT_CACHE is not None:
         return _PROMPT_CACHE
     cats = (settings.MEDICATION_PROMPT_CATEGORIES or "").strip()
+    reject = (
+        "Prescriptions, paper documents, and screenshots are NOT pharmacy "
+        "products — answer NO for those."
+    )
     if not cats:
         prompt = (
             "Look at this image. Is it a photo of an actual medication product "
             "(a medication box, bottle, package, or blister pack)? "
+            f"{reject} "
             "Answer with only YES or NO, nothing else."
         )
     else:
@@ -105,6 +110,7 @@ def _build_prompt() -> str:
             prompt = (
                 "Look at this image. Is it a photo of an actual medication product "
                 "(a medication box, bottle, package, or blister pack)? "
+                f"{reject} "
                 "Answer with only YES or NO, nothing else."
             )
         else:
@@ -112,6 +118,7 @@ def _build_prompt() -> str:
             prompt = (
                 "Look at this image. Is it a photo of a pharmacy product? "
                 f"Pharmacy products include: {joined}. "
+                f"{reject} "
                 "Answer with only YES or NO, nothing else."
             )
     _PROMPT_CACHE = prompt
