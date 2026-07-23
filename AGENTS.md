@@ -931,4 +931,150 @@ Layout:
 - Health snapshot is cached for 10s to avoid recomputing on every admin page load.
 - SSE does not persist events — they are in-memory only. On reconnect, the client fetches history via `GET /events` with cursor.
 
+---
+
+## P1-19 — Production VPS bring-up (2026-07-23) — frontend + backend + Redis hotfixes
+
+> All of these were latent bugs in the F8.5/F9.x baseline that the test
+> suite never exercised. They only surfaced on first real deploy to a VPS.
+> Every single one of them produced a `Restarting (1)` or `CrashLoopBackOff`
+> that would have stayed invisible in a CI environment with no real certs,
+> no real domain, and no `read_only: true` rootfs.
+
+### Nginx `upstream` directive placement
+
+- `upstream <name> { server ...; }` is valid ONLY in the `http {}` context.
+- It is **not valid** inside a `server {}` block. nginx fails to start with
+  `nginx: [emerg] "upstream" directive is not allowed here` and crash-loops.
+- `infra/nginx/nginx.production.conf` had the `upstream pharmy_backend`
+  block **inside** the HTTPS `server { ... }` block since the F8.5
+  baseline (commit `952fd7e`). The bug went uncaught for ~1 year.
+- **Fix**: moved the block to the top of the file, before the first
+  `server {}`. The file is included via `include /etc/nginx/conf.d/*.conf;`
+  in the stock nginx.conf, so the top of the file IS the `http` context.
+
+### Nginx `proxy_pass` with URI in regex location
+
+- `proxy_pass http://upstream/path` (with a URI part) is **forbidden**
+  inside a `location ~ ...` (regex) block. nginx fails with
+  `nginx: [emerg] "proxy_pass" cannot have URI part in location given by
+  regular expression, or inside named location, or inside "if" statement,
+  or inside "limit_except" block`.
+- The SSE block had `location ~ ^/api/notifications/stream { proxy_pass
+  http://pharmy_backend/notifications/stream; ... }`. The URI rewrite is
+  required (strips the `/api` prefix), so the location was changed to
+  a prefix form: `location /api/notifications/stream { ... }`. The
+  pattern is exact enough that the prefix match is equivalent.
+
+### `envsubst` mangles nginx variables (allow-list required)
+
+- The default `envsubst` invocation replaces **every** `$VAR` and
+  `${VAR}` pattern it sees, including nginx built-ins like `$uri`,
+  `$host`, `$remote_addr`, `$scheme`, `$proxy_add_x_forwarded_for`.
+- This silently turns `try_files $uri =404;` into `try_files  =404;`
+  (because `$uri` is not in the env → envsubst deletes it), which nginx
+  rejects as `invalid number of arguments in "try_files" directive`.
+- **Fix**: pass an allow-list of variables:
+  `envsubst '${PUBLIC_DOMAIN} ${API_DOMAIN}' < template > rendered`
+- Without the allow-list, EVERY nginx config that uses `$var` syntax
+  is silently broken on first render.
+
+### Compose env vars are NOT auto-passed to containers
+
+- Variables in `.env.production` (or `--env-file`) are only available
+  for `${VAR}` interpolation **inside the compose YAML itself**. They
+  are **not** automatically passed to the container's environment.
+- To pass a var to the container, you must list it explicitly in the
+  service's `environment:` section, e.g.
+  `REFRESH_TOKEN_PEPPER: ${REFRESH_TOKEN_PEPPER:?must be set}`.
+- Symptom: the variable is in `.env.production` but inside the
+  container `printenv REFRESH_TOKEN_PEPPER` returns empty, and any
+  Pydantic setting that requires it crashes on startup with
+  `SettingsError: VAR is required in production`.
+
+### `read_only: true` requires explicit tmpfs for every writable path
+
+- The frontend container has `read_only: true` for hardening. nginx
+  needs to write to multiple paths at runtime:
+  - `/var/cache/nginx` (proxy cache, body temp files) — already tmpfs
+  - `/var/log/nginx` (access/error logs) — already tmpfs
+  - `/etc/nginx/conf.d/default.conf` (the envsubst-rendered config
+    the entrypoint writes) — **must be added to tmpfs**
+  - `/run/nginx.pid` (the master PID file; `pid` directive default) —
+    **must be added to tmpfs**
+- Missing any of these produces either
+  - `nginx: [emerg] open() "/run/nginx.pid" failed (30: Read-only file system)`, or
+  - `envsubst: cannot create /etc/nginx/conf.d/default.conf: Read-only file system`
+- The tmpfs owner must be `uid=101,gid=101` (the nginx user), otherwise
+  the entrypoint / nginx process can't write to them.
+
+### Frontend runs as non-root (UID 101 = `nginx` user)
+
+- The Dockerfile ends with `USER nginx`, so the entire runtime
+  (entrypoint, nginx master, nginx workers) runs as UID 101.
+- Any file the runtime needs to read MUST be readable by UID 101.
+- In particular: TLS certs created by `certbot` (which runs as root)
+  end up with mode 0600 owned by root. Bind-mounting
+  `./infra/certs:/etc/nginx/certs:ro` preserves those perms → nginx
+  cannot read the cert → `nginx: [emerg] cannot load certificate ...
+  Permission denied`.
+- **Permanent fix**: mount `infra/scripts/certbot-renew-hook.sh` to
+  `/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh` inside the
+  certbot container. The hook does
+  `find /etc/letsencrypt -type f -exec chmod a+r {} +` (and dirs a+rx)
+  so every renewal leaves the certs world-readable. nginx then reads
+  them fine across restarts and renewals.
+- **One-time fix for existing certs**: on the host, run
+  `chmod -R a+rX /opt/pharmy/infra/certs/` to relax the perms the
+  certbot-created files already have.
+
+### `TrustedHostMiddleware` blocks internal health checks
+
+- The backend's `TrustedHostMiddleware` is configured from the
+  `TRUSTED_HOSTS` env var (e.g. `pharmydz.com`). Anything not in the
+  list returns 400 Bad Request.
+- The Dockerfile healthcheck is
+  `urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2)`,
+  which sends `Host: 127.0.0.1:8000`. If 127.0.0.1 is not in
+  `TRUSTED_HOSTS`, the healthcheck raises
+  `HTTPError: HTTP Error 400: Bad Request` on every call → the
+  container is marked `unhealthy` → `depends_on: condition:
+  service_healthy` blocks dependent services (frontend) from starting.
+- **Fix**: append `,127.0.0.1,localhost` to `TRUSTED_HOSTS` in
+  `.env.production`. Either add them permanently, or change the
+  Dockerfile healthcheck to use `curl --resolve pharmydz.com:8000:127.0.0.1`
+  (more invasive, requires curl in the image).
+
+### `docker compose up -d` does NOT rebuild images
+
+- `docker compose up -d --force-recreate` recreates containers from the
+  **existing image** in the local cache. It does NOT trigger a rebuild
+  even if `Dockerfile` or `build context` changed.
+- After editing the frontend's `Dockerfile` or `docker-entrypoint.sh`,
+  the user must run a separate
+  `docker compose -f docker-compose.production.yml --env-file .env.production build --no-cache frontend`
+  step before `up -d --force-recreate frontend`. Forgetting this step
+  is the #1 cause of "my changes aren't taking effect" during hotfixes.
+- `--no-cache` is recommended during hotfixes so stale layers don't
+  mask the new Dockerfile instructions.
+
+### Backend hard requirements for production
+
+- `REFRESH_TOKEN_PEPPER` is required (>= 48 chars). Generate with
+  `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`.
+- `httpx` is a runtime dep (imported by `medication_validation.py` and
+  `compliance_detection.py` from F10). Must be in `requirements.txt`
+  AND `requirements-lock.txt`. `pip-compile --generate-hashes
+  --no-emit-index-url --output-file=requirements-lock.txt
+  requirements.txt` regenerates the lock with the hash-pinned entries
+  pip needs for `--require-hashes`.
+
+### VPS deploy workflow (post-P1-19)
+
+1. `cd /opt/pharmy && git pull`
+2. `docker compose -f docker-compose.production.yml --env-file .env.production pull` (no-op for `build:` services; pulls the digest-pinned ones)
+3. `docker compose -f docker-compose.production.yml --env-file .env.production build --no-cache <service>` (only for services whose `Dockerfile` or build context changed)
+4. `docker compose -f docker-compose.production.yml --env-file .env.production up -d --force-recreate <service>`
+5. Verify with `docker compose -f docker-compose.production.yml --env-file .env.production ps` and `docker logs pharmy-<svc>-1 --tail 10`
+
 
