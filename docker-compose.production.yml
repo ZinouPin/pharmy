@@ -244,10 +244,15 @@ services:
     <<: *default-restart
     # Phase F9 Part 6: read-only rootfs prevents tampering at runtime;
     # tmpfs provides the few writable dirs nginx needs.
+    # P1-19 fix: /etc/nginx/conf.d is also tmpfs now — the entrypoint
+    # writes the envsubst-rendered default.conf there. Without a tmpfs
+    # mount, the read_only rootfs rejects the write and the entrypoint
+    # fails before nginx even starts.
     read_only: true
     tmpfs:
       - /var/cache/nginx:uid=101,gid=101,size=16M
       - /var/log/nginx:uid=101,gid=101,size=8M
+      - /etc/nginx/conf.d:uid=101,gid=101,size=64K
     security_opt:
       - no-new-privileges:true
     # Resource limits (Phase F8.5 Part 3). nginx worker count is small,
@@ -258,11 +263,27 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    # P1-19 fix: PUBLIC_DOMAIN / API_DOMAIN are required by the entrypoint
+    # envsubst step that renders the production nginx config template
+    # (infra/nginx/nginx.production.conf, mounted at
+    # /etc/nginx/templates/default.conf.template below). Without these, the
+    # entrypoint renders the file with literal `${PUBLIC_DOMAIN}` text and
+    # nginx fails to start with
+    #   nginx: [emerg] unknown "public_domain" variable
+    environment:
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN}
+      API_DOMAIN: ${API_DOMAIN:-}
     volumes:
       # Layer the production nginx config on top of the image's stock nginx.
       # This config is the ONE that does TLS termination, gzip, SSE, and the
       # reverse proxy to the backend service.
-      - ./infra/nginx/nginx.production.conf:/etc/nginx/conf.d/default.conf:ro
+      # P1-19 fix: mount as a *template* (under /etc/nginx/templates/) so the
+      # entrypoint can run envsubst on it and write the rendered output to
+      # /etc/nginx/conf.d/default.conf (the path nginx actually loads).
+      # Previously the file was mounted straight to /etc/nginx/conf.d/ as
+      # fully-formed text, but its ${PUBLIC_DOMAIN} placeholders were never
+      # resolved and nginx crash-looped on every container start.
+      - ./infra/nginx/nginx.production.conf:/etc/nginx/templates/default.conf.template:ro
       - ./infra/nginx/security-headers.conf:/etc/nginx/security-headers.conf:ro
       - ./infra/certs:/etc/nginx/certs:ro
       # P1-15 fix: maintenance-mode sentinel bind-mount. The previous
