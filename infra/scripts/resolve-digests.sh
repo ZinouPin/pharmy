@@ -30,6 +30,7 @@ IMAGES_TO_PIN=(
   "postgres:16-alpine"
   "redis:7-alpine"
   "certbot/certbot:v2.1.0"
+  "oliver006/redis_exporter:v1.87.0"
 )
 
 for tag_spec in "${IMAGES_TO_PIN[@]}"; do

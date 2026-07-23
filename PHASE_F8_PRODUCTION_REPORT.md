@@ -202,7 +202,7 @@ Dockerfile is new.
 | `node-exporter` | `prom/node-exporter:v1.8.2` | Host CPU/mem/disk/net |
 | `cadvisor` | `gcr.io/cadvisor/cadvisor:v0.49.1` | Per-container metrics |
 | `postgres-exporter` | `prometheuscommunity/postgres-exporter:v0.15.0` | DB metrics |
-| `redis-exporter` | `oliver006/redis_exporter:v1.63.1` | Cache metrics |
+| `redis-exporter` | `oliver006/redis_exporter:v1.87.0` | Cache metrics |
 | `alertmanager` | `prom/alertmanager:v0.27.0` | Alert routing |
 | `alert-webhook` | `python:3.12-slim` | Prometheus → Discord translator |
 

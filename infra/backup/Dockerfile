@@ -12,7 +12,6 @@ RUN apk add --no-cache \
         coreutils \
         findutils \
         openssl \
-        shred \
         tzdata
 
 # Default entrypoint is overridden by docker-compose.production.yml to
