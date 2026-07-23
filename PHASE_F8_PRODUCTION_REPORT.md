@@ -187,7 +187,7 @@ Dockerfile is new.
 | Service | Image | Role | Healthcheck |
 |---------|-------|------|-------------|
 | `postgres` | `postgres:16-alpine` | Primary DB | `pg_isready` |
-| `redis` | `redis:7-alpine` | Cache + rate limiter | `redis-cli ping` |
+| `redis` | `redis@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99` | Cache + rate limiter | `redis-cli ping` |
 | `backend` | built from `backend/Dockerfile` | FastAPI app | `/health/live` |
 | `frontend` | built from `frontend/Dockerfile` | nginx + static dist | `wget /` |
 | `backup` | `postgres:16-alpine` | Daily backup cron | `test -f .last-success` |

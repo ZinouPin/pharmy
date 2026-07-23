@@ -101,7 +101,7 @@ services:
   # Redis 7 — cache + rate-limit counter
   # ---------------------------------------------------------------------------
   redis:
-    image: redis:7-alpine
+    image: redis@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
     <<: *default-restart
     # Phase F9.2: defence-in-depth (matches the other stateful services).
     security_opt:
