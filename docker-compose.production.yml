@@ -567,7 +567,7 @@ services:
       - pharmy
 
   redis-exporter:
-    image: oliver006/redis_exporter:v1.63.1
+    image: oliver006/redis_exporter:v1.87.0
     <<: *default-restart
     security_opt:
       - no-new-privileges:true

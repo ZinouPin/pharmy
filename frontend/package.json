@@ -6,7 +6,7 @@
   "description": "Pharmy — patient-to-pharmacy prescription marketplace (Phase F1 foundation)",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint . --ext .ts,.tsx",
     "typecheck": "tsc -b --noEmit",
