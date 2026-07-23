@@ -28,12 +28,6 @@ import sys
 
 print(f"[create_admin] running {_SCRIPT_VERSION}", file=sys.stderr)
 
-from sqlalchemy import select  # noqa: E402  (import after env bootstrap)
-
-from app.core.security import hash_password  # noqa: E402
-from app.database.session import SessionLocal  # noqa: E402
-from app.models.user import User  # noqa: E402
-
 DEFAULT_PHONE = "0990000999"
 DEFAULT_PASSWORD = "admin12345"
 DEFAULT_NAME = "Platform Admin"
