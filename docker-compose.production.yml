@@ -248,11 +248,16 @@ services:
     # writes the envsubst-rendered default.conf there. Without a tmpfs
     # mount, the read_only rootfs rejects the write and the entrypoint
     # fails before nginx even starts.
+    # P1-19 fix: /run is also tmpfs — nginx needs to write its master
+    # PID file there (`pid /run/nginx.pid` is the stock nginx.conf default).
+    # Without a writable /run, nginx fails to start with
+    #   nginx: [emerg] open() "/run/nginx.pid" failed (30: Read-only file system)
     read_only: true
     tmpfs:
       - /var/cache/nginx:uid=101,gid=101,size=16M
       - /var/log/nginx:uid=101,gid=101,size=8M
       - /etc/nginx/conf.d:uid=101,gid=101,size=64K
+      - /run:uid=101,gid=101,size=1M
     security_opt:
       - no-new-privileges:true
     # Resource limits (Phase F8.5 Part 3). nginx worker count is small,
