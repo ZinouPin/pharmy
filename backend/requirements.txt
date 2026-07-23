@@ -30,6 +30,9 @@ prometheus-client==0.25.0      # /metrics endpoint — HTTP latencies, request c
 # ===== Error tracking =====
 sentry-sdk[fastapi]==2.25.1    # Error capture + performance tracing (FastAPI integration)
 
+# ===== HTTP client =====
+httpx==0.28.1                   # Async HTTP client — AI provider calls (medication validation, compliance detection)
+
 # ===== Cache =====
 redis==8.0.1                   # Redis driver — cache layer, rate-limit counters
 
