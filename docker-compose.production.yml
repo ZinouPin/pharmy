@@ -405,6 +405,13 @@ services:
       - ./infra/certs:/etc/letsencrypt:rw
       - ./infra/certbot/www:/var/www/certbot:rw
       - certbot_logs:/var/log/letsencrypt:rw
+      # P1-19 fix: mount the renewal hook so certbot actually runs it after
+      # each successful renewal. The hook (infra/scripts/certbot-renew-hook.sh)
+      # loosens cert-file permissions so the frontend's non-root nginx user
+      # can read them, and reloads nginx so the new certs take effect.
+      # Without this mount, the hook file exists on the host but is never
+      # executed — a long-standing wiring bug.
+      - ./infra/scripts/certbot-renew-hook.sh:/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh:ro
     entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h; done'"
     networks:
       - pharmy
