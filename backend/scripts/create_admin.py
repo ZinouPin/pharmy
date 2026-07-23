@@ -15,16 +15,24 @@ fallback so the operator does not have to know about that wiring.
 """
 from __future__ import annotations
 
+# Version banner — printed immediately so the operator can confirm which
+# build of the script is actually running inside the container. If the
+# banner says "v1" but you expect "v2", the backend image was not rebuilt
+# after the latest commit (`docker compose build --no-cache backend`).
+_SCRIPT_VERSION = "v2 (P1-19: module-level env bootstrap)"
+
 import argparse
 import os
 import re
 import sys
 
-from sqlalchemy import select
+print(f"[create_admin] running {_SCRIPT_VERSION}", file=sys.stderr)
 
-from app.core.security import hash_password
-from app.database.session import SessionLocal
-from app.models.user import User
+from sqlalchemy import select  # noqa: E402  (import after env bootstrap)
+
+from app.core.security import hash_password  # noqa: E402
+from app.database.session import SessionLocal  # noqa: E402
+from app.models.user import User  # noqa: E402
 
 DEFAULT_PHONE = "0990000999"
 DEFAULT_PASSWORD = "admin12345"
