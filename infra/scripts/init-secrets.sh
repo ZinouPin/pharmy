@@ -52,6 +52,12 @@ declare -A KV=()
 while IFS='=' read -r k v; do
   # skip comments and blank lines
   [[ -z "${k}" || "${k}" =~ ^[[:space:]]*# ]] && continue
+  # Strip trailing CR (Windows CRLF line endings, common when .env.secrets
+  # was edited on Windows and scp'd to the host). Without this, the
+  # password value silently includes a \r at the end and the backend's
+  # auth to Postgres/Redis fails with a confusing "password
+  # authentication failed" error.
+  v="${v%$'\r'}"
   # strip optional surrounding quotes
   v="${v%\"}"; v="${v#\"}"
   v="${v%\'}"; v="${v#\'}"

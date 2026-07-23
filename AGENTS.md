@@ -1071,6 +1071,25 @@ Layout:
   no runtime writes" contract for these files. 0644 would also work
   but allows accidental writes; 0444 enforces the read-only intent.
 
+### `init-secrets.sh` strips trailing CR from .env.secrets (hotfix 2026-07-23)
+
+- When `.env.secrets` is edited on Windows and scp'd to the host, the
+  file arrives with CRLF line endings. The `read -r k v` in
+  `init-secrets.sh` keeps the trailing `\r` as part of the value, so
+  the secret files end up with `password\r` instead of `password`.
+- Symptom: `init-secrets.sh` succeeds, `wc -c` shows 65 bytes for a
+  64-char value, direct connection tests with the literal password
+  from chat WORK but tests using the file content FAIL. Postgres logs
+  show repeated `password authentication failed for user "pharmy"`.
+- **Fix**: `init-secrets.sh` now strips the trailing `\r` with
+  `v="${v%$'\r'}"` before storing the value. Defensive — handles
+  files from Windows editors without operator intervention.
+- **Hotfix on existing VPS**: `sudo sed -i 's/\r$//'
+  /opt/pharmy/.env.secrets /opt/pharmy/.env.production` then
+  re-run `init-secrets.sh` and `up -d --force-recreate backend`. If
+  Postgres was already updated via `ALTER USER` with the CR-suffixed
+  password, re-run `ALTER USER` with the corrected password.
+
 ### `docker compose up -d` does NOT rebuild images
 
 - `docker compose up -d --force-recreate` recreates containers from the
