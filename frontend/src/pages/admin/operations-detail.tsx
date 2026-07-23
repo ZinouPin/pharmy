@@ -385,13 +385,7 @@ function RequestImage({ imagePath }: { imagePath: string }) {
   const obj = useObjectUrl(imagePath);
   const [error, setError] = useState(false);
 
-  // Bust the cache when the path changes (a redacted image replaces
-  // the file under the same URL — see AGENTS.md cache-buster invariant).
-  const cacheBuster = useMemo(() => {
-    return obj.url ? `?v=${Date.now()}` : "";
-  }, [obj.url]);
-
-  if (obj.isLoading) {
+  if (obj.loading) {
     return (
       <div className="flex h-48 items-center justify-center text-sm text-muted-foreground">
         <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
@@ -410,7 +404,7 @@ function RequestImage({ imagePath }: { imagePath: string }) {
   return (
     <div className="overflow-hidden rounded-md border border-border bg-muted/20">
       <img
-        src={`${obj.url}${cacheBuster}`}
+        src={obj.url}
         alt="Request"
         className="mx-auto max-h-[500px] object-contain"
         onError={() => setError(true)}

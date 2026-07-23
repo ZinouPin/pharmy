@@ -24,11 +24,14 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useObjectUrl } from "@/hooks/useObjectUrl";
 import { AdminOperationsPage } from "@/pages/admin/operations";
+import { AdminOperationsRequestDetailPage } from "@/pages/admin/operations-detail";
 import { keys } from "@/api/keys";
 import type {
   AdminEvent,
   AdminEventListResponse,
+  AdminRequestDetail,
   AdminRequestListResponse,
   OperationsDashboardResponse,
   SystemHealthSnapshot,
@@ -75,7 +78,7 @@ vi.mock("@/sse/adminEventsSse", () => {
 });
 
 vi.mock("@/hooks/useObjectUrl", () => ({
-  useObjectUrl: () => ({ url: null, isLoading: false, error: null, retry: vi.fn() }),
+  useObjectUrl: vi.fn(() => ({ url: null, loading: false, error: null, retry: vi.fn() })),
 }));
 
 // Recharts pulls in @reduxjs/toolkit which fails to load in vitest's
@@ -573,5 +576,89 @@ describe("AdminOperationsPage - live event injection", () => {
     });
     // The mock constructor was called; we assert the start method
     // is invoked via the class itself.
+  });
+});
+
+// ---------------------------------------------------------------------------
+// RequestImage regression (blob URL cache buster + isLoading mismatch)
+// ---------------------------------------------------------------------------
+
+function makeDetailPayload(): AdminRequestDetail {
+  return {
+    id: "test-request-1",
+    patient_id: "pat-1",
+    patient_name: "John Doe",
+    patient_phone: "0900000001",
+    status: "active",
+    request_type: "prescription",
+    prescription_mode: null,
+    with_chifa: false,
+    wilaya_codes: ["19"],
+    description: "test",
+    image_path: "medication_requests/x.jpg",
+    expires_at: "2026-07-30T12:00:00Z",
+    extension_count: 0,
+    fulfillment_cycles: 0,
+    fulfilled_at: null,
+    accepted_response_id: null,
+    fulfilled_by_response_id: null,
+    created_at: "2026-07-23T12:00:00Z",
+    compliance_status: null,
+    compliance_provider: null,
+    compliance_checked_at: null,
+    compliance_report: null,
+    compliance_review_expires_at: null,
+    manual_review_expires_at: null,
+    manual_review_locked_by: null,
+    manual_review_lock_expires_at: null,
+    response_count: 0,
+    yes_responses: 0,
+    no_responses: 0,
+    fanned_out_to_count: 0,
+    responses: [],
+    timeline: [],
+  };
+}
+
+function makeDetailWrapper(existingQueryClient?: QueryClient) {
+  const queryClient = existingQueryClient ?? new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  const Wrapper = ({ children }: { children: React.ReactNode }) => (
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={["/admin/operations/test-request-1"]}>
+        <Routes>
+          <Route path="/admin/operations/:requestId" element={children} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  return { Wrapper, queryClient };
+}
+
+describe("AdminOperationsRequestDetailPage - image loading", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(adminOperationsApi.getRequestDetail).mockResolvedValue(makeDetailPayload());
+  });
+
+  it("shows loader when useObjectUrl.loading is true", async () => {
+    vi.mocked(useObjectUrl).mockReturnValue({
+      url: null, loading: true, error: null, retry: vi.fn(),
+    });
+    const { Wrapper } = makeDetailWrapper();
+    render(<AdminOperationsRequestDetailPage />, { wrapper: Wrapper });
+    expect(await screen.findByText(/Loading image…/)).toBeInTheDocument();
+  });
+
+  it("renders img src as the raw blob URL without query suffix", async () => {
+    const blobUrl = "blob:https://test/mocked-blob";
+    vi.mocked(useObjectUrl).mockReturnValue({
+      url: blobUrl, loading: false, error: null, retry: vi.fn(),
+    });
+    const { Wrapper } = makeDetailWrapper();
+    render(<AdminOperationsRequestDetailPage />, { wrapper: Wrapper });
+    const img = await screen.findByRole("img", { name: /request/i });
+    expect(img).toHaveAttribute("src", blobUrl);
   });
 });
