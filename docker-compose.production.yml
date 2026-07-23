@@ -194,6 +194,7 @@ services:
       SCHEDULER_CLEANUP_INTERVAL_SECONDS: ${SCHEDULER_CLEANUP_INTERVAL_SECONDS:-86400}
       # REDIS_URL is assembled by the entrypoint shim from the redis_password
       # secret (see the DATABASE_URL note above).
+      REFRESH_TOKEN_PEPPER: ${REFRESH_TOKEN_PEPPER:?REFRESH_TOKEN_PEPPER must be set in .env.production}
       CACHE_ENABLED: ${CACHE_ENABLED:-true}
       CACHE_DEFAULT_TTL: ${CACHE_DEFAULT_TTL:-300}
       SENTRY_DSN: ${SENTRY_DSN:-}
