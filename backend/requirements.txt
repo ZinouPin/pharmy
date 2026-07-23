@@ -22,7 +22,7 @@ email-validator==2.3.0         # RFC-5322 email syntax check (used by Pydantic)
 python-multipart==0.0.31       # Multipart form/file parsing (FastAPI dependency)
 
 # ===== Background jobs =====
-APScheduler==3.11.2            # In-process scheduler — expiry + cleanup cron
+APScheduler==3.11.3            # In-process scheduler — expiry + cleanup cron
 
 # ===== Observability =====
 prometheus-client==0.25.0      # /metrics endpoint — HTTP latencies, request counts
