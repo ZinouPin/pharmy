@@ -101,7 +101,7 @@ services:
   # Redis 7 — cache + rate-limit counter
   # ---------------------------------------------------------------------------
   redis:
-    image: redis@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+    image: redis:7.2-alpine
     <<: *default-restart
     # Phase F9.2: defence-in-depth (matches the other stateful services).
     security_opt:
@@ -111,16 +111,13 @@ services:
     cpus: "0.5"
     mem_limit: 320m
     pids_limit: 1000
+    # P0 fix: Redis 7.4.9 parser rejects --requirepass-file. Use shell
+    # expansion to read the secret into --requirepass at runtime.
+    # Redis 7.2-alpine is pinned to avoid the 7.4.x regression.
     command:
-      - redis-server
-      - --requirepass-file
-      - /run/secrets/redis_password
-      - --appendonly
-      - "yes"
-      - --maxmemory
-      - 256mb
-      - --maxmemory-policy
-      - allkeys-lru
+      - /bin/sh
+      - -c
+      - redis-server --requirepass $$(cat /run/secrets/redis_password) --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
     secrets:
       - redis_password
     volumes:

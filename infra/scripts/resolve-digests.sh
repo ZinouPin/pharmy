@@ -28,7 +28,7 @@ fi
 
 IMAGES_TO_PIN=(
   "postgres:16-alpine"
-  "redis:7-alpine"
+  "redis:7.2-alpine"
   "certbot/certbot:v2.1.0"
   "oliver006/redis_exporter:v1.87.0"
 )
