@@ -208,6 +208,19 @@ services:
       # scrape-target label.
       METRICS_ENABLED: ${METRICS_ENABLED:-true}
       METRICS_PORT: ${METRICS_PORT:-9090}
+      # --- AI providers (see backend/app/core/config.py) ---
+      # Empty value disables the corresponding feature (default). The
+      # supported providers are 'nvidia', 'gemini', 'openrouter'. The two
+      # features (medication validation, compliance detection) are
+      # configured independently so each can be turned on / off or pointed
+      # at a different model. AI_MODEL is optional; if unset, the provider
+      # uses its canonical default (nvidia -> minimaxai/minimax-m3).
+      AI_PROVIDER: ${AI_PROVIDER:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-}
+      COMPLIANCE_AI_PROVIDER: ${COMPLIANCE_AI_PROVIDER:-}
+      COMPLIANCE_AI_API_KEY: ${COMPLIANCE_AI_API_KEY:-}
+      COMPLIANCE_AI_MODEL: ${COMPLIANCE_AI_MODEL:-}
     secrets:
       - postgres_password
       - redis_password
