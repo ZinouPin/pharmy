@@ -32,6 +32,7 @@ from app.models.user import User
 from app.repositories.pharmacist_profile_repository import (
     PharmacistProfileRepository,
 )
+from app.repositories.user_repository import UserRepository
 from app.schemas.profile import (
     PatientProfileRead,
     PatientProfileUpdate,
@@ -81,12 +82,19 @@ def update_patient_profile(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Unknown wilaya code: {code!r}",
         )
-    patient.default_wilaya_code = code
-    db.add(patient)
-    db.flush()
+    # Reload from DB to get a SQLAlchemy-tracked entity (the auth dependency
+    # may return a cached/transient User when Redis is enabled).
+    repo = UserRepository(db)
+    db_user = repo.get_by_id(str(patient.id))
+    if db_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found.",
+        )
+    db_user.default_wilaya_code = code
     db.commit()
     payload = PatientProfileRead(
-        default_wilaya_code=patient.default_wilaya_code
+        default_wilaya_code=db_user.default_wilaya_code
     ).model_dump()
     return JSONResponse(content=payload, headers=_NO_STORE)
 
