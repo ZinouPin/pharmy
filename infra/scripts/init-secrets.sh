@@ -75,14 +75,23 @@ for filename in "${!REQUIRED[@]}"; do
   esac
   out="${SECRETS_DIR}/${filename}.txt"
   printf '%s' "${value}" > "${out}"
-  chmod 600 "${out}"
-  echo "[init-secrets] wrote ${out} (mode 600)"
+  # Mode 0444 (world-readable) so the backend container's non-root `app`
+  # user (UID 10001) can cat the file at startup. Docker secrets preserve
+  # the host file's mode inside the container, so 0600 (root-only) would
+  # fail with "Permission denied" at /run/secrets/<name>. The directory
+  # itself remains 0700 (root-only) so the file is still protected from
+  # other non-root users on the host. Same pattern as the certbot
+  # renew-hook chmod 0644 (see AGENTS.md P1-19).
+  chmod 0444 "${out}"
+  echo "[init-secrets] wrote ${out} (mode 0444)"
 done
 
 # --- write pgpass file ----------------------------------------------------
 # pgpass is the libpq-style credential file used by the backup container
 # (and any future one-shot scripts). Format:
 #   hostname:port:database:username:password
+# Mode 0444: the backup container's `postgres` user (UID 999) must be able
+# to read this. Same rationale as the backend secrets above.
 PGPASS_PATH="${SECRETS_DIR}/pgpass.txt"
 {
   printf '%s:%s:%s:%s:%s\n' \
@@ -92,8 +101,8 @@ PGPASS_PATH="${SECRETS_DIR}/pgpass.txt"
     "${KV[POSTGRES_USER]:-pharmy}" \
     "${KV[POSTGRES_PASSWORD]:-}"
 } > "${PGPASS_PATH}"
-chmod 600 "${PGPASS_PATH}"
-echo "[init-secrets] wrote ${PGPASS_PATH} (mode 600)"
+chmod 0444 "${PGPASS_PATH}"
+echo "[init-secrets] wrote ${PGPASS_PATH} (mode 0444)"
 
 # --- write backup encryption key (Phase F8.5 Part 5) ----------------------
 # AES-256 key for the at-rest encryption of DB + uploads backups. The key
@@ -101,6 +110,7 @@ echo "[init-secrets] wrote ${PGPASS_PATH} (mode 600)"
 # from .env.secrets — random bytes cannot be safely placed in a .env file).
 # On first run we generate and persist the key; subsequent runs reuse the
 # existing key so backups remain decryptable across rotations.
+# Mode 0444: backup container's `postgres` user (UID 999) must read this.
 BACKUP_KEY_PATH="${SECRETS_DIR}/backup_encryption_key"
 if [[ ! -s "${BACKUP_KEY_PATH}" ]]; then
   if command -v openssl >/dev/null 2>&1; then
@@ -109,10 +119,10 @@ if [[ ! -s "${BACKUP_KEY_PATH}" ]]; then
     # Fallback: read from urandom. Sufficient for a 32-byte key.
     dd if=/dev/urandom of="${BACKUP_KEY_PATH}" bs=32 count=1 status=none
   fi
-  chmod 600 "${BACKUP_KEY_PATH}"
-  echo "[init-secrets] wrote ${BACKUP_KEY_PATH} (mode 600, 32 bytes random)"
+  chmod 0444 "${BACKUP_KEY_PATH}"
+  echo "[init-secrets] wrote ${BACKUP_KEY_PATH} (mode 0444, 32 bytes random)"
 else
-  echo "[init-secrets] reusing existing ${BACKUP_KEY_PATH} (mode 600)"
+  echo "[init-secrets] reusing existing ${BACKUP_KEY_PATH} (mode 0444)"
 fi
 
 echo "[init-secrets] done. ${SECRETS_DIR} contains the files referenced by the compose stack."

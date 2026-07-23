@@ -1046,6 +1046,31 @@ Layout:
   Dockerfile healthcheck to use `curl --resolve pharmydz.com:8000:127.0.0.1`
   (more invasive, requires curl in the image).
 
+### Docker secret file mode must be 0444, not 0600 (hotfix 2026-07-23)
+
+- The backend runs as non-root `app` (UID 10001) and reads
+  `/run/secrets/postgres_password`, `/run/secrets/redis_password`,
+  and `/run/secrets/jwt_secret` at container start (via
+  `entrypoint-backend.sh`). The backup container runs as `postgres`
+  (UID 999) and reads `pgpass.txt` and `backup_encryption_key`.
+- Docker secrets with `secrets: { file: infra/secrets/<name>.txt }`
+  preserve the **host file's mode** inside the container. Mode 0600
+  (root-only) fails with `cat: ...: Permission denied` on both
+  backends and backups at startup.
+- **Fix**: `infra/scripts/init-secrets.sh` writes the secret files
+  with `chmod 0444` (world-readable). The containing directory stays
+  `chmod 0700` (root-only) so the files are still protected from
+  other non-root users on the host. Same pattern as the certbot
+  renew-hook chmod 0644.
+- **Hotfix on existing VPS**: `chmod 0444 infra/secrets/*.txt` then
+  `docker compose -f docker-compose.production.yml --env-file
+  .env.production up -d --force-recreate backend redis` (no rebuild
+  needed — the file is mounted fresh from the host each time).
+- **Do not change to `chmod 0666` or `chmod 0644`**: 0444 is
+  read-only-for-everyone, which matches the "static read at startup,
+  no runtime writes" contract for these files. 0644 would also work
+  but allows accidental writes; 0444 enforces the read-only intent.
+
 ### `docker compose up -d` does NOT rebuild images
 
 - `docker compose up -d --force-recreate` recreates containers from the
