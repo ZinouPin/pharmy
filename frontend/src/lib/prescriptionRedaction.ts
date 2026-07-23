@@ -48,6 +48,34 @@ export interface RedactionZone {
 /** Vertical padding (in line-heights) added above/below each matched label. */
 const VPAD = 1.5;
 
+/**
+ * VPAD used when the source image looks like a phone-camera photo
+ * (longest edge > PHONE_MIN_EDGE_PX). Phone shots are typically
+ * 4032×3024 or larger; flatbed scans are usually 1200–2400 on the long
+ * edge. We use HALF the desktop VPAD on phone because the
+ * label-to-value gap on a phone-captured prescription is visually tighter
+ * (smaller relative to the image height) than on a flatbed-scanned
+ * prescription, and a full 1.5-line-height band over-redacts.
+ *
+ * Picked up by `detectNameZones` via `_effectiveVpad(imgH)` — the
+ * function still has a single `VPAD` constant for tests / non-phone
+ * callers, but the phone path multiplies it by 0.5.
+ */
+const VPAD_PHONE_MULTIPLIER = 0.5;
+
+/** Source images whose longest edge exceeds this are treated as phone shots. */
+const PHONE_MIN_EDGE_PX = 3000;
+
+/**
+ * Pick the vertical padding to use for the given source dimensions.
+ * Phone-camera photos get half the desktop VPAD so the redaction band
+ * doesn't over-redact the tight label-to-value gap on a phone capture.
+ */
+function _effectiveVpad(imgW: number, imgH: number): number {
+  const isPhone = Math.max(imgW, imgH) > PHONE_MIN_EDGE_PX;
+  return isPhone ? VPAD * VPAD_PHONE_MULTIPLIER : VPAD;
+}
+
 /** Clamp a number to the inclusive range [lo, hi]. */
 export function clamp(v: number, lo: number, hi: number): number {
   if (v < lo) return lo;
@@ -290,11 +318,14 @@ export function detectNameZones(
   if (matched.length === 0) return [];
 
   // Convert each match into a full-width horizontal redaction zone.
+  // VPAD is selected per-image: phone-camera shots get half the desktop
+  // padding (see _effectiveVpad + PHONE_MIN_EDGE_PX).
+  const vpad = _effectiveVpad(imgW, imgH);
   const zones: RedactionZone[] = matched.map(({ word: w, kind }) => {
     const { y0, y1 } = w.bbox;
     const labelH = y1 - y0;
     const labelCenterY = (y0 + y1) / 2;
-    const ext = labelH * VPAD;
+    const ext = labelH * vpad;
     const zoneY = labelCenterY - labelH / 2 - ext;
     const zoneH = labelH + 2 * ext;
 

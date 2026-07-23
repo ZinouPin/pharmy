@@ -510,6 +510,29 @@ describe("detectNameZones — no match", () => {
   it("returns empty for an empty word list", () => {
     expect(detectNameZones([], IMG_W, IMG_H)).toHaveLength(0);
   });
+
+  it("uses half VPAD on phone-camera photos (longest edge > 3000)", () => {
+    // Phone-camera prescription shots are typically 4032×3024 or larger;
+    // flatbed scans are 1200–2400. detectNameZones halves VPAD on phone
+    // so the redaction band doesn't over-redact the tighter label-to-value
+    // gap in a phone-captured image.
+    const words = [word("Nom :", 100, 200, 200, 250)];
+    // Desktop dimensions (the existing IMG_W/IMG_H = 1000×1400) — full
+    // VPAD 1.5. Label h = 50 → ext = 75 → zone h = 50 + 2*75 = 200.
+    const desktopZones = detectNameZones(words, IMG_W, IMG_H);
+    expect(desktopZones).toHaveLength(1);
+    expect(desktopZones[0]!.h).toBe(200);
+    // Phone dimensions (4032×3024 — exceeds PHONE_MIN_EDGE_PX=3000).
+    // VPAD becomes 0.75. Label h = 50 → ext = 37.5 → zone h = 50 + 75 = 125.
+    const phoneZones = detectNameZones(words, 4032, 3024);
+    expect(phoneZones).toHaveLength(1);
+    expect(phoneZones[0]!.h).toBe(125);
+    // And the boundary: exactly 3000 on the long edge is treated as
+    // desktop (the threshold is `> 3000`, not `>= 3000`).
+    const boundaryZones = detectNameZones(words, 3000, 2000);
+    expect(boundaryZones).toHaveLength(1);
+    expect(boundaryZones[0]!.h).toBe(200);
+  });
 });
 
 describe("redactToBlob — output format and sizing", () => {
