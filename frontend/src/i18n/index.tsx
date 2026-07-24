@@ -21,16 +21,13 @@ import {
 } from "react";
 
 import { dictionary as en } from "@/i18n/locales/en";
+import { dictionary as fr } from "@/i18n/locales/fr";
+import { dictionary as ar } from "@/i18n/locales/ar";
 import type { Dictionary } from "@/i18n/types";
 
 export type Locale = "en" | "fr" | "ar";
 
-const DICTIONARIES: Record<Locale, Dictionary> = {
-  en,
-  // Stubbed for future translation work (F2.13 asks only for structure).
-  fr: en,
-  ar: en,
-};
+const DICTIONARIES: Record<Locale, Dictionary> = { en, fr, ar };
 
 export const DEFAULT_LOCALE: Locale = "en";
 

@@ -3,6 +3,27 @@ import { dictionary as en } from "@/i18n/locales/en";
 
 export const dictionary: Dictionary = {
   ...en,
+  nav: {
+    ...en.nav,
+    home: "الرئيسية",
+    feed: "التغذية",
+    new: "جديد",
+    history: "السجل",
+    inbox: "الوارد",
+    responses: "الردود",
+    profile: "الملف الشخصي",
+    approvals: "الموافقات",
+    users: "المستخدمون",
+    audit: "التدقيق",
+    settings: "الإعدادات",
+    dashboard: "لوحة القيادة",
+    analytics: "التحليلات",
+    operations: "العمليات",
+    pharmacies: "الصيدليات",
+    manualReviews: "المراجعات",
+    complianceReviews: "الامتثال",
+    system: "النظام",
+  },
   auth: {
     ...en.auth,
     register: {

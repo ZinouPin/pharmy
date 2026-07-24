@@ -37,6 +37,12 @@ export const dictionary = {
     audit: "Audit",
     settings: "Settings",
     dashboard: "Dashboard",
+    analytics: "Analytics",
+    operations: "Operations",
+    pharmacies: "Pharmacies",
+    manualReviews: "Reviews",
+    complianceReviews: "Compliance",
+    system: "System",
   },
 
   landing: {

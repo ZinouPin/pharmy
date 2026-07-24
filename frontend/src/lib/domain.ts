@@ -95,9 +95,31 @@ export const ROLE_HOME: Record<UserRole, string> = {
   admin: "/admin",
 };
 
-/** Ordered navigation by role (label + route), used by layouts. */
+/** i18n dot-path keys for nav item labels. Every entry in ROLE_NAV maps to one of these. */
+export type NavLabelKey =
+  | "nav.home"
+  | "nav.dashboard"
+  | "nav.new"
+  | "nav.history"
+  | "nav.inbox"
+  | "nav.feed"
+  | "nav.responses"
+  | "nav.analytics"
+  | "nav.profile"
+  | "nav.settings"
+  | "nav.approvals"
+  | "nav.operations"
+  | "nav.pharmacies"
+  | "nav.manualReviews"
+  | "nav.complianceReviews"
+  | "nav.system"
+  | "nav.users"
+  | "nav.audit";
+
+/** Ordered navigation item — consumed by layout nav renderers (sidebar, mobile tab bar). */
 export interface NavItem {
-  label: string;
+  /** i18n key to resolve the display label (use t(item.labelKey)). */
+  labelKey: NavLabelKey;
   to: string;
   icon:
     | "home"
@@ -120,29 +142,29 @@ export interface NavItem {
 
 export const ROLE_NAV: Record<UserRole, NavItem[]> = {
   patient: [
-    { label: "Home", to: "/patient/dashboard", icon: "home" },
-    { label: "New", to: "/patient/request/new", icon: "plus" },
-    { label: "History", to: "/patient/requests", icon: "history" },
-    { label: "Inbox", to: "/patient/notifications", icon: "bell", badgeKey: "unread" },
-    { label: "Profile", to: "/patient/profile", icon: "settings" },
+    { labelKey: "nav.home", to: "/patient/dashboard", icon: "home" },
+    { labelKey: "nav.new", to: "/patient/request/new", icon: "plus" },
+    { labelKey: "nav.history", to: "/patient/requests", icon: "history" },
+    { labelKey: "nav.inbox", to: "/patient/notifications", icon: "bell", badgeKey: "unread" },
+    { labelKey: "nav.profile", to: "/patient/profile", icon: "settings" },
   ],
   pharmacist: [
-    { label: "Feed", to: "/pharmacist/feed", icon: "feed" },
-    { label: "Responses", to: "/pharmacist/responses", icon: "check-check" },
-    { label: "Analytics", to: "/pharmacist/analytics", icon: "bar-chart" },
-    { label: "Profile", to: "/pharmacist/profile", icon: "settings" },
+    { labelKey: "nav.feed", to: "/pharmacist/feed", icon: "feed" },
+    { labelKey: "nav.responses", to: "/pharmacist/responses", icon: "check-check" },
+    { labelKey: "nav.analytics", to: "/pharmacist/analytics", icon: "bar-chart" },
+    { labelKey: "nav.profile", to: "/pharmacist/profile", icon: "settings" },
   ],
   admin: [
-    { label: "Dashboard", to: "/admin", icon: "home" },
-    { label: "Operations", to: "/admin/operations", icon: "bar-chart" },
-    { label: "Approvals", to: "/admin/approvals", icon: "user-check", badgeKey: "pending" },
-    { label: "Pharmacies", to: "/admin/pharmacies", icon: "building" },
-    { label: "Reviews", to: "/admin/manual-reviews", icon: "eye" },
-    { label: "Compliance", to: "/admin/compliance-reviews", icon: "shield-check" },
-    { label: "Users", to: "/admin/users", icon: "users" },
-    { label: "Audit", to: "/admin/audit", icon: "scroll" },
-    { label: "System", to: "/admin/system", icon: "shield" },
-    { label: "Inbox", to: "/admin/notifications", icon: "bell", badgeKey: "unread" },
-    { label: "Settings", to: "/admin/settings", icon: "settings" },
+    { labelKey: "nav.dashboard", to: "/admin", icon: "home" },
+    { labelKey: "nav.operations", to: "/admin/operations", icon: "bar-chart" },
+    { labelKey: "nav.approvals", to: "/admin/approvals", icon: "user-check", badgeKey: "pending" },
+    { labelKey: "nav.pharmacies", to: "/admin/pharmacies", icon: "building" },
+    { labelKey: "nav.manualReviews", to: "/admin/manual-reviews", icon: "eye" },
+    { labelKey: "nav.complianceReviews", to: "/admin/compliance-reviews", icon: "shield-check" },
+    { labelKey: "nav.users", to: "/admin/users", icon: "users" },
+    { labelKey: "nav.audit", to: "/admin/audit", icon: "scroll" },
+    { labelKey: "nav.system", to: "/admin/system", icon: "shield" },
+    { labelKey: "nav.inbox", to: "/admin/notifications", icon: "bell", badgeKey: "unread" },
+    { labelKey: "nav.settings", to: "/admin/settings", icon: "settings" },
   ],
 };
