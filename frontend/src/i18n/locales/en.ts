@@ -373,6 +373,18 @@ export const dictionary = {
         timeline: "Timeline",
         noTimeline: "No events recorded.",
         by: "by {{name}}",
+        deleteConfirmTitle: "Delete this request?",
+        deleteConfirmBody:
+          "This will permanently delete this medication request and all its pharmacy responses. The patient will be notified.",
+        deleteConfirm: "Delete request",
+        deleteIrreversibleWarning:
+          "This action cannot be undone.",
+        deleteSuccess: "Request deleted successfully",
+        replaceImageTitle: "Replace image",
+        replaceImageHint:
+          "Draw redaction zones on the image below, then confirm to replace the original.",
+        replaceImageConfirm: "Replace image",
+        replaceImageSuccess: "Image replaced successfully",
       },
     },
     dashboard: {

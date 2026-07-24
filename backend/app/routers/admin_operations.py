@@ -13,17 +13,16 @@ charts on a fast-moving platform.
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 import logging
 from datetime import datetime, timezone
 from typing import AsyncIterator, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_admin
+from app.api.deps import get_current_admin, require_not_under_maintenance
 from app.core.admin_events import AdminEventEnvelope, admin_bus
 from app.core.notification_bus import NotificationEvent
 from app.core.security import decode_access_token
@@ -36,6 +35,8 @@ from app.schemas.admin_operations import (
     AdminRequestListResponse,
     OperationsDashboardResponse,
     OperationsEventFilters,
+    RequestDeleteImpactRead,
+    RequestDeleteResponse,
     SystemHealthSnapshot,
     TopPharmaciesResponse,
 )
@@ -265,7 +266,64 @@ def get_health(
 
 
 # ============================================================================
-# 7. Live Operations Feed — SSE stream
+# 7. Admin delete request (hard-delete)
+# ============================================================================
+
+
+@router.get(
+    "/requests/{request_id}/delete-impact",
+    response_model=RequestDeleteImpactRead,
+)
+def get_request_delete_impact(
+    request_id: str,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_not_under_maintenance),
+    _role_check: User = Depends(get_current_admin),
+) -> RequestDeleteImpactRead:
+    """Preflight impact before an admin deletes a medication request."""
+    impact = AdminOperationsService(db).get_request_delete_impact(request_id)
+    if impact is None:
+        raise HTTPException(status_code=404, detail="Request not found.")
+    return impact
+
+
+@router.delete(
+    "/requests/{request_id}",
+    response_model=RequestDeleteResponse,
+)
+def delete_request(
+    request_id: str,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_not_under_maintenance),
+    _role_check: User = Depends(get_current_admin),
+) -> RequestDeleteResponse:
+    """Hard-delete a medication request (admin-only). Bypasses the
+    patient-side status guards — admin may delete any request."""
+    return AdminOperationsService(db).delete_request(request_id, admin)
+
+
+@router.post("/requests/{request_id}/image")
+def replace_request_image(
+    request_id: str,
+    image: UploadFile,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_not_under_maintenance),
+    _role_check: User = Depends(get_current_admin),
+):
+    """Replace the request's prescription image (admin-only).
+
+    The new image goes through the same MIME/size/magic-byte/sanitise
+    pipeline as the original patient upload. The old file is deleted
+    best-effort post-commit.
+    """
+    result = AdminOperationsService(db).replace_request_image(
+        request_id, admin, image
+    )
+    return _no_store(Response(content=json.dumps(result), media_type="application/json"))
+
+
+# ============================================================================
+# 7 bis. Live Operations Feed — SSE stream
 # ============================================================================
 
 SSE_KEEPALIVE_SECONDS = 15.0

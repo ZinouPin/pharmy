@@ -24,6 +24,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { I18nProvider } from "@/i18n";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
 import { AdminOperationsPage } from "@/pages/admin/operations";
 import { AdminOperationsRequestDetailPage } from "@/pages/admin/operations-detail";
@@ -281,14 +282,16 @@ function makeWrapper(
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   const Wrapper = ({ children }: { children: React.ReactNode }) => (
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[initialPath]}>
-        <Routes>
-          <Route path="/admin/operations" element={children} />
-          <Route path="/admin/operations/:requestId" element={<div data-testid="detail-stub" />} />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>
+    <I18nProvider>
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[initialPath]}>
+          <Routes>
+            <Route path="/admin/operations" element={children} />
+            <Route path="/admin/operations/:requestId" element={<div data-testid="detail-stub" />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </I18nProvider>
   );
   return { Wrapper, queryClient };
 }
@@ -625,13 +628,15 @@ function makeDetailWrapper(existingQueryClient?: QueryClient) {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   const Wrapper = ({ children }: { children: React.ReactNode }) => (
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={["/admin/operations/test-request-1"]}>
-        <Routes>
-          <Route path="/admin/operations/:requestId" element={children} />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>
+    <I18nProvider>
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/admin/operations/test-request-1"]}>
+          <Routes>
+            <Route path="/admin/operations/:requestId" element={children} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </I18nProvider>
   );
   return { Wrapper, queryClient };
 }

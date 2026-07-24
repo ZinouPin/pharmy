@@ -563,3 +563,300 @@ class TestRegression:
             "fulfilled_requests",
         ):
             assert k in body
+
+
+# ============================================================================
+# Admin delete request + replace image
+# ============================================================================
+
+
+class TestAdminDeleteRequest:
+    """Tests for the admin hard-delete + replace-image endpoints."""
+
+    def test_delete_impact_returns_counts(self, client, db_session):
+        from app.core.security import hash_password
+        from app.models.medication_request import MedicationRequest
+        from app.models.pharmacy_response import PharmacyResponse
+        from app.models.pharmacist_profile import PharmacistProfile
+        from app.models.user import User
+
+        token = _make_admin_token(client, db_session)
+
+        patient = User(
+            name="Patient",
+            phone="0900000002",
+            password_hash=hash_password("SuperSecret1"),
+            role="patient",
+            status="active",
+            token_version=0,
+        )
+        db_session.add(patient)
+        db_session.commit()
+        db_session.refresh(patient)
+
+        req = MedicationRequest(
+            patient_id=patient.id,
+            status="active",
+            request_type="prescription",
+            prescription_mode="full",
+            with_chifa=False,
+            wilaya_codes=",19,",
+            image_path="medication_requests/delete_test.jpg",
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+        )
+        db_session.add(req)
+        db_session.commit()
+        db_session.refresh(req)
+
+        r = client.get(
+            f"/admin/operations/requests/{req.id}/delete-impact",
+            headers=_bearer(token),
+        )
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["response_count"] == 0
+        assert body["file_to_delete"] == "medication_requests/delete_test.jpg"
+        assert body["status"] == "active"
+
+    def test_delete_impact_404_for_unknown(self, client, db_session):
+        token = _make_admin_token(client, db_session)
+        r = client.get(
+            f"/admin/operations/requests/{uuid.uuid4()}/delete-impact",
+            headers=_bearer(token),
+        )
+        assert r.status_code == 404
+
+    def test_delete_removes_request_and_cascades(self, client, db_session):
+        from app.core.security import hash_password
+        from app.models.medication_request import MedicationRequest
+        from app.models.pharmacy_response import PharmacyResponse
+        from app.models.user import User
+
+        token = _make_admin_token(client, db_session)
+
+        patient = User(
+            name="Patient",
+            phone="0900000003",
+            password_hash=hash_password("SuperSecret1"),
+            role="patient",
+            status="active",
+            token_version=0,
+        )
+        db_session.add(patient)
+        db_session.commit()
+        db_session.refresh(patient)
+
+        req = MedicationRequest(
+            patient_id=patient.id,
+            status="active",
+            request_type="prescription",
+            prescription_mode="full",
+            with_chifa=False,
+            wilaya_codes=",19,",
+            image_path="medication_requests/delete_test2.jpg",
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+        )
+        db_session.add(req)
+        db_session.commit()
+        db_session.refresh(req)
+
+        # Delete via the endpoint
+        r = client.delete(
+            f"/admin/operations/requests/{req.id}",
+            headers=_bearer(token),
+        )
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["message"] == "Request deleted"
+        assert body["deleted"]["response_count"] == 0
+
+        # Request row is gone
+        still = db_session.get(MedicationRequest, req.id)
+        assert still is None
+
+    def test_delete_404_for_unknown(self, client, db_session):
+        token = _make_admin_token(client, db_session)
+        r = client.delete(
+            f"/admin/operations/requests/{uuid.uuid4()}",
+            headers=_bearer(token),
+        )
+        assert r.status_code == 404
+
+    def test_delete_writes_audit_row(self, client, db_session):
+        from app.core.security import hash_password
+        from app.models.medication_request import MedicationRequest
+        from app.models.audit_log import AuditLog
+        from app.models.user import User
+
+        token = _make_admin_token(client, db_session)
+
+        patient = User(
+            name="Patient",
+            phone="0900000004",
+            password_hash=hash_password("SuperSecret1"),
+            role="patient",
+            status="active",
+            token_version=0,
+        )
+        db_session.add(patient)
+        db_session.commit()
+        db_session.refresh(patient)
+
+        req = MedicationRequest(
+            patient_id=patient.id,
+            status="active",
+            request_type="medication",
+            with_chifa=False,
+            wilaya_codes=",19,",
+            image_path="medication_requests/delete_test3.jpg",
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+        )
+        db_session.add(req)
+        db_session.commit()
+        db_session.refresh(req)
+
+        r = client.delete(
+            f"/admin/operations/requests/{req.id}",
+            headers=_bearer(token),
+        )
+        assert r.status_code == 200, r.text
+
+        # Audit row was written (committed as part of the request)
+        audit_rows = (
+            db_session.query(AuditLog)
+            .filter(
+                AuditLog.action == "request_deleted_by_admin",
+                AuditLog.entity_id == req.id,
+            )
+            .all()
+        )
+        assert len(audit_rows) >= 1
+
+    def test_delete_notifies_patient(self, client, db_session):
+        from app.core.security import hash_password
+        from app.models.medication_request import MedicationRequest
+        from app.models.notification import Notification
+        from app.models.user import User
+
+        token = _make_admin_token(client, db_session)
+
+        patient = User(
+            name="Patient",
+            phone="0900000005",
+            password_hash=hash_password("SuperSecret1"),
+            role="patient",
+            status="active",
+            token_version=0,
+        )
+        db_session.add(patient)
+        db_session.commit()
+        db_session.refresh(patient)
+
+        req = MedicationRequest(
+            patient_id=patient.id,
+            status="active",
+            request_type="prescription",
+            prescription_mode="full",
+            with_chifa=False,
+            wilaya_codes=",19,",
+            image_path="medication_requests/delete_test4.jpg",
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+        )
+        db_session.add(req)
+        db_session.commit()
+        db_session.refresh(req)
+
+        r = client.delete(
+            f"/admin/operations/requests/{req.id}",
+            headers=_bearer(token),
+        )
+        assert r.status_code == 200, r.text
+
+        # Patient received a notification about the deletion
+        notifs = (
+            db_session.query(Notification)
+            .filter(
+                Notification.user_id == patient.id,
+                Notification.type == "request_deleted_by_admin",
+            )
+            .all()
+        )
+        assert len(notifs) >= 1
+
+    def test_delete_rejects_anonymous(self, client, db_session):
+        r = client.delete(
+            f"/admin/operations/requests/{uuid.uuid4()}",
+        )
+        assert r.status_code in (401, 403)
+
+    def test_delete_impact_rejects_non_admin(self, client, db_session):
+        patient_token = _make_patient(client, db_session)
+        r = client.get(
+            f"/admin/operations/requests/{uuid.uuid4()}/delete-impact",
+            headers=_bearer(patient_token),
+        )
+        assert r.status_code == 403
+
+
+class TestAdminReplaceImage:
+    """Tests for the admin replace-image endpoint."""
+
+    def test_replace_image_rejects_unknown_id(self, client, db_session):
+        token = _make_admin_token(client, db_session)
+        r = client.post(
+            f"/admin/operations/requests/{uuid.uuid4()}/image",
+            headers=_bearer(token),
+            files={"image": ("test.jpg", b"fakedata", "image/jpeg")},
+        )
+        assert r.status_code == 404
+
+    def test_replace_image_rejects_non_image(self, client, db_session):
+        from app.core.security import hash_password
+        from app.models.medication_request import MedicationRequest
+        from app.models.user import User
+
+        token = _make_admin_token(client, db_session)
+
+        patient = User(
+            name="Patient",
+            phone="0900000006",
+            password_hash=hash_password("SuperSecret1"),
+            role="patient",
+            status="active",
+            token_version=0,
+        )
+        db_session.add(patient)
+        db_session.commit()
+        db_session.refresh(patient)
+
+        req = MedicationRequest(
+            patient_id=patient.id,
+            status="active",
+            request_type="prescription",
+            prescription_mode="full",
+            with_chifa=False,
+            wilaya_codes=",19,",
+            image_path="medication_requests/replace_test.jpg",
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+        )
+        db_session.add(req)
+        db_session.commit()
+        db_session.refresh(req)
+
+        # Send a non-image file — the save pipeline should reject it as 415
+        r = client.post(
+            f"/admin/operations/requests/{req.id}/image",
+            headers=_bearer(token),
+            files={"image": ("test.txt", b"not an image", "text/plain")},
+        )
+        # Should be rejected by the content-type validation
+        assert r.status_code in (415, 422), r.text
+
+    def test_replace_image_rejects_non_admin(self, client, db_session):
+        patient_token = _make_patient(client, db_session)
+        r = client.post(
+            f"/admin/operations/requests/{uuid.uuid4()}/image",
+            headers=_bearer(patient_token),
+            files={"image": ("test.jpg", b"fakedata", "image/jpeg")},
+        )
+        assert r.status_code == 403

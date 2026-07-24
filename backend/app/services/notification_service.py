@@ -36,6 +36,8 @@ TYPE_MANUAL_REVIEW_EXPIRED = "manual_review_expired"
 TYPE_COMPLIANCE_REVIEW_APPROVED = "compliance_review_approved"
 TYPE_COMPLIANCE_REVIEW_REJECTED = "compliance_review_rejected"
 TYPE_COMPLIANCE_REVIEW_EXPIRED = "compliance_review_expired"
+# Admin operations — request deleted by admin.
+TYPE_REQUEST_DELETED_BY_ADMIN = "request_deleted_by_admin"
 
 
 class NotificationService:

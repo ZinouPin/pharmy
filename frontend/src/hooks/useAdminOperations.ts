@@ -10,7 +10,7 @@
  *     in the page component (it needs lifecycle hooks + a query
  *     client to push events into the cache).
  */
-import { useQuery, type UseQueryOptions } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type UseQueryOptions } from "@tanstack/react-query";
 
 import {
   adminOperationsApi,
@@ -25,6 +25,8 @@ import type {
   AdminRequestDetail,
   AdminRequestListResponse,
   OperationsDashboardResponse,
+  RequestDeleteImpactRead,
+  RequestDeleteResponse,
   SystemHealthSnapshot,
   TopPharmaciesResponse,
 } from "@/types/domain";
@@ -152,5 +154,55 @@ export function useAdminOperationsHealth(
     refetchInterval: 10_000,
     placeholderData: (prev) => prev,
     ...options,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Mutations — admin delete request + replace image
+// ---------------------------------------------------------------------------
+
+export function useRequestDeleteImpact(
+  requestId: string | undefined,
+  options?: Omit<
+    UseQueryOptions<RequestDeleteImpactRead>,
+    "queryKey" | "queryFn" | "enabled"
+  >,
+) {
+  return useQuery<RequestDeleteImpactRead>({
+    queryKey: ["admin", "operations", "delete-impact", requestId],
+    queryFn: () => adminOperationsApi.deleteImpactRequest(requestId as string),
+    enabled: Boolean(requestId),
+    ...options,
+  });
+}
+
+export function useDeleteRequest() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (requestId: string) => adminOperationsApi.deleteRequest(requestId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: keys.admin.operations.all,
+        exact: false,
+      });
+    },
+  });
+}
+
+export function useReplaceRequestImage(requestId: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) =>
+      adminOperationsApi.replaceRequestImage(requestId as string, file),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: keys.admin.operations.all,
+        exact: false,
+      });
+      queryClient.invalidateQueries({
+        queryKey: keys.admin.operations.requestDetail(requestId ?? ""),
+        exact: true,
+      });
+    },
   });
 }

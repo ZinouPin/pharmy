@@ -11,8 +11,8 @@
  * a "Open in review" button when the request is in a review
  * status.
  */
-import { useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
   Bot,
@@ -26,26 +26,117 @@ import {
   MapPin,
   Pill,
   ShieldCheck,
+  Trash2,
   User,
   XCircle,
 } from "lucide-react";
 
 import { toHttpError } from "@/api";
-import { useAdminOperationsRequestDetail } from "@/hooks/useAdminOperations";
+import {
+  useAdminOperationsRequestDetail,
+  useDeleteRequest,
+  useReplaceRequestImage,
+} from "@/hooks/useAdminOperations";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
 import { formatDateTime, formatRelative } from "@/lib/time";
 import { cn } from "@/lib/cn";
+import { redactToBlob } from "@/lib/prescriptionRedaction";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { ErrorState } from "@/components/ui/error-state";
 import { PageHeader } from "@/components/layout/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
+import { RedactionEditor, type RedactionZone } from "@/components/patient/RedactionEditor";
+import { RequestDeleteDialog } from "@/features/admin/operations/request-delete-dialog";
+import { adminOperationsApi } from "@/api/adminOperations";
+import { useI18n } from "@/i18n";
 
 export function AdminOperationsRequestDetailPage() {
+  const { t } = useI18n();
+  const navigate = useNavigate();
   const { requestId } = useParams<{ requestId: string }>();
   const detailQuery = useAdminOperationsRequestDetail(requestId);
+  const deleteMutation = useDeleteRequest();
+  const replaceImageMutation = useReplaceRequestImage(requestId);
+
+  // --- Delete dialog ---
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+
+  // --- Redact-image flow ---
+  const [redactDialogOpen, setRedactDialogOpen] = useState(false);
+  const [redactZones, setRedactZones] = useState<RedactionZone[]>([]);
+  const [originalImgSize, setOriginalImgSize] = useState<{ w: number; h: number } | null>(null);
+  const [redactError, setRedactError] = useState<string | null>(null);
+  const [isRenderingForRedact, setIsRenderingForRedact] = useState(false);
+  const [imageVersion, setImageVersion] = useState(0);
+  const [redacted, setRedacted] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
+  // Build the image URL with cache-busting version for the redact flow.
+  const imagePath = requestId
+    ? `${adminOperationsApi.requestImageUrl(requestId)}${imageVersion > 0 ? `?v=${imageVersion}` : ""}`
+    : null;
+  const { url: imageUrl, loading: imageLoading, error: imageError, retry: imageRetry } =
+    useObjectUrl(imagePath);
+
+  // Load the original image dimensions for the redaction editor.
+  const openRedactEditor = useCallback(() => {
+    if (!imageUrl) return;
+    const img = new Image();
+    img.onload = () => {
+      setOriginalImgSize({ w: img.naturalWidth, h: img.naturalHeight });
+      setRedactDialogOpen(true);
+    };
+    img.onerror = () => {
+      setRedactError("Failed to load the original image.");
+    };
+    img.src = imageUrl;
+  }, [imageUrl]);
+
+  const onRedactConfirm = useCallback(async () => {
+    if (!imageUrl || !originalImgSize || redactZones.length === 0) return;
+    setIsRenderingForRedact(true);
+    setRedactError(null);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("Failed to load image for redaction."));
+        el.src = imageUrl;
+      });
+      const result = await redactToBlob(img, redactZones);
+      if (!result) {
+        setRedactError("Failed to render the redacted image.");
+        setIsRenderingForRedact(false);
+        return;
+      }
+      const file = new File(
+        [result.blob],
+        `prescription-redacted.${result.mime === "image/png" ? "png" : "jpg"}`,
+        { type: result.mime },
+      );
+      replaceImageMutation.mutate(file, {
+        onSuccess: () => {
+          setRedactDialogOpen(false);
+          setRedacted(true);
+          setRedactZones([]);
+          setOriginalImgSize(null);
+          setIsRenderingForRedact(false);
+          setImageVersion((v) => v + 1);
+        },
+        onError: (err) => {
+          setRedactError(err?.message ?? "Failed to replace the image.");
+          setIsRenderingForRedact(false);
+        },
+      });
+    } catch {
+      setRedactError("Failed to render the redacted image.");
+      setIsRenderingForRedact(false);
+    }
+  }, [imageUrl, originalImgSize, redactZones, replaceImageMutation]);
 
   if (detailQuery.isLoading) {
     return <DetailSkeleton />;
@@ -81,6 +172,18 @@ export function AdminOperationsRequestDetailPage() {
     detail.status === "compliance_review_pending";
   const showManualLink = detail.status === "pending_manual_review";
 
+  const handleDeleteConfirm = () => {
+    if (!requestId) return;
+    void deleteMutation.mutateAsync(requestId).then(() => {
+      setShowDeleteDialog(false);
+      navigate("/admin/operations");
+    });
+  };
+
+  const handleDeleteClick = () => {
+    setShowDeleteDialog(true);
+  };
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -94,6 +197,15 @@ export function AdminOperationsRequestDetailPage() {
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={detail.status} />
             <TypeBadge type={detail.request_type} />
+            <Button
+              variant="danger"
+              size="sm"
+              disabled={deleteMutation.isPending}
+              onClick={handleDeleteClick}
+              leftIcon={<Trash2 className="h-4 w-4" aria-hidden />}
+            >
+              Delete
+            </Button>
             {showComplianceLink ? (
               <Button asChild size="sm">
                 <Link to={`/admin/compliance-reviews/${detail.id}`}>
@@ -160,10 +272,28 @@ export function AdminOperationsRequestDetailPage() {
         {/* Image card */}
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle>Prescription image</CardTitle>
+            <div className="flex items-center justify-between">
+              <CardTitle>Prescription image</CardTitle>
+              {imageUrl ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={openRedactEditor}
+                  disabled={replaceImageMutation.isPending}
+                >
+                  Replace image
+                </Button>
+              ) : null}
+            </div>
           </CardHeader>
           <CardContent>
-            <RequestImage imagePath={`/admin/operations/requests/${detail.id}/image`} />
+            <RequestImage
+              imagePath={imagePath}
+              imageUrl={imageUrl}
+              imageLoading={imageLoading}
+              imageError={imageError}
+              imageRetry={imageRetry}
+            />
           </CardContent>
         </Card>
       </div>
@@ -314,6 +444,46 @@ export function AdminOperationsRequestDetailPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Delete confirmation dialog */}
+      {requestId ? (
+        <RequestDeleteDialog
+          requestId={requestId}
+          open={showDeleteDialog}
+          onOpenChange={setShowDeleteDialog}
+          onConfirm={handleDeleteConfirm}
+          loading={deleteMutation.isPending}
+        />
+      ) : null}
+
+      {/* Redact-image dialog (full-screen overlay) */}
+      {originalImgSize && imageUrl ? (
+        <Dialog open={redactDialogOpen} onOpenChange={setRedactDialogOpen}>
+          <DialogContent
+            className="max-w-[95vw]"
+            title="Replace image"
+            description="Draw redaction zones on the image below, then confirm to replace the original."
+          >
+            <RedactionEditor
+              imageUrl={imageUrl}
+              imgW={originalImgSize.w}
+              imgH={originalImgSize.h}
+              zones={redactZones}
+              onChange={setRedactZones}
+              onConfirm={onRedactConfirm}
+              onRetake={() => { setRedactDialogOpen(false); setRedactZones([]); setOriginalImgSize(null); }}
+              rendering={isRenderingForRedact}
+            />
+            {redactError ? (
+              <p className="px-4 pb-4 text-sm text-danger">{redactError}</p>
+            ) : null}
+          </DialogContent>
+        </Dialog>
+      ) : null}
+
+      {redacted ? (
+        <p className="text-sm text-success">Image replaced successfully.</p>
+      ) : null}
     </div>
   );
 }
@@ -381,11 +551,25 @@ function InfoRow({
   );
 }
 
-function RequestImage({ imagePath }: { imagePath: string }) {
+function RequestImage({
+  imagePath,
+  imageUrl,
+  imageLoading,
+  imageError,
+  imageRetry,
+}: {
+  imagePath: string | null;
+  imageUrl: string | undefined;
+  imageLoading: boolean;
+  imageError: boolean;
+  imageRetry: () => void;
+}) {
   const obj = useObjectUrl(imagePath);
-  const [error, setError] = useState(false);
+  const loading = imageLoading || obj.loading;
+  const error = imageError || obj.error;
+  const [imgError, setImgError] = useState(false);
 
-  if (obj.loading) {
+  if (loading) {
     return (
       <div className="flex h-48 items-center justify-center text-sm text-muted-foreground">
         <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
@@ -393,21 +577,26 @@ function RequestImage({ imagePath }: { imagePath: string }) {
       </div>
     );
   }
-  if (obj.error || error || !obj.url) {
+  if (error || imgError || !imageUrl) {
     return (
       <div className="flex h-48 flex-col items-center justify-center gap-1 text-sm text-muted-foreground">
         <ImageIcon className="h-5 w-5 opacity-40" aria-hidden />
         <span>Image not available (file may have been auto-purged).</span>
+        {imageRetry ? (
+          <Button variant="outline" size="sm" onClick={imageRetry} className="mt-2">
+            Retry
+          </Button>
+        ) : null}
       </div>
     );
   }
   return (
     <div className="overflow-hidden rounded-md border border-border bg-muted/20">
       <img
-        src={obj.url}
+        src={imageUrl}
         alt="Request"
         className="mx-auto max-h-[500px] object-contain"
-        onError={() => setError(true)}
+        onError={() => setImgError(true)}
       />
     </div>
   );

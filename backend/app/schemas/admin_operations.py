@@ -35,6 +35,8 @@ AdminEventKind = Literal[
     "request_expired",
     "pharmacist_approved",
     "pharmacist_rejected",
+    "request_deleted_by_admin",
+    "image_replaced_by_admin",
 ]
 
 
@@ -359,6 +361,40 @@ class AdminRequestDetail(BaseModel):
     # Related rows
     responses: list[AdminResponseSummary]
     timeline: list[AdminTimelineEntry]
+
+
+# --- Admin delete-impact + delete-response ---------------------------------
+
+
+class RequestDeleteImpactRead(BaseModel):
+    """Preflight impact summary before an admin deletes a medication request.
+
+    Returned by ``GET /admin/operations/requests/{id}/delete-impact`` so the
+    admin can see what will be removed before confirming.
+    """
+
+    request_id: uuid.UUID
+    status: str
+    request_type: Literal["prescription", "medication"]
+    expires_at: datetime
+    response_count: int
+    file_to_delete: str | None
+
+
+class RequestDeleteResponse(BaseModel):
+    """Confirmation after an admin hard-deletes a request.
+
+    Counts mirror the pre-delete impact so the admin can reconcile.
+    """
+
+    message: str
+    request_id: uuid.UUID
+    deleted: "RequestDeletedCounts"
+
+
+class RequestDeletedCounts(BaseModel):
+    response_count: int
+    file_deleted: bool
 
 
 # --- Filters --------------------------------------------------------------

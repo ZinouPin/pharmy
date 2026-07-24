@@ -12,6 +12,8 @@ import type {
   AdminRequestListResponse,
   OperationsDashboardResponse,
   OperationsSort,
+  RequestDeleteImpactRead,
+  RequestDeleteResponse,
   SystemHealthSnapshot,
   TopPharmaciesResponse,
   TopPharmaciesSortBy,
@@ -135,6 +137,31 @@ export const adminOperationsApi = {
     return http<SystemHealthSnapshot>({
       method: "GET",
       url: "/admin/operations/health",
+    });
+  },
+
+  deleteImpactRequest(requestId: string): Promise<RequestDeleteImpactRead> {
+    return http<RequestDeleteImpactRead>({
+      method: "GET",
+      url: `/admin/operations/requests/${requestId}/delete-impact`,
+    });
+  },
+
+  deleteRequest(requestId: string): Promise<RequestDeleteResponse> {
+    return http<RequestDeleteResponse>({
+      method: "DELETE",
+      url: `/admin/operations/requests/${requestId}`,
+    });
+  },
+
+  replaceRequestImage(requestId: string, file: File): Promise<{ message: string; image_path: string }> {
+    const formData = new FormData();
+    formData.append("image", file);
+    return http<{ message: string; image_path: string }>({
+      method: "POST",
+      url: `/admin/operations/requests/${requestId}/image`,
+      data: formData,
+      headers: { "Content-Type": "multipart/form-data" },
     });
   },
 

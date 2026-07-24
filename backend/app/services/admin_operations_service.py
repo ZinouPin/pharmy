@@ -29,12 +29,13 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Iterable
 
+from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import case, exists, func, select
 from sqlalchemy.orm import Session
 
 from app.core.admin_events import AdminEventEnvelope, admin_bus
 from app.core.algeria import csv_to_codes
-from app.services.cache_service import KEY_OPS_DASHBOARD, cache
+from app.services.cache_service import KEY_DASHBOARD_STATS, KEY_OPS_DASHBOARD, cache
 from app.core.metrics import REGISTRY
 from app.models.audit_log import AuditLog
 from app.models.medication_request import MedicationRequest
@@ -58,6 +59,9 @@ from app.schemas.admin_operations import (
     AdminResponseSummary,
     AdminTimelineEntry,
     AiAnalytics,
+    RequestDeleteImpactRead,
+    RequestDeleteResponse,
+    RequestDeletedCounts,
     DailyTrendPoint,
     HealthCard,
     HealthStatus,
@@ -104,6 +108,8 @@ AUDIT_ACTION_TO_KIND: dict[str, AdminEventKind] = {
     "response_submitted": "pharmacist_response_yes",  # refined by response_status at materialise time
     "acceptance_cancelled_by_pharmacist": "request_cancelled",
     "requests_expired_batch": "request_expired",
+    "request_deleted_by_admin": "request_deleted_by_admin",
+    "image_replaced_by_admin": "image_replaced_by_admin",
 }
 
 EVENT_TITLE_BY_KIND: dict[AdminEventKind, str] = {
@@ -126,6 +132,8 @@ EVENT_TITLE_BY_KIND: dict[AdminEventKind, str] = {
     "request_expired": "Request expired",
     "pharmacist_approved": "Pharmacist approved",
     "pharmacist_rejected": "Pharmacist registration rejected",
+    "request_deleted_by_admin": "Request deleted by admin",
+    "image_replaced_by_admin": "Request image replaced",
 }
 
 
@@ -700,6 +708,215 @@ class AdminOperationsService:
         except Exception:  # noqa: BLE001
             pass
         return snapshot
+
+    # ------------------------------------------------------------------
+    # 7. Admin delete request (hard-delete)
+    # ------------------------------------------------------------------
+
+    def get_request_delete_impact(
+        self, request_id: str
+    ) -> RequestDeleteImpactRead | None:
+        """Preflight impact before an admin hard-deletes a request.
+
+        Returns ``None`` when the request does not exist (the router
+        will surface a 404). The delete method's auth is the admin
+        guard on the endpoint; we return every piece of data the
+        frontend needs to render the confirm dialog.
+        """
+        request = self.request_repo.get_by_id(request_id)
+        if request is None:
+            return None
+        response_count = (
+            self.db.query(func.count(PharmacyResponse.id))
+            .filter(PharmacyResponse.request_id == request.id)
+            .scalar()
+            or 0
+        )
+        return RequestDeleteImpactRead(
+            request_id=request.id,
+            status=request.status,
+            request_type=request.request_type,  # type: ignore[arg-type]
+            expires_at=request.expires_at,
+            response_count=response_count,
+            file_to_delete=request.image_path,
+        )
+
+    def delete_request(
+        self, request_id: str, actor: User
+    ) -> RequestDeleteResponse:
+        """Admin hard-delete a medication request. No status guard —
+        admins can delete requests in any state.
+
+        Pattern follows ``AdminService.delete_user``: audit row written
+        BEFORE the row is removed (savepoint-protected), on-disk file
+        removed best-effort, cache invalidated.
+        """
+        request = self.request_repo.get_by_id(request_id)
+        if request is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Medication request not found.",
+            )
+
+        # 1. Snapshot impact (the cascade will wipe the rows).
+        impact = self.get_request_delete_impact(request_id)
+        assert impact is not None  # guaranteed by the existence check above
+
+        # 2. Notify the patient BEFORE the row is gone so the notification
+        #    row persists through the CASCADE.
+        try:
+            from app.services.notification_service import (
+                TYPE_REQUEST_DELETED_BY_ADMIN,
+                NotificationService,
+            )
+
+            NotificationService(self.db).notify_user(
+                user_id=str(request.patient_id),
+                type_=TYPE_REQUEST_DELETED_BY_ADMIN,
+                title="Request deleted",
+                message=(
+                    "Your medication request has been deleted by an admin. "
+                    "Contact support if you have questions."
+                ),
+            )
+        except Exception:  # noqa: BLE001
+            # Best-effort: the deletion itself must not be blocked by a
+            # notification failure.
+            logger.warning(
+                "delete_request: failed to notify patient %s", request.patient_id
+            )
+
+        # 3. Best-effort image deletion.
+        file_deleted = False
+        if request.image_path:
+            try:
+                from app.core.storage import get_storage
+
+                get_storage().delete(request.image_path)
+                file_deleted = True
+            except Exception:  # noqa: BLE001
+                pass
+
+        # 4. Write audit BEFORE delete + publish to admin bus.
+        from app.services.audit_log_service import AuditLogService
+
+        ENTITY_MEDICATION_REQUEST = "medication_request"
+        AuditLogService(self.db).log_action_and_publish(
+            action="request_deleted_by_admin",
+            entity_type=ENTITY_MEDICATION_REQUEST,
+            actor_user_id=actor.id,
+            entity_id=request.id,
+            details=(
+                f"Request deleted by admin. "
+                f"Cascaded: {impact.response_count} responses, "
+                f"{'image file' if file_deleted else 'no file'}."
+            ),
+        )
+
+        # 5. CASCADE: remove responses then the request row.
+        self.response_repo.delete_for_request(request.id)
+        self.request_repo.delete(request)
+        self.db.flush()
+
+        # 6. Invalidate caches.
+        try:
+            from app.services.cache_service import cache as _cache
+
+            _cache.delete(KEY_DASHBOARD_STATS)
+            _cache.delete(KEY_OPS_DASHBOARD)
+        except Exception:  # noqa: BLE001
+            pass
+
+        # 7. Commit. Single transaction for DB writes; file I/O is
+        #    best-effort pre-commit.
+        self.db.commit()
+
+        return RequestDeleteResponse(
+            message="Request deleted",
+            request_id=request.id,
+            deleted=RequestDeletedCounts(
+                response_count=impact.response_count,
+                file_deleted=file_deleted,
+            ),
+        )
+
+    # ------------------------------------------------------------------
+    # 8. Admin replace request image
+    # ------------------------------------------------------------------
+
+    def replace_request_image(
+        self, request_id: str, actor: User, new_image: UploadFile
+    ) -> dict:
+        """Replace the request's prescription image with a new upload.
+
+        Mirrors ``ManualReviewService.redact`` exactly:
+        save new image → swap ``image_path`` → flush → audit →
+        commit → best-effort delete old file. No status guard —
+        admins can replace the image on any request.
+        """
+        request = self.request_repo.get_by_id(request_id)
+        if request is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Medication request not found.",
+            )
+
+        from app.services.manual_review_service import _save_image_passthrough
+
+        old_path = request.image_path
+
+        # 1. Save the new image (full MIME/size/magic-byte/sanitise
+        #    pipeline from medication_request_service._save_image).
+        try:
+            new_path = _save_image_passthrough(self.db, new_image)
+        except HTTPException:
+            # Re-raise FastAPI-native exceptions (415, 413, 422) so the
+            # router's error handler surfaces them properly.
+            raise
+        except Exception as exc:
+            logger.error("replace_request_image: save failed: %s", exc)
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to save the replacement image.",
+            )
+
+        # 2. Swap the path.
+        request.image_path = new_path
+        self.db.flush()
+
+        # 3. Audit + publish.
+        from app.services.audit_log_service import AuditLogService
+
+        ENTITY_MEDICATION_REQUEST = "medication_request"
+        AuditLogService(self.db).log_action_and_publish(
+            action="image_replaced_by_admin",
+            entity_type=ENTITY_MEDICATION_REQUEST,
+            actor_user_id=actor.id,
+            entity_id=request.id,
+            details="Admin replaced the request image. The original file was deleted.",
+        )
+
+        # 4. Invalidate caches.
+        try:
+            from app.services.cache_service import cache as _cache
+
+            _cache.delete(KEY_OPS_DASHBOARD)
+        except Exception:  # noqa: BLE001
+            pass
+
+        # 5. Commit.
+        self.db.commit()
+
+        # 6. Best-effort delete the old file post-commit.
+        if old_path:
+            try:
+                from app.core.storage import get_storage
+
+                get_storage().delete(old_path)
+            except Exception:  # noqa: BLE001
+                pass
+
+        return {"message": "Image replaced", "image_path": new_path}
 
     # ------------------------------------------------------------------
     # helpers — aggregations

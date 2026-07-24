@@ -320,7 +320,9 @@ export type AdminEventKind =
   | "request_cancelled"
   | "request_expired"
   | "pharmacist_approved"
-  | "pharmacist_rejected";
+  | "pharmacist_rejected"
+  | "request_deleted_by_admin"
+  | "image_replaced_by_admin";
 
 export interface OperationsKpis {
   total_prescription_requests: number;
@@ -506,6 +508,24 @@ export interface AdminRequestDetail {
   fanned_out_to_count: number;
   responses: AdminResponseSummary[];
   timeline: AdminTimelineEntry[];
+}
+
+export interface RequestDeleteImpactRead {
+  request_id: string;
+  status: string;
+  request_type: "prescription" | "medication";
+  expires_at: string;
+  response_count: number;
+  file_to_delete: string | null;
+}
+
+export interface RequestDeleteResponse {
+  message: string;
+  request_id: string;
+  deleted: {
+    response_count: number;
+    file_deleted: boolean;
+  };
 }
 
 export interface OperationsDashboardResponse {
