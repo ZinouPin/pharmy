@@ -78,24 +78,18 @@ export function AppShell({ navRole: role, size = "lg", children }: AppShellProps
         {/* Page content */}
         <main
           id="main-content"
-          className={cn(
-            "flex-1 pb-24 pt-4 lg:pb-8",
-            (role === "patient" || role === "pharmacist") && "relative",
-          )}
+          className="flex-1 pb-24 pt-4 lg:pb-8"
           tabIndex={-1}
+          style={(role === "patient" || role === "pharmacist")
+            ? {
+                backgroundImage: `linear-gradient(rgba(255,255,255,0.5), rgba(255,255,255,0.5)), url('/${role === "patient" ? "patient-bg" : "pharmacist-bg"}.png')`,
+                backgroundSize: "cover",
+                backgroundPosition: "center",
+                backgroundAttachment: "fixed",
+                backgroundRepeat: "no-repeat",
+              }
+            : undefined}
         >
-          {/* Subtle background image per role */}
-          {role === "patient" ? (
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-0 bg-[url('/patient-bg.png')] bg-fixed bg-cover bg-center opacity-[0.06]"
-            />
-          ) : role === "pharmacist" ? (
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-0 bg-[url('/pharmacist-bg.png')] bg-fixed bg-cover bg-center opacity-[0.06]"
-            />
-          ) : null}
           <Container size={size} className="focus:outline-none">
             {children ?? <Outlet />}
           </Container>
