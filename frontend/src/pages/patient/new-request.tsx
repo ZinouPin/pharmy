@@ -32,7 +32,7 @@ export function PatientNewRequestPage() {
           </Button>
         }
       />
-      <Container size="md" className="px-0">
+      <Container size="xl" className="px-0">
         <Card>
           <CardContent className="p-5 sm:p-6">
             <CreateRequestForm

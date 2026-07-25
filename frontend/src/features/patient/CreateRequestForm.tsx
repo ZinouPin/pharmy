@@ -3,7 +3,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, FileText, Loader2, Pill, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, FileText, Loader2, Pill, X } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
@@ -118,6 +118,9 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
   const [requestType, setRequestType] = useState<"prescription" | "medication">(
     "prescription",
   );
+  // Step — whether the patient is still choosing the request type (cards)
+  // or filling out the form for the chosen type.
+  const [step, setStep] = useState<"choose" | "form">("choose");
 
   const {
     register,
@@ -331,67 +334,73 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
         </div>
       ) : null}
 
-      {/* Top-level request type tab strip (prescription vs medication).
-          When the patient switches tabs the underlying form state is reset
-          to avoid leaking a half-filled medication file into the prescription
-          dropzone (and vice versa). The prescription tab below is the
-          exact, byte-for-byte existing form; the medication tab is a
-          dedicated, simpler sub-form (see MedicationFields below). */}
-      <fieldset className="flex flex-col gap-2">
-        <legend className="text-sm font-medium text-foreground">
-          {t("patient.newRequest.typeLabel")}
-        </legend>
-        <div
-          role="radiogroup"
-          aria-label={t("patient.newRequest.typeLabel")}
-          className="flex w-full gap-1 rounded-lg border border-border bg-card p-1"
-        >
-          {(["prescription", "medication"] as const).map((value) => {
-            const selected = requestType === value;
-            return (
+      {/* Card picker — shown first so the patient chooses either a
+          Prescription or Medication request before seeing the form. */}
+      {step === "choose" ? (
+        <fieldset className="flex flex-col gap-5">
+          <legend className="text-base font-semibold text-foreground">
+            {t("patient.newRequest.chooseTypeTitle")}
+          </legend>
+          <p className="text-sm text-muted-foreground">
+            {t("patient.newRequest.chooseTypeHint")}
+          </p>
+          <div
+            role="radiogroup"
+            aria-label={t("patient.newRequest.chooseTypeTitle")}
+            className="mt-2 grid grid-cols-1 gap-6 sm:grid-cols-2"
+          >
+            {(["prescription", "medication"] as const).map((value) => (
               <button
                 key={value}
                 type="button"
                 role="radio"
-                aria-checked={selected}
+                aria-checked={false}
                 onClick={() => {
                   setRequestType(value);
-                  // Clear the form state so a half-typed description / wilaya
-                  // in the previous tab never leaks into the new one. The
-                  // submit handler reads `requestType` so the new tab is
-                  // authoritative for the next post.
-                  setValue("image", null, { shouldValidate: false });
-                  setPickedOriginal(null);
-                  redaction.reset();
-                  needsManualReviewRef.current = false;
-                  setServerError(null);
-                  // The Medication tab does not show a Carte Chifa picker.
-                  // Reset the field so a previous Prescription-tab selection
-                  // (with or without) never silently carries over; the
-                  // submit handler will set with_chifa=false for medication.
-                  setValue("with_chifa", undefined, { shouldValidate: false });
+                  setStep("form");
                 }}
                 className={cn(
-                  "flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium transition-colors",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  selected
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                  "group rounded-card border border-border bg-card text-left shadow-sm transition-all duration-normal ease-standard",
+                  "hover:shadow-lg hover:border-primary/50",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                 )}
               >
-                {value === "prescription" ? (
-                  <FileText className="h-4 w-4" aria-hidden />
-                ) : (
-                  <Pill className="h-4 w-4" aria-hidden />
-                )}
-                {value === "prescription"
-                  ? t("patient.newRequest.typePrescription")
-                  : t("patient.newRequest.typeMedication")}
+                <div className="flex flex-col gap-4 p-8">
+                  <span className="flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    {value === "prescription" ? (
+                      <FileText className="h-8 w-8" aria-hidden />
+                    ) : (
+                      <Pill className="h-8 w-8" aria-hidden />
+                    )}
+                  </span>
+                  <div className="flex flex-col gap-1.5">
+                    <h3 className="text-xl font-semibold">
+                      {value === "prescription"
+                        ? t("patient.newRequest.cardPrescriptionTitle")
+                        : t("patient.newRequest.cardMedicationTitle")}
+                    </h3>
+                    <p className="text-base text-muted-foreground">
+                      {value === "prescription"
+                        ? t("patient.newRequest.cardPrescriptionBody")
+                        : t("patient.newRequest.cardMedicationBody")}
+                    </p>
+                  </div>
+                </div>
               </button>
-            );
-          })}
-        </div>
-      </fieldset>
+            ))}
+          </div>
+        </fieldset>
+      ) : (
+        <>
+          {/* Ghost button to go back to the card picker */}
+          <button
+            type="button"
+            onClick={() => setStep("choose")}
+            className="inline-flex items-center gap-1 text-sm text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden />
+            {t("patient.newRequest.changeType")}
+          </button>
 
       {requestType === "prescription" ? (
         <>
@@ -630,6 +639,8 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
               : t("patient.newRequest.submit")}
         </Button>
       </div>
+        </>
+      )}
     </form>
   );
 }

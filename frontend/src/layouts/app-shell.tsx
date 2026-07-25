@@ -82,7 +82,7 @@ export function AppShell({ navRole: role, size = "lg", children }: AppShellProps
           tabIndex={-1}
           style={(role === "patient" || role === "pharmacist")
             ? {
-                backgroundImage: `linear-gradient(rgba(255,255,255,0.5), rgba(255,255,255,0.5)), url('/${role === "patient" ? "patient-bg" : "pharmacist-bg"}.png')`,
+                backgroundImage: `linear-gradient(rgba(255,255,255,0.2), rgba(255,255,255,0.2)), url('/${role === "patient" ? "patient-bg" : "pharmacist-bg"}.png')`,
                 backgroundSize: "cover",
                 backgroundPosition: "center",
                 backgroundAttachment: "fixed",

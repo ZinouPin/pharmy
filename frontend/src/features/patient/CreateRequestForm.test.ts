@@ -1,13 +1,89 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import React from "react";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { createRequestSchema, PROCESSING_MESSAGES } from "@/features/patient/CreateRequestForm";
+import { createRequestSchema, PROCESSING_MESSAGES, CreateRequestForm } from "@/features/patient/CreateRequestForm";
 import { MAX_IMAGE_BYTES } from "@/lib/imageValidation";
-
+import { I18nProvider } from "@/i18n";
 import { dictionary as en } from "@/i18n/locales/en";
 
 function png(name = "rx.png", size = 1024): File {
   return new File([new Uint8Array(size)], name, { type: "image/png" });
 }
+
+// ---------- CreateRequestForm component test mocks ----------
+
+const mockNavigate = vi.fn();
+vi.mock("react-router-dom", () => ({
+  useNavigate: () => mockNavigate,
+}));
+
+const mockMutateAsync = vi.fn().mockResolvedValue({ id: "new-req-1" });
+const mockCancel = vi.fn();
+vi.mock("@/hooks/usePatientRequests", () => ({
+  useCreateRequest: () => ({
+    mutateAsync: mockMutateAsync,
+    cancel: mockCancel,
+  }),
+}));
+
+const mockRedact = vi.fn();
+const mockReset = vi.fn();
+const mockSetZones = vi.fn();
+const mockConfirm = vi.fn();
+vi.mock("@/hooks/useRedactPrescription", () => ({
+  useRedactPrescription: () => ({
+    status: "idle",
+    progress: 0,
+    originalUrl: null,
+    imgW: 0,
+    imgH: 0,
+    zones: [],
+    error: null,
+    redact: mockRedact,
+    setZones: mockSetZones,
+    confirm: mockConfirm,
+    reset: mockReset,
+  }),
+}));
+
+vi.mock("@/auth", () => ({
+  useAuth: () => ({ role: "patient", status: "approved" }),
+}));
+
+vi.mock("@/hooks/useProfile", () => ({
+  usePatientProfile: () => ({ data: null }),
+}));
+
+vi.mock("@/components/ui/wilaya-multi-select", () => ({
+  WilayaMultiSelect: () => React.createElement("div", { "data-testid": "wilaya-multi-select" }),
+}));
+
+// ---------- Helpers ----------
+
+function makeWrapper() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return function Wrapper({ children }: { children: React.ReactNode }) {
+    return React.createElement(
+      QueryClientProvider,
+      { client: qc },
+      React.createElement(I18nProvider, null, children),
+    );
+  };
+}
+
+function t(key: string): string {
+  const parts = key.split(".");
+  let value: unknown = en;
+  for (const part of parts) {
+    value = (value as Record<string, unknown>)[part];
+  }
+  return value as string;
+}
+
+// ---------- Schema tests (original) ----------
 
 describe("createRequestSchema (F3.2 validation)", () => {
   it("fails when the image is missing", () => {
@@ -95,7 +171,6 @@ describe("PROCESSING_MESSAGES (server AI phase UX)", () => {
 
   it("every processing key exists in the English locale", () => {
     for (const key of PROCESSING_MESSAGES) {
-      // Navigate the nested path, e.g. "patient.newRequest.processing.aiAnalyzing"
       const parts = key.split(".");
       let value: unknown = en;
       for (const part of parts) {
@@ -111,5 +186,62 @@ describe("PROCESSING_MESSAGES (server AI phase UX)", () => {
     const processing = hint.processing as Record<string, unknown>;
     expect(processing.hint).toBeTypeOf("string");
     expect((processing.hint as string).length).toBeGreaterThan(0);
+  });
+});
+
+// ---------- Card picker component tests ----------
+
+describe("CreateRequestForm — card picker", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("renders two choice cards with no form fields", () => {
+    render(React.createElement(CreateRequestForm), { wrapper: makeWrapper() });
+
+    expect(screen.getByText(t("patient.newRequest.cardPrescriptionTitle"))).toBeInTheDocument();
+    expect(screen.getByText(t("patient.newRequest.cardMedicationTitle"))).toBeInTheDocument();
+    expect(screen.getByText(t("patient.newRequest.chooseTypeTitle"))).toBeInTheDocument();
+
+    expect(screen.queryByText(t("patient.newRequest.wilayaLabel"))).not.toBeInTheDocument();
+    expect(screen.queryByText(t("patient.newRequest.submit"))).not.toBeInTheDocument();
+  });
+
+  it("clicking Prescription card reveals the prescription form", async () => {
+    const user = userEvent.setup();
+    render(React.createElement(CreateRequestForm), { wrapper: makeWrapper() });
+
+    await user.click(screen.getByText(t("patient.newRequest.cardPrescriptionTitle")));
+
+    expect(screen.getByText(t("patient.newRequest.chifaLabel"))).toBeInTheDocument();
+    expect(screen.getByText(t("patient.newRequest.modeLabel"))).toBeInTheDocument();
+    expect(screen.getByText(t("patient.newRequest.submit"))).toBeInTheDocument();
+
+    expect(screen.queryByText(t("patient.newRequest.medicationDescriptionLabel"))).not.toBeInTheDocument();
+  });
+
+  it("clicking Medication card reveals the medication form", async () => {
+    const user = userEvent.setup();
+    render(React.createElement(CreateRequestForm), { wrapper: makeWrapper() });
+
+    await user.click(screen.getByText(t("patient.newRequest.cardMedicationTitle")));
+
+    expect(screen.getByText(t("patient.newRequest.medicationDescriptionLabel"))).toBeInTheDocument();
+    expect(screen.queryByText(t("patient.newRequest.chifaLabel"))).not.toBeInTheDocument();
+    expect(screen.getByText(t("patient.newRequest.submit"))).toBeInTheDocument();
+  });
+
+  it("Change type button returns to the card picker", async () => {
+    const user = userEvent.setup();
+    render(React.createElement(CreateRequestForm), { wrapper: makeWrapper() });
+
+    await user.click(screen.getByText(t("patient.newRequest.cardMedicationTitle")));
+    expect(screen.getByText(t("patient.newRequest.changeType"))).toBeInTheDocument();
+
+    await user.click(screen.getByText(t("patient.newRequest.changeType")));
+
+    expect(screen.getByText(t("patient.newRequest.cardPrescriptionTitle"))).toBeInTheDocument();
+    expect(screen.getByText(t("patient.newRequest.cardMedicationTitle"))).toBeInTheDocument();
+    expect(screen.queryByText(t("patient.newRequest.submit"))).not.toBeInTheDocument();
   });
 });
