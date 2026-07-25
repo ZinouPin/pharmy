@@ -32,6 +32,18 @@ export function InstallPromptBridge() {
         });
       } else if (ios) {
         setIosOpen(true);
+      } else if (mobile) {
+        // Fallback for Android browsers that don't support
+        // beforeinstallprompt (Firefox, Samsung Internet, etc.)
+        // or where Chrome fired the event before React mounted.
+        toast(t("pwa.install.fallbackTitle"), {
+          description: t("pwa.install.fallbackDescription"),
+          duration: 12000,
+          cancel: {
+            label: t("pwa.install.fallbackClose"),
+            onClick: () => { dismissForever(); },
+          },
+        });
       }
     }, 4000);
 

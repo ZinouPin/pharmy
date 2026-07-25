@@ -164,4 +164,26 @@ describe("InstallPromptBridge", () => {
 
     expect(mockDismissForever).toHaveBeenCalledTimes(1);
   });
+
+  it("shows a fallback toast for mobile users without beforeinstallprompt or iOS", () => {
+    mockHookState.mobile = true;
+    mockHookState.ios = false;
+    mockHookState.canInstall = false;
+    renderWithI18n(<InstallPromptBridge />);
+
+    vi.advanceTimersByTime(3000);
+    expect(mockToast).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(2000);
+    expect(mockToast).toHaveBeenCalledTimes(1);
+
+    // Fallback toast has no action button, only a cancel (dismiss) button.
+    const [, options] = mockToast.mock.calls[0];
+    expect(options.cancel).toBeDefined();
+    expect(typeof options.cancel.label).toBe("string");
+    expect(options.action).toBeUndefined();
+
+    options.cancel.onClick();
+    expect(mockDismissForever).toHaveBeenCalledTimes(1);
+  });
 });

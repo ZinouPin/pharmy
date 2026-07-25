@@ -4,6 +4,17 @@ const DISMISSED_KEY = "pharmy.pwa-install.dismissed.v1";
 
 type Outcome = "accepted" | "dismissed" | "unavailable";
 
+// Module-level capture of the beforeinstallprompt event so it's never missed
+// due to React mount timing. Chrome fires this event early — before the
+// component tree is hydrated — and it only fires once per page load.
+let _deferredPrompt: BeforeInstallPromptEvent | null = null;
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    _deferredPrompt = e;
+  });
+}
+
 function lsGet(key: string): string | null {
   try {
     return localStorage.getItem(key);
@@ -39,13 +50,19 @@ function isStandaloneMode(): boolean {
 }
 
 export function useInstallPrompt() {
-  const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
-  const deferredRef = useRef<BeforeInstallPromptEvent | null>(null);
   const [dismissed, setDismissed] = useState(() => !!lsGet(DISMISSED_KEY));
   const dismissedRef = useRef(dismissed);
   const [standalone] = useState(isStandaloneMode);
   const mobile = isMobileUA();
   const ios = isIOS();
+
+  // Consume the module-level capture once so it doesn't leak across renders
+  // or tests. In production the event fires once per page load before React
+  // mounts; subsequent hook calls get null.
+  const initialDeferred = standalone || dismissed ? null : _deferredPrompt;
+  _deferredPrompt = null;
+  const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(initialDeferred);
+  const deferredRef = useRef<BeforeInstallPromptEvent | null>(initialDeferred);
 
   // Keep refs in sync for the event handler closure
   dismissedRef.current = dismissed;

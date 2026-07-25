@@ -246,6 +246,9 @@ export const dictionary = {
       iosStep2: "Scroll down and tap 'Add to Home Screen'.",
       iosStep3: "Tap 'Add' in the top-right corner.",
       iosClose: "Got it",
+      fallbackTitle: "Install Pharmy",
+      fallbackDescription: "Use your browser's menu to add Pharmy to your home screen for quick access.",
+      fallbackClose: "Got it",
     },
   },
 
