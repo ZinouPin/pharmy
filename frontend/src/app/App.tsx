@@ -12,6 +12,7 @@ import { configureHttp, type HttpError } from "@/api/client";
 import { createQueryClient } from "@/lib/queryClient";
 import { useCrossTabInvalidator } from "@/lib/crossTab";
 import { useNotificationStream } from "@/hooks/useNotificationStream";
+import { InstallPromptBridge } from "@/components/pwa/InstallPrompt";
 import { ErrorBoundary } from "@/components/feedback/error-boundary";
 import { I18nProvider } from "@/i18n";
 import { ThemeProvider } from "@/theme";
@@ -39,6 +40,7 @@ export function App() {
             <HttpHandlersSetup />
             <CrossTabInvalidator />
             <NotificationStreamBridge />
+            <InstallPromptBridge />
             <RouterProvider router={router} />
             <Toaster
               position="top-center"

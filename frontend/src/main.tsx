@@ -28,6 +28,14 @@ if (!rootElement) {
   throw new Error("Root element #root not found in index.html");
 }
 
+// Register service worker in production builds only.
+// In development, the SW would fight Vite HMR's own caching.
+if ("serviceWorker" in navigator && import.meta.env.PROD) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {
+    // SW registration is best-effort; failure should never block the app.
+  });
+}
+
 createRoot(rootElement).render(
   <StrictMode>
     <App />

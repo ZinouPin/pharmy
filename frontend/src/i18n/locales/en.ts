@@ -235,6 +235,20 @@ export const dictionary = {
     },
   },
 
+  pwa: {
+    install: {
+      title: "Get the Pharmy app",
+      description: "Install for faster access and offline use.",
+      installButton: "Install",
+      notNowButton: "Not now",
+      iosTitle: "Install Pharmy on your iPhone",
+      iosStep1: "Tap the Share button (↑) in Safari's bottom bar.",
+      iosStep2: "Scroll down and tap 'Add to Home Screen'.",
+      iosStep3: "Tap 'Add' in the top-right corner.",
+      iosClose: "Got it",
+    },
+  },
+
   status: {
     active: "Active",
     approved: "Approved",
@@ -746,7 +760,15 @@ export const dictionary = {
       descriptionLabelSpecific: "Which medication do you need?",
       descriptionPlaceholder: "e.g. Amoxicillin 500mg, 21 capsules",
       descriptionHint: "Optional, but helps pharmacists respond faster.",
-      // Top-level request type tab strip.
+      // Card picker (replaces top-level tab strip).
+      chooseTypeTitle: "What are you requesting?",
+      chooseTypeHint: "Pick the option that matches what you have.",
+      cardPrescriptionTitle: "Prescription",
+      cardPrescriptionBody: "Upload a photo of your prescription from your doctor or hospital.",
+      cardMedicationTitle: "Medication",
+      cardMedicationBody: "Take a photo of the medication itself — box, bottle, or blister pack.",
+      changeType: "Change type",
+      // Top-level request type tab strip (kept for backward compat).
       typeLabel: "Request type",
       typePrescription: "Prescription",
       typeMedication: "Medication",
@@ -943,5 +965,6 @@ export const dictionary = {
       emptyBody: "Responses, fulfilments and expiry alerts will appear here.",
       markAllHint: "Tap a notification to open it.",
     },
+
   },
 } as const;
