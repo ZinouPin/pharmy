@@ -6,18 +6,19 @@ import { useI18n } from "@/i18n";
 import { IosAddToHomeModal } from "@/components/pwa/IosAddToHomeModal";
 
 export function InstallPromptBridge() {
-  const { mobile, ios, canInstall, dismissed, standalone, prompt, dismissForever } =
+  const { ios, canInstall, dismissed, standalone, prompt, dismissForever } =
     useInstallPrompt();
   const { t } = useI18n();
   const [iosOpen, setIosOpen] = useState(false);
   const triggeredRef = useRef(false);
 
   useEffect(() => {
-    if (!mobile || dismissed || standalone || triggeredRef.current) return;
+    if (dismissed || standalone || triggeredRef.current) return;
     triggeredRef.current = true;
 
     const timer = setTimeout(() => {
       if (canInstall) {
+        // Chrome (desktop or Android) — native install dialog.
         toast(t("pwa.install.title"), {
           description: t("pwa.install.description"),
           duration: 12000,
@@ -31,11 +32,12 @@ export function InstallPromptBridge() {
           },
         });
       } else if (ios) {
+        // iOS Safari — instructions modal.
         setIosOpen(true);
-      } else if (mobile) {
-        // Fallback for Android browsers that don't support
-        // beforeinstallprompt (Firefox, Samsung Internet, etc.)
-        // or where Chrome fired the event before React mounted.
+      } else {
+        // Fallback for browsers that don't fire beforeinstallprompt
+        // (Firefox, Safari desktop, Samsung Internet, etc.) or where
+        // the event fired before React mounted.
         toast(t("pwa.install.fallbackTitle"), {
           description: t("pwa.install.fallbackDescription"),
           duration: 12000,
@@ -48,7 +50,7 @@ export function InstallPromptBridge() {
     }, 4000);
 
     return () => clearTimeout(timer);
-  }, [canInstall, mobile, ios, dismissed, standalone, prompt, dismissForever, t]);
+  }, [canInstall, ios, dismissed, standalone, prompt, dismissForever, t]);
 
   return (
     <IosAddToHomeModal

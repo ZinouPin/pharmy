@@ -61,12 +61,16 @@ afterEach(() => {
 });
 
 describe("InstallPromptBridge", () => {
-  it("does not show anything on a desktop UA", () => {
+  it("shows the fallback toast on desktop when beforeinstallprompt is unavailable", () => {
     renderWithI18n(<InstallPromptBridge />);
-    vi.advanceTimersByTime(5000);
 
-    expect(mockToast).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(5000);
+    expect(mockToast).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    const [, options] = mockToast.mock.calls[0];
+    expect(options.cancel).toBeDefined();
+    expect(options.action).toBeUndefined();
   });
 
   it("does not show anything when the app is already standalone", () => {
