@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import HTTPException, status
@@ -8,6 +8,7 @@ import uuid
 
 from app.core.config import settings
 from app.core.storage import get_storage
+from app.core.timeutil import to_aware_utc
 from app.models.audit_log import AuditLog
 from app.models.medication_request import MedicationRequest
 from app.models.user import User
@@ -598,7 +599,6 @@ class AdminService:
 
     def get_photo_purge_impact(self) -> dict:
         """Preflight counts for photo-purge operations."""
-        from datetime import datetime, timezone
         from app.services.retention_service import RetentionService
 
         svc = RetentionService(self.db)
@@ -677,3 +677,73 @@ class AdminService:
         cache.delete(KEY_DASHBOARD_STATS)
         cache.delete_pattern("admin:ops:*")
         return {"deleted": deleted, "duration_seconds": elapsed}
+
+    # --- photo preview (F11) ---
+
+    def preview_photos(self, scope: str, offset: int = 0, limit: int = 100) -> dict:
+        """Paginated preview of prescription-image rows on disk.
+
+        ``scope`` is ``"stale"`` (rows older than the retention window) or
+        ``"all"`` (every non-empty ``image_path``). Returns a dict mirroring
+        ``AdminPhotoPreviewResponse``. Ordered ``created_at ASC`` so the
+        list matches the order the sweep would process them.
+        """
+        from app.models.user import User
+
+        now = datetime.now(timezone.utc)
+        retention = settings.PRESCRIPTION_IMAGE_RETENTION_SECONDS
+
+        base = (
+            self.db.query(MedicationRequest, User)
+            .join(User, MedicationRequest.patient_id == User.id)
+            .filter(MedicationRequest.image_path != "")
+            .filter(MedicationRequest.image_path.isnot(None))
+        )
+
+        if scope == "stale" and retention > 0:
+            cutoff = now - timedelta(seconds=retention)
+            base = base.filter(MedicationRequest.created_at < cutoff)
+        elif scope == "stale":
+            return self._empty_preview(scope, offset, limit, retention)
+
+        total = base.count()
+        rows = (
+            base.order_by(MedicationRequest.created_at.asc())
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
+
+        from app.schemas.admin import AdminPhotoPreviewItem
+
+        items: list[AdminPhotoPreviewItem] = []
+        for med_req, user in rows:
+            items.append(AdminPhotoPreviewItem(
+                request_id=med_req.id,
+                image_path=med_req.image_path,
+                created_at=med_req.created_at,
+                age_seconds=int((now - to_aware_utc(med_req.created_at)).total_seconds()),
+                patient_id=user.id,
+                patient_name=user.name,
+                patient_phone=user.phone,
+            ))
+
+        return {
+            "scope": scope,
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "retention_seconds": retention,
+            "items": items,
+        }
+
+    @staticmethod
+    def _empty_preview(scope: str, offset: int, limit: int, retention: int) -> dict:
+        return {
+            "scope": scope,
+            "total": 0,
+            "offset": offset,
+            "limit": limit,
+            "retention_seconds": retention,
+            "items": [],
+        }

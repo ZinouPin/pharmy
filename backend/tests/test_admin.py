@@ -629,3 +629,136 @@ def test_photo_purge_requires_admin(client, db_session):
 
     r = client.post("/admin/photos/purge-all", json={"confirm": "PURGE ALL"}, headers=headers)
     assert r.status_code == 403, r.text
+
+
+# --- photo preview (F11) ---
+
+
+def test_photo_preview_stale_returns_oldest_first_with_pii(client, db_session):
+    """GET /admin/photos/preview?scope=stale returns only stale rows with PII."""
+    from datetime import datetime
+    from app.core.security import hash_password
+    from app.models.user import User
+    from datetime import datetime, timedelta, timezone
+
+    admin_phone = "0900006060"
+    admin = User(name="Admin", phone=admin_phone,
+                 password_hash=hash_password("SuperSecret1"),
+                 role="admin", status="active", token_version=0)
+    patient = User(name="Alice Patient", phone="0900006061",
+                   password_hash=hash_password("SuperSecret1"),
+                   role="patient", status="active", token_version=0)
+    db_session.add_all([admin, patient]); db_session.commit()
+
+    now = datetime.now(timezone.utc)
+    # 1 stale (2d ago), 2 young (1h ago, 30min ago) — only the stale shows
+    _create_request_with_image(db_session, patient.id, description="old",
+                               created_at=now - timedelta(days=2))
+    _create_request_with_image(db_session, patient.id, description="mid",
+                               created_at=now - timedelta(hours=1))
+    _create_request_with_image(db_session, patient.id, description="fresh",
+                               created_at=now - timedelta(minutes=30))
+
+    r_login = client.post("/auth/login", json={"phone": admin_phone, "password": "SuperSecret1"})
+    headers = {"Authorization": f"Bearer {r_login.json()['access_token']}"}
+
+    r = client.get("/admin/photos/preview?scope=stale", headers=headers)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["scope"] == "stale"
+    assert body["total"] == 1
+    assert len(body["items"]) == 1
+    item = body["items"][0]
+    assert item["patient_name"] == "Alice Patient"
+    assert item["patient_phone"] == "0900006061"
+    assert item["age_seconds"] > 86400  # at least 1d old
+
+
+def test_photo_preview_all_ignores_cutoff(client, db_session):
+    """GET /admin/photos/preview?scope=all returns every image row."""
+    from app.core.security import hash_password
+    from app.models.user import User
+    from datetime import datetime, timedelta, timezone
+
+    admin_phone = "0900006070"
+    admin = User(name="Admin", phone=admin_phone,
+                 password_hash=hash_password("SuperSecret1"),
+                 role="admin", status="active", token_version=0)
+    patient = User(name="Bob", phone="0900006071",
+                   password_hash=hash_password("SuperSecret1"),
+                   role="patient", status="active", token_version=0)
+    db_session.add_all([admin, patient]); db_session.commit()
+
+    now = datetime.now(timezone.utc)
+    _create_request_with_image(db_session, patient.id, description="a",
+                               created_at=now - timedelta(days=2))
+    _create_request_with_image(db_session, patient.id, description="b",
+                               created_at=now - timedelta(hours=1))
+
+    r_login = client.post("/auth/login", json={"phone": admin_phone, "password": "SuperSecret1"})
+    headers = {"Authorization": f"Bearer {r_login.json()['access_token']}"}
+
+    r = client.get("/admin/photos/preview?scope=all", headers=headers)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["scope"] == "all"
+    assert body["total"] == 2
+    assert len(body["items"]) == 2
+    # Oldest first (ASC order)
+    ages = [it["age_seconds"] for it in body["items"]]
+    assert ages[0] > ages[1]
+
+
+def test_photo_preview_pagination(client, db_session):
+    """GET /admin/photos/preview honours offset/limit."""
+    from app.core.security import hash_password
+    from app.models.user import User
+    from datetime import datetime, timedelta, timezone
+
+    admin_phone = "0900006080"
+    admin = User(name="Admin", phone=admin_phone,
+                 password_hash=hash_password("SuperSecret1"),
+                 role="admin", status="active", token_version=0)
+    patient = User(name="Carol", phone="0900006081",
+                   password_hash=hash_password("SuperSecret1"),
+                   role="patient", status="active", token_version=0)
+    db_session.add_all([admin, patient]); db_session.commit()
+
+    now = datetime.now(timezone.utc)
+    for i in range(15):
+        _create_request_with_image(db_session, patient.id, description=f"r{i}",
+                                   created_at=now - timedelta(minutes=i))
+
+    r_login = client.post("/auth/login", json={"phone": admin_phone, "password": "SuperSecret1"})
+    headers = {"Authorization": f"Bearer {r_login.json()['access_token']}"}
+
+    # First page: 10 items
+    r1 = client.get("/admin/photos/preview?scope=all&limit=10&offset=0", headers=headers)
+    assert r1.status_code == 200, r1.text
+    b1 = r1.json()
+    assert b1["total"] == 15
+    assert len(b1["items"]) == 10
+
+    # Second page: 5 items (the rest)
+    r2 = client.get("/admin/photos/preview?scope=all&limit=10&offset=10", headers=headers)
+    assert r2.status_code == 200, r2.text
+    b2 = r2.json()
+    assert b2["total"] == 15
+    assert len(b2["items"]) == 5
+
+
+def test_photo_preview_non_admin_returns_403(client, db_session):
+    """GET /admin/photos/preview returns 403 for non-admin users."""
+    from app.core.security import hash_password
+    from app.models.user import User
+
+    patient = User(name="Dave", phone="0900006090",
+                   password_hash=hash_password("SuperSecret1"),
+                   role="patient", status="active", token_version=0)
+    db_session.add(patient); db_session.commit()
+
+    r_login = client.post("/auth/login", json={"phone": "0900006090", "password": "SuperSecret1"})
+    headers = {"Authorization": f"Bearer {r_login.json()['access_token']}"}
+
+    r = client.get("/admin/photos/preview", headers=headers)
+    assert r.status_code == 403, r.text

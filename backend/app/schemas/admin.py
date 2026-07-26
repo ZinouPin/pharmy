@@ -201,3 +201,41 @@ class AdminPhotoPurgeStaleResponse(BaseModel):
     message: str
     deleted_prescription_images: int
     duration_seconds: float
+
+
+# --- Photo preview (F11) ---
+
+
+class AdminPhotoPreviewItem(BaseModel):
+    """One row in the photo-preview table.
+
+    Exposes enough detail for the admin to identify which request owns
+    which file, with PII (patient phone/name) since this is admin-only.
+    """
+
+    request_id: uuid.UUID
+    image_path: str
+    created_at: datetime
+    age_seconds: int
+    patient_id: uuid.UUID
+    patient_name: str
+    patient_phone: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AdminPhotoPreviewResponse(BaseModel):
+    """Paginated preview of prescription-image rows on disk.
+
+    ``scope`` echoes the query parameter so the frontend can synchronise
+    its tab selection. ``total`` is the number of MEDS rows matching the
+    scope (not total on disk). ``retention_seconds`` is the configured
+    retention window, echoed so the UI can render "5d 0h".
+    """
+
+    scope: str
+    total: int
+    offset: int
+    limit: int
+    retention_seconds: int
+    items: list[AdminPhotoPreviewItem]

@@ -26,6 +26,7 @@ from app.schemas.admin import (
     AdminPhotoPurgeImpact,
     AdminPhotoPurgeRequest,
     AdminPhotoPurgeStaleResponse,
+    AdminPhotoPreviewResponse,
     PharmacyAdminRead,
     PharmacyPerkResponse,
 )
@@ -445,3 +446,21 @@ def admin_photo_purge_all(
         deleted_prescription_images=result["deleted"],
         duration_seconds=result["duration_seconds"],
     )
+
+
+@router.get("/photos/preview", response_model=AdminPhotoPreviewResponse)
+def admin_photo_preview(
+    scope: str = Query("stale", pattern="^(stale|all)$"),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+) -> AdminPhotoPreviewResponse:
+    """Paginated preview of prescription-image rows (admin only).
+
+    ``scope=stale`` (default) returns only rows older than the retention
+    window. ``scope=all`` returns every non-empty image_path. Ordered
+    ``created_at ASC`` so the list matches the sweep order.
+    """
+    result = AdminService(db).preview_photos(scope=scope, offset=offset, limit=limit)
+    return AdminPhotoPreviewResponse(**result)
