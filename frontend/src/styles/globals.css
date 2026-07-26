@@ -300,7 +300,7 @@
  * content can draw behind the window control buttons. */
 .wco-titlebar {
   display: none; /* hidden unless WCO is active */
-  height: 72px;
+  height: 100px;
   align-items: center;
   -webkit-app-region: drag;
   border-bottom: 1px solid hsl(var(--border));
@@ -319,6 +319,6 @@
 
   /* Push the existing sticky header down below the custom title bar. */
   header.sticky {
-    top: 72px !important;
+    top: 100px !important;
   }
 }
