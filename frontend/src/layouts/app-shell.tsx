@@ -54,6 +54,14 @@ export function AppShell({ navRole: role, size = "lg", children }: AppShellProps
 
       {/* Main column */}
       <div className="flex min-h-screen flex-1 flex-col">
+        {/* WCO title bar — desktop PWA only. Hidden by default, shown by
+            the media query in globals.css when display-mode is
+            window-controls-overlay. The drag region lets users move the
+            window; interactive children have -webkit-app-region: no-drag. */}
+        <div className="wco-titlebar">
+          <Brand />
+        </div>
+
         {/* Top bar */}
         <header className="sticky top-0 z-sticky flex h-14 items-center justify-between gap-2 border-b border-border bg-card/80 px-4 backdrop-blur lg:px-6">
           <div className="lg:hidden">

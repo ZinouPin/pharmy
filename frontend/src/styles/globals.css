@@ -291,3 +291,34 @@
     scrollbar-width: none;
   }
 }
+
+/* =============================================
+ * Window Controls Overlay (desktop PWA title bar)
+ * =============================================
+ * When the app is installed on desktop and the browser supports
+ * window-controls-overlay, we render a custom title bar so the
+ * content can draw behind the window control buttons. */
+.wco-titlebar {
+  display: none; /* hidden unless WCO is active */
+  height: 52px;
+  align-items: center;
+  -webkit-app-region: drag;
+  border-bottom: 1px solid hsl(var(--border));
+  background-color: hsl(var(--card) / 0.85);
+  padding-inline: env(titlebar-area-width, 0px) 1rem;
+  backdrop-filter: blur(8px);
+}
+.wco-titlebar > * {
+  -webkit-app-region: no-drag;
+}
+
+@media (display-mode: window-controls-overlay) {
+  .wco-titlebar {
+    display: flex;
+  }
+
+  /* Push the existing sticky header down below the custom title bar. */
+  header.sticky {
+    top: 52px !important;
+  }
+}
