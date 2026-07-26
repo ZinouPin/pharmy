@@ -41,6 +41,9 @@
     </script>
   </head>
   <body class="h-full">
+    <div id="pharmy-loading-screen" style="position:fixed;inset:0;width:100vw;height:100dvh;z-index:50;overflow:hidden;margin:0">
+      <img src="/bg-pharmy.webp" alt="" fetchpriority="high" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;pointer-events:none" />
+    </div>
     <div id="root" class="h-full"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

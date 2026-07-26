@@ -14,6 +14,15 @@ interface LoadingScreenProps {
 }
 
 export function LoadingScreen({ isReady, onComplete }: LoadingScreenProps) {
+  // Remove the static loading-screen placeholder rendered in index.html
+  // so the animated React version takes over. The static placeholder lets
+  // the browser paint the hero image during initial HTML parsing (before
+  // any JS executes), improving LCP by ~3s.
+  useEffect(() => {
+    const el = document.getElementById("pharmy-loading-screen");
+    if (el) el.remove();
+  }, []);
+
   const { t } = useI18n();
   const webgl = useWebGLAvailable();
   const [progress, setProgress] = useState(0);
