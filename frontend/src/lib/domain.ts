@@ -114,7 +114,8 @@ export type NavLabelKey =
   | "nav.complianceReviews"
   | "nav.system"
   | "nav.users"
-  | "nav.audit";
+  | "nav.audit"
+  | "nav.photos";
 
 /** Ordered navigation item — consumed by layout nav renderers (sidebar, mobile tab bar). */
 export interface NavItem {
@@ -136,7 +137,8 @@ export interface NavItem {
     | "bar-chart"
     | "building"
     | "eye"
-    | "shield-check";
+    | "shield-check"
+    | "image";
   badgeKey?: "unread" | "pending";
 }
 
@@ -159,6 +161,7 @@ export const ROLE_NAV: Record<UserRole, NavItem[]> = {
     { labelKey: "nav.operations", to: "/admin/operations", icon: "bar-chart" },
     { labelKey: "nav.approvals", to: "/admin/approvals", icon: "user-check", badgeKey: "pending" },
     { labelKey: "nav.pharmacies", to: "/admin/pharmacies", icon: "building" },
+    { labelKey: "nav.photos", to: "/admin/photos", icon: "image" },
     { labelKey: "nav.manualReviews", to: "/admin/manual-reviews", icon: "eye" },
     { labelKey: "nav.complianceReviews", to: "/admin/compliance-reviews", icon: "shield-check" },
     { labelKey: "nav.users", to: "/admin/users", icon: "users" },

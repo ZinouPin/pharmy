@@ -783,3 +783,22 @@ export interface AdminPhotoPurgeStaleResponse {
   deleted_prescription_images: number;
   duration_seconds: number;
 }
+
+export interface AdminPhotoPreviewItem {
+  request_id: string;
+  image_path: string;
+  created_at: string;
+  age_seconds: number;
+  patient_id: string;
+  patient_name: string;
+  patient_phone: string;
+}
+
+export interface AdminPhotoPreviewResponse {
+  scope: string;
+  total: number;
+  offset: number;
+  limit: number;
+  retention_seconds: number;
+  items: AdminPhotoPreviewItem[];
+}

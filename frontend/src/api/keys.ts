@@ -118,6 +118,11 @@ export const keys = {
       offset?: number;
     }) => ["admin", "pharmacies", params] as const,
     photoPurgeImpact: () => ["admin", "photo-purge", "impact"] as const,
+    photosPreview: (params: {
+      scope?: string;
+      offset?: number;
+      limit?: number;
+    }) => ["admin", "photos", "preview", params] as const,
     manualReviews: (limit: number, offset: number) =>
       ["admin", "manual-reviews", { limit, offset }] as const,
     manualReviewDetail: (id: string) =>

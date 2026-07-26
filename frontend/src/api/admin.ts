@@ -2,6 +2,7 @@
 import { http } from "@/api/client";
 import type {
   AdminDashboardStats,
+  AdminPhotoPreviewResponse,
   AdminPhotoPurgeAllResponse,
   AdminPhotoPurgeImpact,
   AdminPhotoPurgeStaleResponse,
@@ -53,6 +54,19 @@ export const adminPhotosApi = {
       method: "POST",
       url: "/admin/photos/purge-all",
       data: { confirm },
+    });
+  },
+
+  /** Paginated preview of prescription-image rows (admin-only). */
+  preview(params?: {
+    scope?: string;
+    offset?: number;
+    limit?: number;
+  }): Promise<AdminPhotoPreviewResponse> {
+    return http<AdminPhotoPreviewResponse>({
+      method: "GET",
+      url: "/admin/photos/preview",
+      params,
     });
   },
 } as const;

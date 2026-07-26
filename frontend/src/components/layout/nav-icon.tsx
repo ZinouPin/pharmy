@@ -7,6 +7,7 @@ import {
   Eye,
   History,
   Home,
+  Image,
   Plus,
   ScrollText,
   Settings,
@@ -36,6 +37,7 @@ const map: Record<NavItem["icon"], ComponentType<LucideProps>> = {
   building: Building,
   eye: Eye,
   "shield-check": ShieldCheck,
+  image: Image,
 };
 
 export function NavIcon({ name, ...props }: { name: NavItem["icon"] } & LucideProps) {

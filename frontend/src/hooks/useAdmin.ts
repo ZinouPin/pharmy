@@ -8,7 +8,7 @@ import { useCallback, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
-import { adminApi, keys } from "@/api";
+import { adminApi, adminPhotosApi, keys } from "@/api";
 import type { AdminUserFilters } from "@/api/admin";
 import { toHttpError } from "@/api/client";
 import type {
@@ -479,4 +479,17 @@ export function usePagination(defaultPageSize = 50) {
   const reset = useCallback(() => setPage(0), []);
 
   return { page, pageSize, offset: page * pageSize, next, prev, reset, setPage };
+}
+
+/* ------------------------------------------------------- photo preview */
+
+export function useAdminPhotosPreview(params?: {
+  scope?: string;
+  offset?: number;
+  limit?: number;
+}) {
+  return useQuery({
+    queryKey: keys.admin.photosPreview(params ?? { scope: "stale", offset: 0, limit: 100 }),
+    queryFn: () => adminPhotosApi.preview(params),
+  });
 }

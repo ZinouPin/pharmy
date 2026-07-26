@@ -362,6 +362,7 @@ const routes: RouteObject[] = [
       { path: "compliance-reviews", element: <AdminPage pick={(m) => m.AdminComplianceReviewsListPage} /> },
       { path: "compliance-reviews/:reviewId", element: <AdminPage pick={(m) => m.AdminComplianceReviewDetailPage} /> },
       { path: "pharmacies", element: <AdminPage pick={(m) => m.AdminPharmaciesPage} /> },
+      { path: "photos", element: <AdminPage pick={(m) => m.AdminPhotosPage} /> },
       { path: "users", element: <AdminPage pick={(m) => m.AdminUsersPage} /> },
       { path: "audit", element: <AdminPage pick={(m) => m.AdminAuditPage} /> },
       { path: "system", element: <AdminPage pick={(m) => m.AdminSystemPage} /> },
