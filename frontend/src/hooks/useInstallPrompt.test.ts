@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 
-import { useInstallPrompt } from "@/hooks/useInstallPrompt";
+import { useInstallPrompt, __resetDeferredPromptForTest__ } from "@/hooks/useInstallPrompt";
 
 const DISMISSED_KEY = "pharmy.pwa-install.dismissed.v1";
 
@@ -104,6 +104,7 @@ describe("useInstallPrompt", () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     localStorage.clear();
+    __resetDeferredPromptForTest__();
   });
 
   it("returns mobile=true for an Android UA", () => {
@@ -248,5 +249,40 @@ describe("useInstallPrompt", () => {
     });
 
     expect(result.current.canInstall).toBe(false);
+  });
+
+  it("captures the event even when dispatched BEFORE hook mount", () => {
+    setupMobileUA();
+
+    // Simulates the real-world scenario: Chrome fires beforeinstallprompt
+    // early, before React mounts. The module-level listener catches it.
+    const { event } = mockBeforeInstallPromptEvent();
+    act(() => {
+      window.dispatchEvent(event);
+    });
+
+    // Mount the hook AFTER the event fired — useState init must read the
+    // module-level capture (pure read, no side effect from prev test).
+    const { result } = renderHook(() => useInstallPrompt());
+    expect(result.current.canInstall).toBe(true);
+  });
+
+  it("consumes the module-level capture only once (idempotent across re-render)", () => {
+    setupMobileUA();
+    const { result, rerender } = renderHook(() => useInstallPrompt());
+    expect(result.current.canInstall).toBe(false);
+
+    const { event } = mockBeforeInstallPromptEvent();
+    act(() => {
+      window.dispatchEvent(event);
+    });
+    expect(result.current.canInstall).toBe(true);
+
+    // Re-render simulates StrictMode double-effect or parent update.
+    // Should still show canInstall=true, not fall back to null.
+    act(() => {
+      rerender();
+    });
+    expect(result.current.canInstall).toBe(true);
   });
 });

@@ -7,11 +7,14 @@ type Outcome = "accepted" | "dismissed" | "unavailable";
 // Module-level capture of the beforeinstallprompt event so it's never missed
 // due to React mount timing. Chrome fires this event early — before the
 // component tree is hydrated — and it only fires once per page load.
+// A CustomEvent is dispatched after capture so the React hook (which owns
+// the consumption) can be notified asynchronously even after mount.
 let _deferredPrompt: BeforeInstallPromptEvent | null = null;
 if (typeof window !== "undefined") {
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     _deferredPrompt = e;
+    window.dispatchEvent(new CustomEvent("pharmy:pwa-prompt-captured"));
   });
 }
 
@@ -49,6 +52,12 @@ function isStandaloneMode(): boolean {
   }
 }
 
+// Test seam — resets module-level capture between tests.
+// Intentionally not in the barrel export.
+export function __resetDeferredPromptForTest__(): void {
+  _deferredPrompt = null;
+}
+
 export function useInstallPrompt() {
   const [dismissed, setDismissed] = useState(() => !!lsGet(DISMISSED_KEY));
   const dismissedRef = useRef(dismissed);
@@ -56,38 +65,52 @@ export function useInstallPrompt() {
   const mobile = isMobileUA();
   const ios = isIOS();
 
-  // Consume the module-level capture once so it doesn't leak across renders
-  // or tests. In production the event fires once per page load before React
-  // mounts; subsequent hook calls get null.
-  const initialDeferred = standalone || dismissed ? null : _deferredPrompt;
-  _deferredPrompt = null;
-  const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(initialDeferred);
-  const deferredRef = useRef<BeforeInstallPromptEvent | null>(initialDeferred);
+  // Pure read — no side effect. The consume happens in an effect so React
+  // StrictMode double-effect doesn't lose the module-level capture. The
+  // useState init runs once per real mount; the effect runs twice, but the
+  // consumedRef guard prevents re-consuming the same event.
+  const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(
+    () => (standalone || dismissed ? null : _deferredPrompt),
+  );
+  const deferredRef = useRef<BeforeInstallPromptEvent | null>(deferred);
+  const consumedRef = useRef(false);
 
-  // Keep refs in sync for the event handler closure
+  // Sync refs for the prompt() closure and keep in sync with state
+  deferredRef.current = deferred;
   dismissedRef.current = dismissed;
 
+  // Subscribe to module-level capture notifications via CustomEvent.
+  // The module-level listener saves the event into _deferredPrompt then
+  // dispatches the CustomEvent. We also poll _deferredPrompt immediately
+  // in case the capture happened before this effect was set up (common case).
   useEffect(() => {
     if (standalone || dismissed) return;
 
-    const onPrompt = (e: Event) => {
-      e.preventDefault();
-      const event = e as BeforeInstallPromptEvent;
-      setDeferred(event);
+    const consume = () => {
+      if (consumedRef.current) return;
+      const event = _deferredPrompt;
+      if (!event) return;
+      consumedRef.current = true;
+      _deferredPrompt = null;
       deferredRef.current = event;
+      setDeferred(event);
     };
 
+    const onCaptured = () => consume();
+    window.addEventListener("pharmy:pwa-prompt-captured", onCaptured);
+    consume();
+    return () => window.removeEventListener("pharmy:pwa-prompt-captured", onCaptured);
+  }, [standalone, dismissed]);
+
+  // Clear deferred when the user accepts the native install dialog.
+  useEffect(() => {
+    if (standalone || dismissed) return;
     const onInstalled = () => {
       setDeferred(null);
       deferredRef.current = null;
     };
-
-    window.addEventListener("beforeinstallprompt", onPrompt);
     window.addEventListener("appinstalled", onInstalled);
-    return () => {
-      window.removeEventListener("beforeinstallprompt", onPrompt);
-      window.removeEventListener("appinstalled", onInstalled);
-    };
+    return () => window.removeEventListener("appinstalled", onInstalled);
   }, [standalone, dismissed]);
 
   const prompt = useCallback(async (): Promise<Outcome> => {

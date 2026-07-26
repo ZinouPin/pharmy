@@ -7,4 +7,5 @@ interface BeforeInstallPromptEvent extends Event {
 interface WindowEventMap {
   beforeinstallprompt: BeforeInstallPromptEvent;
   appinstalled: Event;
+  "pharmy:pwa-prompt-captured": CustomEvent<void>;
 }
