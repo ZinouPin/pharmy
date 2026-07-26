@@ -3,6 +3,10 @@ import react from "@vitejs/plugin-react";
 import path from "node:path";
 import criticalCss from "vite-plugin-critical-css";
 
+// The critical CSS plugin uses Puppeteer (headless Chrome). Skip in CI/Docker
+// where Chrome is not available — the runtime env (Dockerfile) sets CI=true.
+const isCI = process.env.CI === "true";
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
@@ -10,16 +14,21 @@ export default defineConfig({
     // Extract and inline above-the-fold CSS, defer the full stylesheet
     // asynchronously via <link rel="preload">. Eliminates render-blocking
     // CSS (saves ~180ms on LCP). Build-only — no-op in dev mode.
-    criticalCss({
-      dimensions: [
-        { width: 375, height: 812 },   // mobile
-        { width: 1300, height: 900 },  // desktop
-      ],
-      inline: true,
-      deferStylesheets: true,
-      timeout: 30000,
-      logListings: true,
-    }),
+    // Skipped in CI/Docker where headless Chrome is not available.
+    ...(isCI
+      ? []
+      : [
+          criticalCss({
+            dimensions: [
+              { width: 375, height: 812 },   // mobile
+              { width: 1300, height: 900 },  // desktop
+            ],
+            inline: true,
+            deferStylesheets: true,
+            timeout: 30000,
+            logListings: true,
+          }),
+        ]),
   ],
   resolve: {
     alias: {
