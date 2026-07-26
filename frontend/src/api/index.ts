@@ -21,6 +21,7 @@ export { notificationsApi } from "@/api/notifications";
 export { dashboardApi, analyticsApi } from "@/api/dashboard";
 export { adminApi } from "@/api/admin";
 export type { AdminUserFilters } from "@/api/admin";
+export { adminPhotosApi } from "@/api/admin";
 export { manualReviewsApi } from "@/api/admin";
 export { complianceReviewsApi } from "@/api/admin";
 export { adminOperationsApi } from "@/api/adminOperations";

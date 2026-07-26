@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MaintenanceCard } from "@/features/settings/MaintenanceCard";
+import { PhotoPurgeCard } from "@/features/settings/PhotoPurgeCard";
 import { getLive, getReady } from "@/api/health";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/cn";
@@ -103,6 +104,9 @@ export function AdminSystemPage() {
 
       {/* Maintenance mode */}
       <MaintenanceCard />
+
+      {/* Photo purge */}
+      <PhotoPurgeCard />
     </div>
   );
 }

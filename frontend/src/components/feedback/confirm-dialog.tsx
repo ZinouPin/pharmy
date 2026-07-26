@@ -1,7 +1,9 @@
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { useI18n } from "@/i18n";
 
 export interface ConfirmDialogProps {
   open: boolean;
@@ -14,6 +16,10 @@ export interface ConfirmDialogProps {
   tone?: "primary" | "danger" | "success";
   onConfirm: () => void | Promise<void>;
   loading?: boolean;
+  /** When set, renders an input field that must match this string exactly
+   *  before the confirm button enables (typed-string gate for destructive
+   *  actions). */
+  gatePhrase?: string;
 }
 
 /** Confirmation modal for irreversible/destructive actions. Focus moves to the
@@ -28,13 +34,17 @@ export function ConfirmDialog({
   tone = "primary",
   onConfirm,
   loading,
+  gatePhrase,
 }: ConfirmDialogProps) {
-  // Trap focus into the dialog content by letting Radix handle it; we just
-  // ensure the close is consistent on confirm.
+  const { t } = useI18n();
+  const [typed, setTyped] = useState("");
+
   useEffect(() => {
     if (!open) return;
-    // no-op; Radix manages focus. Kept for future auto-focus tweaks.
+    if (!open) setTyped("");
   }, [open]);
+
+  const gateOk = !gatePhrase || typed === gatePhrase;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -43,11 +53,24 @@ export function ConfirmDialog({
         description={typeof description === "string" ? description : undefined}
       >
         {typeof description !== "string" ? description : null}
+        {gatePhrase ? (
+          <div className="flex flex-col gap-1.5">
+            <label className="text-sm text-muted-foreground">
+              {t("admin.system.purgeAllGate", { phrase: gatePhrase })}
+            </label>
+            <Input
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              placeholder={gatePhrase}
+              className="font-mono"
+            />
+          </div>
+        ) : null}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
             {cancelLabel}
           </Button>
-          <Button variant={tone} loading={loading} onClick={() => void onConfirm()}>
+          <Button variant={tone} loading={loading} disabled={!gateOk} onClick={() => void onConfirm()}>
             {confirmLabel}
           </Button>
         </DialogFooter>

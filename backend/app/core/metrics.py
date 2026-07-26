@@ -184,6 +184,16 @@ image_sanitizer_failures_total = Counter(
 )
 
 # ============================================================================
+# Admin photo-purge metrics (F11)
+# ============================================================================
+admin_photo_purge_total = Counter(
+    "admin_photo_purge_total",
+    "Total admin-initiated photo-purge operations.",
+    ["action", "status"],
+    registry=REGISTRY,
+)
+
+# ============================================================================
 # Rate limit metrics (legacy — Phase F8.5 Part 9)
 # ============================================================================
 rate_limit_rejections_total = Counter(

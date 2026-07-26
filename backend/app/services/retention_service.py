@@ -157,25 +157,40 @@ class RetentionService:
         if retention <= 0:
             return 0
         cutoff = now - timedelta(seconds=retention)
+        return self._sweep_batch(cutoff=cutoff, audit_action="request_image_expired",
+                                 audit_detail="Prescription image auto-deleted by retention sweep.")
+
+    def _sweep_batch(
+        self,
+        cutoff: datetime | None,
+        audit_action: str,
+        audit_detail: str,
+    ) -> int:
+        """Core batch-sweep loop for prescription image deletion.
+
+        When *cutoff* is ``None``, ALL non-empty ``image_path`` rows are
+        candidates (hard purge). When set, only rows whose ``created_at``
+        is before the cutoff are considered (retention-stale sweep).
+
+        Each successful deletion writes an audit row with the given
+        *audit_action* and *audit_detail* in its own savepoint. A bad row
+        (orphan file, permission error, etc.) does not stop the sweep.
+
+        Returns the number of files actually removed.
+        """
         BATCH_SIZE = 500
         storage = get_storage()
         deleted = 0
-        # Outer loop: process rows in batches so a 1M-row backlog doesn't
-        # OOM the worker and doesn't hold a single transaction open for
-        # the whole sweep.
         while True:
-            # P1-2 fix: bounded query — load only this batch's candidates.
-            # Re-query each iteration (no OFFSET — see below) so newly-
-            # created rows between iterations don't shift the window.
-            candidates = (
+            query = (
                 self.db.query(MedicationRequest.id, MedicationRequest.image_path)
                 .filter(MedicationRequest.image_path != "")
                 .filter(MedicationRequest.image_path.isnot(None))
-                .filter(MedicationRequest.created_at < cutoff)
-                .order_by(MedicationRequest.created_at.asc())
-                .limit(BATCH_SIZE)
-                .all()
             )
+            if cutoff is not None:
+                query = query.filter(MedicationRequest.created_at < cutoff)
+            query = query.order_by(MedicationRequest.created_at.asc()).limit(BATCH_SIZE)
+            candidates = query.all()
             if not candidates:
                 break
             batch_deleted = 0
@@ -186,44 +201,88 @@ class RetentionService:
                     storage.delete(key)
                 except Exception as exc:
                     logger.warning(
-                        "prescription image retention: failed to delete %s for "
+                        "prescription image sweep: failed to delete %s for "
                         "request %s: %s",
                         key, req_id, exc,
                     )
                     continue
-                # Audit each successful deletion in its own savepoint so a
-                # downstream failure can't roll back earlier wins.
                 try:
                     with self.db.begin_nested():
                         self.audit.log_action(
-                            action="request_image_expired",
+                            action=audit_action,
                             entity_type=ENTITY_MEDICATION_REQUEST,
                             actor_user_id=None,
                             entity_id=req_id,
-                            details="Prescription image auto-deleted by retention sweep.",
+                            details=audit_detail,
                         )
                 except Exception as exc:
                     logger.warning(
-                        "prescription image retention: failed to write audit row "
+                        "prescription image sweep: failed to write audit row "
                         "for request %s: %s",
                         req_id, exc,
                     )
                 batch_deleted += 1
-            # P1-2 fix: commit per batch. A later batch failure preserves
-            # the audit trail of earlier batches (and the on-disk deletes
-            # which are idempotent).
             if batch_deleted:
                 try:
                     self.db.commit()
                 except Exception as exc:
                     logger.warning(
-                        "prescription image retention: commit failed after %s "
+                        "prescription image sweep: commit failed after %s "
                         "deletions: %s", batch_deleted, exc,
                     )
                     self.db.rollback()
             deleted += batch_deleted
-            # If the batch came back smaller than BATCH_SIZE we have
-            # caught up; exit to avoid an infinite loop.
             if len(candidates) < BATCH_SIZE:
                 break
         return deleted
+
+    # --- admin-initiated photo purge (F11) ---
+
+    def count_images(self) -> int:
+        """Count all non-empty ``image_path`` rows on medication_requests."""
+        return (
+            self.db.query(MedicationRequest.id)
+            .filter(MedicationRequest.image_path != "")
+            .filter(MedicationRequest.image_path.isnot(None))
+            .count()
+        )
+
+    def count_stale_images(self, now: datetime) -> int:
+        """Count image_path rows older than the retention window."""
+        retention = settings.PRESCRIPTION_IMAGE_RETENTION_SECONDS
+        if retention <= 0:
+            return 0
+        cutoff = now - timedelta(seconds=retention)
+        return (
+            self.db.query(MedicationRequest.id)
+            .filter(MedicationRequest.image_path != "")
+            .filter(MedicationRequest.image_path.isnot(None))
+            .filter(MedicationRequest.created_at < cutoff)
+            .count()
+        )
+
+    def force_purge_all(self, now: datetime) -> int:
+        """Delete ALL on-disk prescription images regardless of age.
+
+        The DB rows are NEVER touched — only the file bytes. Each
+        successful deletion writes an audit row with action
+        ``admin_photo_purge``.
+
+        Returns the number of files actually removed.
+        """
+        return self._sweep_batch(
+            cutoff=None,
+            audit_action="admin_photo_purge",
+            audit_detail="Prescription image deleted by admin purge-all action.",
+        )
+
+    def force_sweep_stale(self, now: datetime) -> int:
+        """Force the retention sweep on demand (same cutoff as the scheduler).
+
+        The DB rows are NEVER touched — only the file bytes. Each
+        successful deletion writes an audit row with action
+        ``request_image_expired``.
+
+        Returns the number of files actually removed.
+        """
+        return self._sweep_prescription_images(now)

@@ -162,3 +162,42 @@ class UserDeleteResponse(BaseModel):
     """
     message: str
     deleted: UserDeletedCounts
+
+
+# --- Photo purge (F11) ---
+
+
+class AdminPhotoPurgeImpact(BaseModel):
+    """Preflight counts for photo-purge operations.
+
+    Returned by ``GET /admin/photos/purge-impact`` so the confirmation dialog
+    can show live counts before the admin commits.
+
+    ``total_files`` is the number of non-empty, non-null ``image_path`` values
+    on the ``medication_requests`` table. ``stale_files`` is a subset: those
+    whose ``created_at`` is past the retention window.
+    """
+    total_files: int
+    stale_files: int
+
+
+class AdminPhotoPurgeRequest(BaseModel):
+    """Body for ``POST /admin/photos/purge-all``.
+
+    The ``confirm`` field is a ``Literal["PURGE ALL"]`` sentinel — a typed-
+    string gate that rejects accidental blank POSTs with 422 before the
+    handler runs.
+    """
+    confirm: str
+
+
+class AdminPhotoPurgeAllResponse(BaseModel):
+    message: str
+    deleted_prescription_images: int
+    duration_seconds: float
+
+
+class AdminPhotoPurgeStaleResponse(BaseModel):
+    message: str
+    deleted_prescription_images: int
+    duration_seconds: float

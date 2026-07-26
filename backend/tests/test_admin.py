@@ -430,3 +430,202 @@ def test_reject_concurrent_only_one_wins(db_session):
     db_session.delete(pharm)
     db_session.delete(admin)
     db_session.commit()
+
+
+# -------------------------------------------------------------------
+# Photo purge (F11)
+# -------------------------------------------------------------------
+
+
+def _create_request_with_image(db_session, patient_id, description="test",
+                                created_at=None):
+    """Create a medication request and write a dummy file to storage."""
+    import tempfile
+    from app.core.storage import get_storage
+    from app.models.medication_request import MedicationRequest
+    from datetime import datetime, timezone
+
+    from uuid import uuid4
+    storage = get_storage()
+    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
+        f.write(b"fake-image-bytes")
+        tmp_path = f.name
+    key = storage.save("prescriptions", f"test-{uuid4().hex}.png", tmp_path)
+    import os
+    os.unlink(tmp_path)
+    req = MedicationRequest(
+        patient_id=patient_id,
+        image_path=key,
+        description=description,
+        status="active",
+        wilaya_codes="19",
+        expires_at=datetime.now(timezone.utc),
+        created_at=created_at or datetime.now(timezone.utc),
+    )
+    db_session.add(req)
+    db_session.commit()
+    db_session.refresh(req)
+    return req
+
+
+def test_photo_purge_impact_returns_counts(client, db_session):
+    """GET /admin/photos/purge-impact returns total and stale file counts."""
+    from app.core.security import hash_password
+    from app.models.user import User
+    from datetime import datetime, timezone
+
+    admin_phone = "0900006001"
+    admin = User(name="Admin", phone=admin_phone,
+                 password_hash=hash_password("SuperSecret1"),
+                 role="admin", status="active", token_version=0)
+    db_session.add(admin); db_session.commit()
+
+    # Create a patient + request with image
+    patient = User(name="Patient", phone="0900006002",
+                   password_hash=hash_password("SuperSecret1"),
+                   role="patient", status="active", token_version=0)
+    db_session.add(patient); db_session.commit()
+
+    _create_request_with_image(db_session, patient.id)
+
+    r_login = client.post("/auth/login", json={"phone": admin_phone, "password": "SuperSecret1"})
+    headers = {"Authorization": f"Bearer {r_login.json()['access_token']}"}
+
+    r = client.get("/admin/photos/purge-impact", headers=headers)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["total_files"] >= 1
+    assert body["stale_files"] >= 0
+
+
+def test_photo_purge_impact_zero_when_no_images(client, db_session):
+    """GET /admin/photos/purge-impact returns zero counts when no images exist."""
+    from app.core.security import hash_password
+    from app.models.user import User
+
+    admin_phone = "0900006010"
+    admin = User(name="Admin", phone=admin_phone,
+                 password_hash=hash_password("SuperSecret1"),
+                 role="admin", status="active", token_version=0)
+    db_session.add(admin); db_session.commit()
+
+    r_login = client.post("/auth/login", json={"phone": admin_phone, "password": "SuperSecret1"})
+    headers = {"Authorization": f"Bearer {r_login.json()['access_token']}"}
+
+    r = client.get("/admin/photos/purge-impact", headers=headers)
+    assert r.status_code == 200, r.text
+    assert r.json()["total_files"] == 0
+    assert r.json()["stale_files"] == 0
+
+
+def test_photo_purge_stale_deletes_only_expired(client, db_session):
+    """POST /admin/photos/purge-stale deletes files older than retention window."""
+    from app.core.security import hash_password
+    from app.models.user import User
+    from app.core.storage import get_storage
+    from datetime import datetime, timezone
+
+    admin_phone = "0900006020"
+    admin = User(name="Admin", phone=admin_phone,
+                 password_hash=hash_password("SuperSecret1"),
+                 role="admin", status="active", token_version=0)
+    patient = User(name="Patient", phone="0900006021",
+                   password_hash=hash_password("SuperSecret1"),
+                   role="patient", status="active", token_version=0)
+    db_session.add_all([admin, patient]); db_session.commit()
+
+    # Create a request with an ancient image (older than retention)
+    from datetime import timedelta
+    old_req = _create_request_with_image(
+        db_session, patient.id, description="old",
+        created_at=datetime.now(timezone.utc) - timedelta(days=365),
+    )
+    storage = get_storage()
+    key = old_req.image_path
+
+    r_login = client.post("/auth/login", json={"phone": admin_phone, "password": "SuperSecret1"})
+    headers = {"Authorization": f"Bearer {r_login.json()['access_token']}"}
+
+    r = client.post("/admin/photos/purge-stale", headers=headers)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["deleted_prescription_images"] >= 1
+    assert body["duration_seconds"] >= 0
+    assert body["message"]
+    # The file should be gone from storage
+    assert not storage.exists(key)
+
+
+def test_photo_purge_all_rejects_wrong_gate(client, db_session):
+    """POST /admin/photos/purge-all returns 422 when confirm is not 'PURGE ALL'."""
+    from app.core.security import hash_password
+    from app.models.user import User
+
+    admin_phone = "0900006030"
+    admin = User(name="Admin", phone=admin_phone,
+                 password_hash=hash_password("SuperSecret1"),
+                 role="admin", status="active", token_version=0)
+    db_session.add(admin); db_session.commit()
+
+    r_login = client.post("/auth/login", json={"phone": admin_phone, "password": "SuperSecret1"})
+    headers = {"Authorization": f"Bearer {r_login.json()['access_token']}"}
+
+    r = client.post("/admin/photos/purge-all", json={"confirm": "WRONG"}, headers=headers)
+    assert r.status_code == 422, r.text
+
+
+def test_photo_purge_all_deletes_all_images(client, db_session):
+    """POST /admin/photos/purge-all with correct gate deletes ALL images."""
+    from app.core.security import hash_password
+    from app.models.user import User
+    from app.core.storage import get_storage
+
+    admin_phone = "0900006040"
+    admin = User(name="Admin", phone=admin_phone,
+                 password_hash=hash_password("SuperSecret1"),
+                 role="admin", status="active", token_version=0)
+    patient = User(name="Patient", phone="0900006041",
+                   password_hash=hash_password("SuperSecret1"),
+                   role="patient", status="active", token_version=0)
+    db_session.add_all([admin, patient]); db_session.commit()
+
+    # Create 2 requests with images
+    req1 = _create_request_with_image(db_session, patient.id, description="a")
+    req2 = _create_request_with_image(db_session, patient.id, description="b")
+    storage = get_storage()
+    key1 = req1.image_path
+    key2 = req2.image_path
+
+    r_login = client.post("/auth/login", json={"phone": admin_phone, "password": "SuperSecret1"})
+    headers = {"Authorization": f"Bearer {r_login.json()['access_token']}"}
+
+    r = client.post("/admin/photos/purge-all", json={"confirm": "PURGE ALL"}, headers=headers)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["deleted_prescription_images"] >= 2
+    assert body["duration_seconds"] >= 0
+    assert not storage.exists(key1)
+    assert not storage.exists(key2)
+
+
+def test_photo_purge_requires_admin(client, db_session):
+    """Photo purge endpoints return 401/403 for non-admin users."""
+    from app.core.security import hash_password
+    from app.models.user import User
+
+    patient = User(name="Patient", phone="0900006050",
+                   password_hash=hash_password("SuperSecret1"),
+                   role="patient", status="active", token_version=0)
+    db_session.add(patient); db_session.commit()
+
+    r_login = client.post("/auth/login", json={"phone": "0900006050", "password": "SuperSecret1"})
+    headers = {"Authorization": f"Bearer {r_login.json()['access_token']}"}
+
+    r = client.get("/admin/photos/purge-impact", headers=headers)
+    assert r.status_code == 403, r.text
+
+    r = client.post("/admin/photos/purge-stale", headers=headers)
+    assert r.status_code == 403, r.text
+
+    r = client.post("/admin/photos/purge-all", json={"confirm": "PURGE ALL"}, headers=headers)
+    assert r.status_code == 403, r.text

@@ -21,7 +21,14 @@ from app.services.admin_service import AdminService
 from app.services.audit_log_service import AuditLogService
 from app.services.maintenance_service import MaintenanceService
 from app.services.pharmacy_perk_service import PharmacyPerkService
-from app.schemas.admin import PharmacyAdminRead, PharmacyPerkResponse
+from app.schemas.admin import (
+    AdminPhotoPurgeAllResponse,
+    AdminPhotoPurgeImpact,
+    AdminPhotoPurgeRequest,
+    AdminPhotoPurgeStaleResponse,
+    PharmacyAdminRead,
+    PharmacyPerkResponse,
+)
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -383,3 +390,58 @@ def admin_disable_maintenance(
     """Disable platform maintenance mode (admin only)."""
     MaintenanceService(db).disable_maintenance(actor_id=admin.id)
     return MessageResponse(message="Maintenance mode disabled")
+
+
+# --- photo purge (F11) ---
+
+
+@router.get("/photos/purge-impact", response_model=AdminPhotoPurgeImpact)
+def admin_photo_purge_impact(
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+) -> AdminPhotoPurgeImpact:
+    """Preflight counts for photo-purge operations (admin only).
+
+    Returns live counts of ``image_path`` rows on ``medication_requests``
+    (total and stale-past-retention). Used by the confirmation dialog UI.
+    """
+    impact = AdminService(db).get_photo_purge_impact()
+    return AdminPhotoPurgeImpact(**impact)
+
+
+@router.post("/photos/purge-stale", response_model=AdminPhotoPurgeStaleResponse)
+def admin_photo_purge_stale(
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+) -> AdminPhotoPurgeStaleResponse:
+    """Force the retention sweep now (admin only).
+
+    Deletes on-disk prescription-image files older than the retention window.
+    The DB rows are NEVER touched. Returns a summary of the sweep.
+    """
+    result = AdminService(db).bulk_purge_stale(admin)
+    return AdminPhotoPurgeStaleResponse(
+        message=f"Retention sweep complete. {result['deleted']} files removed.",
+        deleted_prescription_images=result["deleted"],
+        duration_seconds=result["duration_seconds"],
+    )
+
+
+@router.post("/photos/purge-all", response_model=AdminPhotoPurgeAllResponse)
+def admin_photo_purge_all(
+    body: AdminPhotoPurgeRequest,
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+) -> AdminPhotoPurgeAllResponse:
+    """Delete EVERY prescription-image file regardless of age (admin only).
+
+    The typed-string gate (body.confirm == "PURGE ALL") rejects accidental
+    blank POSTs with 422 before the handler runs. DB rows are NEVER touched.
+    Returns a summary of the purge.
+    """
+    result = AdminService(db).bulk_purge_all(admin, confirm=body.confirm)
+    return AdminPhotoPurgeAllResponse(
+        message=f"All prescription images purged. {result['deleted']} files removed.",
+        deleted_prescription_images=result["deleted"],
+        duration_seconds=result["duration_seconds"],
+    )

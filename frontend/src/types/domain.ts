@@ -764,3 +764,22 @@ export interface ComplianceReviewRedactResponse {
   image_path: string;
   status: string;
 }
+
+/* --------------------------------------------------------- Photo Purge (F11) */
+
+export interface AdminPhotoPurgeImpact {
+  total_files: number;
+  stale_files: number;
+}
+
+export interface AdminPhotoPurgeAllResponse {
+  message: string;
+  deleted_prescription_images: number;
+  duration_seconds: number;
+}
+
+export interface AdminPhotoPurgeStaleResponse {
+  message: string;
+  deleted_prescription_images: number;
+  duration_seconds: number;
+}

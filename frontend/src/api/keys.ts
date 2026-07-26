@@ -117,6 +117,7 @@ export const keys = {
       limit?: number;
       offset?: number;
     }) => ["admin", "pharmacies", params] as const,
+    photoPurgeImpact: () => ["admin", "photo-purge", "impact"] as const,
     manualReviews: (limit: number, offset: number) =>
       ["admin", "manual-reviews", { limit, offset }] as const,
     manualReviewDetail: (id: string) =>

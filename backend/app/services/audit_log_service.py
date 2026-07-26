@@ -14,6 +14,8 @@ ENTITY_USER = "user"
 ENTITY_MEDICATION_REQUEST = "medication_request"
 ENTITY_PHARMACY_RESPONSE = "pharmacy_response"
 ENTITY_PHARMACY = "pharmacy_profile"
+ENTITY_PHOTO_PURGE = "photo_purge"
+ENTITY_PHOTO_SWEEP = "photo_sweep"
 
 
 class AuditLogService:

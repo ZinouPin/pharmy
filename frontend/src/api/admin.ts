@@ -2,6 +2,9 @@
 import { http } from "@/api/client";
 import type {
   AdminDashboardStats,
+  AdminPhotoPurgeAllResponse,
+  AdminPhotoPurgeImpact,
+  AdminPhotoPurgeStaleResponse,
   AdminUserDetail,
   AdminUserListItem,
   AuditLog,
@@ -30,6 +33,29 @@ export interface AdminUserFilters {
   limit?: number;
   offset?: number;
 }
+
+export const adminPhotosApi = {
+  /** Preflight counts for photo-purge operations. */
+  purgeImpact(): Promise<AdminPhotoPurgeImpact> {
+    return http<AdminPhotoPurgeImpact>({ method: "GET", url: "/admin/photos/purge-impact" });
+  },
+
+  /** Force the retention sweep now (delete stale files only). */
+  purgeStale(): Promise<AdminPhotoPurgeStaleResponse> {
+    return http<AdminPhotoPurgeStaleResponse>({ method: "POST", url: "/admin/photos/purge-stale" });
+  },
+
+  /** Delete ALL prescription-image files regardless of age.
+   *  ``confirm`` is a typed-string gate — must be ``"PURGE ALL"``.
+   */
+  purgeAll(confirm: string): Promise<AdminPhotoPurgeAllResponse> {
+    return http<AdminPhotoPurgeAllResponse>({
+      method: "POST",
+      url: "/admin/photos/purge-all",
+      data: { confirm },
+    });
+  },
+} as const;
 
 export const adminApi = {
   dashboard(): Promise<AdminDashboardStats> {

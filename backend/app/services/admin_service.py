@@ -26,6 +26,7 @@ from app.services.audit_log_service import ENTITY_USER, AuditLogService
 from app.services.cache_service import cache, KEY_DASHBOARD_STATS
 from app.services.notification_service import NotificationService
 from app.services.refresh_token_service import RefreshTokenService
+from app.core.metrics import admin_photo_purge_total
 
 
 def _safe_join_under(base_dir: str, relative_path: str) -> Path:
@@ -592,3 +593,87 @@ class AdminService:
                 files_to_delete=deleted_files,
             ),
         )
+
+    # --- photo purge (F11) ---
+
+    def get_photo_purge_impact(self) -> dict:
+        """Preflight counts for photo-purge operations."""
+        from datetime import datetime, timezone
+        from app.services.retention_service import RetentionService
+
+        svc = RetentionService(self.db)
+        now = datetime.now(timezone.utc)
+        return {
+            "total_files": svc.count_images(),
+            "stale_files": svc.count_stale_images(now),
+        }
+
+    def bulk_purge_stale(self, admin: User) -> dict:
+        """Force the retention sweep now. Returns {deleted, duration_seconds}."""
+        import time
+        from app.services.retention_service import RetentionService
+        from app.services.audit_log_service import ENTITY_PHOTO_SWEEP
+
+        now = datetime.now(timezone.utc)
+        svc = RetentionService(self.db)
+        t0 = time.monotonic()
+        deleted = svc.force_sweep_stale(now)
+        elapsed = time.monotonic() - t0
+
+        # Summary audit row
+        self.audit.log_action(
+            action="admin_photo_sweep",
+            entity_type=ENTITY_PHOTO_SWEEP,
+            actor_user_id=admin.id,
+            details=f"Admin forced retention sweep: {deleted} files deleted in {elapsed:.2f}s.",
+        )
+        self.db.commit()
+
+        # Metrics
+        try:
+            admin_photo_purge_total.labels(action="stale", status="ok").inc()
+        except Exception:
+            pass
+
+        cache.delete(KEY_DASHBOARD_STATS)
+        return {"deleted": deleted, "duration_seconds": elapsed}
+
+    def bulk_purge_all(self, admin: User, confirm: str) -> dict:
+        """Delete EVERY prescription image file regardless of age.
+
+        *confirm* must equal ``"PURGE ALL"`` — typed-string gate.
+        DB rows are NEVER touched. Returns {deleted, duration_seconds}.
+        """
+        if confirm != "PURGE ALL":
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Confirm must be exactly 'PURGE ALL'.",
+            )
+        import time
+        from app.services.retention_service import RetentionService
+        from app.services.audit_log_service import ENTITY_PHOTO_PURGE
+
+        now = datetime.now(timezone.utc)
+        svc = RetentionService(self.db)
+        t0 = time.monotonic()
+        deleted = svc.force_purge_all(now)
+        elapsed = time.monotonic() - t0
+
+        # Summary audit row
+        self.audit.log_action(
+            action="admin_photo_purge",
+            entity_type=ENTITY_PHOTO_PURGE,
+            actor_user_id=admin.id,
+            details=f"Admin purged ALL prescription images: {deleted} files deleted in {elapsed:.2f}s.",
+        )
+        self.db.commit()
+
+        # Metrics
+        try:
+            admin_photo_purge_total.labels(action="all", status="ok").inc()
+        except Exception:
+            pass
+
+        cache.delete(KEY_DASHBOARD_STATS)
+        cache.delete_pattern("admin:ops:*")
+        return {"deleted": deleted, "duration_seconds": elapsed}
