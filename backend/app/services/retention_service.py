@@ -32,6 +32,19 @@ logger = logging.getLogger(__name__)
 
 
 class RetentionService:
+    """Data retention sweep with process-wide last-run info.
+
+    ``last_sweep_info`` is updated after every successful sweep run. It is
+    per-process (safe for the single-worker production deployment) and
+    provides a no-DB-query way for the health endpoint to report "when did
+    the sweep last run and how many files did it delete."
+    """
+
+    _last_sweep_info: dict = {
+        "last_run_at": None,
+        "deleted": 0,
+    }
+
     def __init__(self, db: Session) -> None:
         self.db = db
         self.attempts = LoginAttemptRepository(db)
@@ -39,6 +52,12 @@ class RetentionService:
         self.upload_attempts = UploadAttemptRepository(db)
         self.refresh_sessions = RefreshSessionRepository(db)
         self.audit = AuditLogService(db)
+
+    @classmethod
+    def get_last_sweep_info(cls) -> dict:
+        """Return the last sweep summary: ``last_run_at`` (datetime or None)
+        and ``deleted`` (total prescription images removed)."""
+        return cls._last_sweep_info
 
     def run(self) -> dict:
         """Purge aged rows. Returns a {table: count_deleted} summary.
@@ -92,6 +111,10 @@ class RetentionService:
         # and writes one audit row per deletion in its own savepoint so a
         # single bad row can't poison the whole sweep.
         result["prescription_images"] = self._sweep_prescription_images(now)
+        RetentionService._last_sweep_info = {
+            "last_run_at": datetime.now(timezone.utc),
+            "deleted": result["prescription_images"],
+        }
         if any(result.values()):
             logger.info(
                 "retention cleanup: deleted %s login_attempts, %s notifications, "

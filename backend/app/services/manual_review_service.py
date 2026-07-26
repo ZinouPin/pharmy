@@ -1,5 +1,8 @@
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
+
+logger = logging.getLogger(__name__)
 
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
@@ -280,15 +283,16 @@ class ManualReviewService:
         self.db.flush()
 
         # Audit before the file delete so the row is durable even if the
-        # filesystem call below raises.
+        # filesystem call below raises. The detail is intentionally
+        # neutral about the file-delete outcome — the actual deletion
+        # happens post-commit and may fail; a warning is logged below.
         self.audit.log_action(
             action="manual_review_redacted",
             entity_type=ENTITY_MEDICATION_REQUEST,
             actor_user_id=admin.id,
             entity_id=request.id,
             details=(
-                "Admin replaced the request image with a redacted version. "
-                "The original file was deleted."
+                "Admin replaced the request image with a redacted version."
             ),
         )
 
@@ -298,9 +302,11 @@ class ManualReviewService:
         try:
             storage = get_storage()
             storage.delete(old_path)
-        except Exception:
-            # Logged by the global handler — never raise from cleanup.
-            pass
+        except Exception as exc:
+            logger.warning(
+                "manual_review_service.redact: failed to delete original "
+                "image %s for request %s: %s", old_path, review_id, exc,
+            )
 
         return {
             "message": "Manual review image redacted.",
@@ -612,14 +618,15 @@ class ManualReviewService:
 
     @staticmethod
     def _safe_delete_file(image_path: str | None) -> None:
-        """Best-effort delete of a storage file."""
+        """Best-effort delete of a storage file. Logs on failure."""
         if not image_path:
             return
         try:
             get_storage().delete(image_path)
-        except Exception:
-            # Logged by the global handler — never raise from cleanup.
-            pass
+        except Exception as exc:
+            logger.warning(
+                "_safe_delete_file: failed to delete %s: %s", image_path, exc,
+            )
 
 
 def _save_image_passthrough(_db: Session, image: UploadFile) -> str:

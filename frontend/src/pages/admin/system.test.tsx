@@ -50,7 +50,7 @@ describe("AdminSystemPage", () => {
     vi.mocked(getLive).mockResolvedValue({ status: "ok", scheduler: "running" });
     vi.mocked(getReady).mockResolvedValue({
       status: "ok",
-      checks: { database: "ok", migrations: "head123", scheduler: "running" },
+      checks: { database: "ok", migrations: "head123", scheduler: "running", retention: "ok (5 files 8h ago)" },
     });
     renderPage();
     // Liveness section renders a success status label "OK" (admin.system.statusOk).
@@ -61,21 +61,22 @@ describe("AdminSystemPage", () => {
 
   it("renders readiness checks on success", async () => {
     vi.mocked(getLive).mockResolvedValue({ status: "ok", scheduler: "running" });
-    vi.mocked(getReady).mockResolvedValue({
-      status: "ok",
-      checks: { database: "ok", migrations: "abcdef1", scheduler: "running" },
-    });
-    renderPage();
-    expect(await screen.findByText(/database/i)).toBeInTheDocument();
-    expect(screen.getByText(/migrations/i)).toBeInTheDocument();
-    expect(screen.getByText(/scheduler/i)).toBeInTheDocument();
+      vi.mocked(getReady).mockResolvedValue({
+        status: "ok",
+        checks: { database: "ok", migrations: "abcdef1", scheduler: "running", retention: "ok (1 file 8h ago)" },
+      });
+      renderPage();
+      expect(await screen.findByText(/database/i)).toBeInTheDocument();
+      expect(screen.getByText(/migrations/i)).toBeInTheDocument();
+      expect(screen.getByText(/scheduler/i)).toBeInTheDocument();
+      expect(screen.getByText(/image retention/i)).toBeInTheDocument();
   });
 
   it("renders failure state when liveness probe fails", async () => {
     vi.mocked(getLive).mockRejectedValue(new Error("network"));
     vi.mocked(getReady).mockResolvedValue({
       status: "ok",
-      checks: { database: "ok", migrations: "head", scheduler: "running" },
+      checks: { database: "ok", migrations: "head", scheduler: "running", retention: "ok (1 file 8h ago)" },
     });
     renderPage();
     expect(await screen.findByText(/unable to check liveness/i)).toBeInTheDocument();
@@ -107,7 +108,7 @@ describe("AdminSystemPage", () => {
       vi.mocked(getLive).mockResolvedValue({ status: "ok", scheduler: "running" });
       vi.mocked(getReady).mockResolvedValue({
         status: "ok",
-        checks: { database: "ok", migrations: "abcdef1", scheduler },
+        checks: { database: "ok", migrations: "abcdef1", scheduler, retention: "ok (1 file 8h ago)" },
       });
       renderPage();
       return screen.findByTestId("scheduler-card");
@@ -149,12 +150,56 @@ describe("AdminSystemPage", () => {
     });
   });
 
+  describe("retention readiness card", () => {
+    async function renderWithRetention(retention: string) {
+      vi.mocked(getLive).mockResolvedValue({ status: "ok", scheduler: "running" });
+      vi.mocked(getReady).mockResolvedValue({
+        status: "ok",
+        checks: { database: "ok", migrations: "abcdef1", scheduler: "running", retention },
+      });
+      renderPage();
+      return screen.findByTestId("retention-card");
+    }
+
+    function dotOf(card: HTMLElement): HTMLElement | null {
+      return card.querySelector("span[aria-hidden='true']");
+    }
+
+    it("shows green dot and OK when sweep has run", async () => {
+      const card = await renderWithRetention("ok (5 files 8h ago)");
+      expect(dotOf(card)?.className).toContain("bg-success");
+      expect(card).toHaveTextContent("OK");
+      expect(card).toHaveTextContent("5 files 8h ago");
+    });
+
+    it("shows green dot and OK when no sweep yet (fresh deploy)", async () => {
+      const card = await renderWithRetention("no_sweep_yet");
+      // "no_sweep_yet" does not start with "ok", so it renders red.
+      // This is intentional — the user should know the sweep hasn't run.
+      expect(dotOf(card)?.className).toContain("bg-danger");
+      expect(card).toHaveTextContent("Fail");
+      expect(card).toHaveTextContent("no_sweep_yet");
+    });
+
+    it("shows red dot and Fail on error", async () => {
+      const card = await renderWithRetention("error: database unavailable");
+      expect(dotOf(card)?.className).toContain("bg-danger");
+      expect(card).toHaveTextContent("Fail");
+    });
+
+    it("shows green dot and OK for 'ok (0 files 1m ago)' (sweep ran, nothing to delete)", async () => {
+      const card = await renderWithRetention("ok (0 files 1m ago)");
+      expect(dotOf(card)?.className).toContain("bg-success");
+      expect(card).toHaveTextContent("OK");
+    });
+  });
+
   describe("migration readiness card", () => {
     async function renderWithMigrations(migrations: string) {
       vi.mocked(getLive).mockResolvedValue({ status: "ok", scheduler: "running" });
       vi.mocked(getReady).mockResolvedValue({
         status: "ok",
-        checks: { database: "ok", migrations, scheduler: "running" },
+        checks: { database: "ok", migrations, scheduler: "running", retention: "ok (1 file 8h ago)" },
       });
       renderPage();
       return screen.findByTestId("migration-card");

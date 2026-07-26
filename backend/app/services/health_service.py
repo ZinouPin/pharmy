@@ -86,6 +86,30 @@ def migration_ok() -> tuple[bool, str]:
         return False, f"error: {exc}"
 
 
+def retention_ok() -> tuple[bool, str]:
+    """Check the prescription-image retention sweep has run recently.
+
+    Returns (True, human-readable summary) or (False, error string).
+    Uses the in-process ``RetentionService._last_sweep_info`` dict so it
+    never queries the DB — safe for every LB healthcheck tick.
+    """
+    from app.services.retention_service import RetentionService
+
+    info = RetentionService.get_last_sweep_info()
+    last_run_at = info.get("last_run_at")
+    if last_run_at is None:
+        return True, "no_sweep_yet"
+    ago = (datetime.now(timezone.utc) - last_run_at).total_seconds()
+    deleted = info.get("deleted", 0)
+    if ago < 3600:
+        ago_str = f"{ago/60:.0f}m"
+    elif ago < 86400:
+        ago_str = f"{ago/3600:.0f}h"
+    else:
+        ago_str = f"{ago/86400:.0f}d"
+    return True, f"ok ({deleted} files {ago_str} ago)"
+
+
 def scheduler_ok() -> tuple[bool, str]:
     """True iff the in-process scheduler is enabled and running."""
     from app.scheduler import scheduler_status
@@ -179,6 +203,7 @@ def readiness() -> tuple[dict, int]:
     redis_status_ok, redis_detail = redis_ok()
     storage_status_ok, storage_detail = storage_ok()
     notif_status_ok, notif_detail = notification_provider_ok()
+    ret_ok, ret_detail = retention_ok()
     all_ok = (
         db
         and mig_ok
@@ -186,6 +211,7 @@ def readiness() -> tuple[dict, int]:
         and redis_status_ok
         and storage_status_ok
         and notif_status_ok
+        and ret_ok
     )
     body = {
         "status": "ok" if all_ok else "degraded",
@@ -196,6 +222,7 @@ def readiness() -> tuple[dict, int]:
             "redis": redis_detail,
             "storage": storage_detail,
             "notifications": notif_detail,
+            "retention": ret_detail,
         },
     }
     return body, (200 if all_ok else 503)

@@ -400,12 +400,25 @@ def test_approve_with_edit_replaces_image(client, db_session):
 
 
 def test_redact_replaces_image_status_stays_pending(client, db_session):
-    """Redact replaces the image but keeps the status as pending_manual_review."""
+    """Redact replaces the image but keeps the status as pending_manual_review.
+
+    Regression guard: the old file MUST be deleted from disk (the
+    original-code silent ``except Exception: pass`` at
+    ``manual_review_service.redact`` swallowed every failure, so
+    the original file was never removed in production).
+    """
+    from app.core.storage import _local_singleton
+
     create, login = _helpers(client, db_session)
     patient = create("patient", "auto-")
     create("admin", "auto-")
     ha = login(_latest_phone(db_session, "admin"))
     req = _create_pending_review(db_session, patient.id, description="rx")
+    # Write a real file on disk so the delete step has something to remove.
+    old_abs = _local_singleton._base / req.image_path
+    old_abs.parent.mkdir(parents=True, exist_ok=True)
+    old_abs.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 200)
+    assert old_abs.is_file(), "seed file must exist before redact"
     # Acquire lock
     client.get(f"/admin/manual-reviews/{req.id}", headers=ha)
     old_path = req.image_path
@@ -420,12 +433,72 @@ def test_redact_replaces_image_status_stays_pending(client, db_session):
     assert data["status"] == "pending_manual_review"
     assert data["request_id"] == str(req.id)
     assert "medication_requests/" in data["image_path"]
+    # Regression: old file MUST be deleted from disk.
+    assert not old_abs.is_file(), (
+        "original file must be deleted after redact"
+    )
     db_session.expire_all()
     from app.models.medication_request import MedicationRequest
     updated = db_session.get(MedicationRequest, req.id)
     assert updated.status == "pending_manual_review"
     assert updated.image_path != old_path
     assert "medication_requests/" in updated.image_path
+
+
+def test_redact_delete_failure_does_not_break_response(client, db_session, caplog):
+    """If storage.delete raises, the endpoint still returns 200 and the
+    audit is still written (the error is logged, not swallowed silently).
+
+    Regression guard for the Phase F9 silent-except bug: the previous
+    ``except Exception: pass`` swallowed every deletion failure with no
+    log line, making the operator unable to diagnose "original not deleted"
+    complaints.
+    """
+    from unittest.mock import patch
+
+    from app.core.storage import _local_singleton
+
+    create, login = _helpers(client, db_session)
+    patient = create("patient", "auto-")
+    create("admin", "auto-")
+    ha = login(_latest_phone(db_session, "admin"))
+    req = _create_pending_review(db_session, patient.id, description="rx")
+    # Write a real file on disk.
+    old_abs = _local_singleton._base / req.image_path
+    old_abs.parent.mkdir(parents=True, exist_ok=True)
+    old_abs.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 200)
+    # Acquire lock
+    client.get(f"/admin/manual-reviews/{req.id}", headers=ha)
+    caplog.set_level("WARNING")
+    new_img = io.BytesIO(b"\x89PNG\r\n\x1a\n" + b"\x00" * 300)
+    with patch.object(_local_singleton, "delete", side_effect=PermissionError("chmod 0000")):
+        r = client.post(
+            f"/admin/manual-reviews/{req.id}/redact",
+            headers=ha,
+            files={"image": ("redacted.png", new_img, "image/png")},
+        )
+    assert r.status_code == 200, r.text
+    # The old file must survive (because the delete was mocked to raise).
+    assert old_abs.is_file(), "file must survive when storage.delete raises"
+    # The warning must have been logged.
+    assert any(
+        "failed to delete original" in rec.getMessage()
+        for rec in caplog.records
+    ), "delete failure must be logged as a warning"
+    # Audit detail must NOT claim the original was deleted (honesty).
+    from app.models.audit_log import AuditLog
+
+    audit_row = (
+        db_session.query(AuditLog)
+        .filter(
+            AuditLog.action == "manual_review_redacted",
+            AuditLog.entity_id == req.id,
+        )
+        .order_by(AuditLog.created_at.desc())
+        .first()
+    )
+    assert audit_row is not None
+    assert "deleted" not in audit_row.details.lower()
 
 
 def test_redact_without_lock_returns_423(client, db_session):

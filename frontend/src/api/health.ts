@@ -34,6 +34,7 @@ export interface HealthReady {
     database: HealthCheckValue;
     migrations: HealthCheckValue;
     scheduler: HealthCheckValue;
+    retention: HealthCheckValue;
   };
 }
 

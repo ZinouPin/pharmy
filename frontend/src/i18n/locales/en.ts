@@ -548,6 +548,7 @@ export const dictionary = {
       database: "Database",
       migrations: "Migrations",
       scheduler: "Scheduler",
+      retention: "Image retention",
       maintenance: "Maintenance mode",
       environment: "Environment",
       notAvailable: "Not available (backend does not expose this)",

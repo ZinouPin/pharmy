@@ -13,12 +13,11 @@ The only differences are:
    queues simultaneously, so there's no conflict.
 4. Notification copy is the compliance-specific generic message (no mention
    of psychotropic, AI, or controlled medication per the spec).
-
-The service reuses :class:`AuditLogService`, :class:`NotificationService`,
-the :class:`Storage` abstraction, and the patient-batch-load pattern from
-the manual review service.
 """
+import logging
 import uuid
+
+logger = logging.getLogger(__name__)
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, UploadFile, status
@@ -497,12 +496,15 @@ class ComplianceReviewService:
 
     @staticmethod
     def _safe_delete_file(image_path: str | None) -> None:
+        """Best-effort delete of a storage file. Logs on failure."""
         if not image_path:
             return
         try:
             get_storage().delete(image_path)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "_safe_delete_file: failed to delete %s: %s", image_path, exc,
+            )
 
 
 def _save_image_passthrough(_db: Session, image: UploadFile) -> str:

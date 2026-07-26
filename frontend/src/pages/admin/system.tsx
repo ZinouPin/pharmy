@@ -95,6 +95,7 @@ export function AdminSystemPage() {
               />
               <MigrationHealthCheck value={ready.checks.migrations} />
               <SchedulerHealthCheck value={ready.checks.scheduler} />
+              <RetentionHealthCheck value={ready.checks.retention} />
             </div>
           )}
         </CardContent>
@@ -183,6 +184,32 @@ function SchedulerHealthCheck({ value }: { value: string }) {
   return (
     <div data-testid="scheduler-card" className="flex flex-col gap-1 rounded-md border border-border p-3">
       <span className="text-xs font-medium text-muted-foreground">{t("admin.system.scheduler")}</span>
+      <span className="flex items-center gap-2">
+        <span className={cn("h-2 w-2 rounded-full", dotClass)} aria-hidden />
+        <span className="text-sm font-medium">{isOk ? t("admin.system.statusOk") : t("admin.system.statusFail")}</span>
+        <Badge tone={badgeTone} variant="soft">{value}</Badge>
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Retention-sweep readiness card.
+ *
+ * The backend returns a string like "ok (5 files 8h ago)" when the sweep
+ * has run, "no_sweep_yet" on a fresh deploy, or "error: ..." on failure.
+ * Anything that starts with "ok" is success — green dot with the detail
+ * shown as the badge. Everything else renders red (fault or unknown).
+ */
+function RetentionHealthCheck({ value }: { value: string }) {
+  const { t } = useI18n();
+  const isOk = value.startsWith("ok");
+  const dotClass = isOk ? "bg-success" : "bg-danger";
+  const badgeTone: BadgeProps["tone"] = isOk ? "success" : "danger";
+
+  return (
+    <div data-testid="retention-card" className="flex flex-col gap-1 rounded-md border border-border p-3">
+      <span className="text-xs font-medium text-muted-foreground">{t("admin.system.retention")}</span>
       <span className="flex items-center gap-2">
         <span className={cn("h-2 w-2 rounded-full", dotClass)} aria-hidden />
         <span className="text-sm font-medium">{isOk ? t("admin.system.statusOk") : t("admin.system.statusFail")}</span>
