@@ -1,6 +1,6 @@
 /* eslint-disable react/no-unknown-property */
 
-import { useRef, useMemo, useEffect } from "react";
+import { useRef, useMemo, useEffect, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Text3D, Center } from "@react-three/drei";
 import * as THREE from "three";
@@ -44,9 +44,21 @@ interface Particle {
 }
 
 export function Scene({ progress }: SceneProps) {
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    if (typeof requestIdleCallback === "function") {
+      const id = requestIdleCallback(() => setReady(true), { timeout: 1000 });
+      return () => cancelIdleCallback(id);
+    }
+    const id = setTimeout(() => setReady(true), 500);
+    return () => clearTimeout(id);
+  }, []);
+
   return (
     <>
       <CrossTrail />
+      {ready && (
       <Canvas camera={{ position: [0, 0, 6], fov: 40 }}>
         <ambientLight intensity={0.4} />
         <directionalLight position={[10, 10, 10]} intensity={1.5} color="#ffffff" />
@@ -58,7 +70,7 @@ export function Scene({ progress }: SceneProps) {
           <Bloom luminanceThreshold={0.5} mipmapBlur intensity={0.8} />
           <Noise opacity={0.03} />
         </EffectComposer>
-      </Canvas>
+      </Canvas>)}
     </>
   );
 }

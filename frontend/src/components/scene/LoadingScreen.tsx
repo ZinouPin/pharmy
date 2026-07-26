@@ -60,7 +60,7 @@ export function LoadingScreen({ isReady, onComplete }: LoadingScreenProps) {
           <motion.div
             key="loader"
             initial={{ opacity: 1 }}
-            exit={{ opacity: 0, scale: 1.05, filter: "blur(10px)" }}
+            exit={{ opacity: 0, scale: 1.05 }}
             transition={{ duration: 1.2, ease: "easeInOut" }}
             style={{
               position: "fixed",

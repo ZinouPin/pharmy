@@ -10,6 +10,17 @@ const isCI = process.env.CI === "true";
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
+    // Override @fontsource's font-display: swap → optional to prevent layout
+    // shifts from web font swapping (CLS ~0.105 from Inter text reflow).
+    {
+      name: "font-display-optional",
+      enforce: "pre",
+      transform(code, id) {
+        if (id.includes("@fontsource") && id.endsWith(".css")) {
+          return code.replace(/font-display:\s*swap/g, "font-display: optional");
+        }
+      },
+    },
     react(),
     // Extract and inline above-the-fold CSS, defer the full stylesheet
     // asynchronously via <link rel="preload">. Eliminates render-blocking

@@ -6,30 +6,38 @@ import {
   createMemoryRouter,
   type RouteObject,
 } from "react-router-dom";
-import { SessionExpiredDialog } from "@/components/feedback/session-expired-dialog";
+const SessionExpiredDialog = lazy(() =>
+  import("@/components/feedback/session-expired-dialog").then((m) => ({
+    default: m.SessionExpiredDialog,
+  })),
+);
 
 import type * as PatientPagesModule from "@/pages/patient/pages";
 import type * as PharmacistPagesModule from "@/pages/pharmacist/pages";
 
 import { PublicRoute, RoleRoute } from "@/routes/guards";
 import { PharmacistStatusGate } from "@/routes/guards/status-gate";
-import {
-  AdminLayout,
-  BlankLayout,
-  PatientLayout,
-  PharmacistLayout,
-  PublicLayout,
-} from "@/layouts";
+import { BlankLayout, PublicLayout } from "@/layouts";
 import { RouteError } from "@/components/feedback/route-error";
 import { LoadingState } from "@/components/ui/spinner";
+
+const PatientLayout = lazy(() =>
+  import("@/layouts/role-layouts").then((m) => ({ default: m.PatientLayout })),
+);
+const PharmacistLayout = lazy(() =>
+  import("@/layouts/role-layouts").then((m) => ({ default: m.PharmacistLayout })),
+);
+const AdminLayout = lazy(() =>
+  import("@/layouts/role-layouts").then((m) => ({ default: m.AdminLayout })),
+);
 
 /**
  * Route tree (F1.6 + F1.11 + F2.12 + F5.10 code-splitting).
  *
- * Layouts and guards load eagerly (they're needed for the shell to render and
- * are small). Feature pages are React.lazy() per area, so each role's screens
- * land in their own chunk and the initial bundle stays lean. A Suspense
- * boundary (RouteSuspense) shows a spinner while a chunk loads.
+ * Feature pages are React.lazy() per area, so each role's screens land in
+ * their own chunk and the initial bundle stays lean. Auth layouts are also
+ * lazy so radix-vendor (dropdown-menu) isn't evaluated on public pages. A
+ * Suspense boundary (RouteSuspense) shows a spinner while a chunk loads.
  *
  * Phase P2 (perf): admin pages are now lazy-imported individually rather
  * than through the `pages/admin/pages.tsx` barrel. The previous barrel
@@ -272,7 +280,9 @@ const routes: RouteObject[] = [
     path: "/patient",
     element: (
       <RoleRoute allow="patient">
-        <PatientLayout />
+        <RouteSuspense>
+          <PatientLayout />
+        </RouteSuspense>
       </RoleRoute>
     ),
     errorElement: <RouteError />,
@@ -327,7 +337,9 @@ const routes: RouteObject[] = [
     path: "/pharmacist",
     element: (
       <RoleRoute allow="pharmacist">
-        <PharmacistLayout />
+        <RouteSuspense>
+          <PharmacistLayout />
+        </RouteSuspense>
       </RoleRoute>
     ),
     errorElement: <RouteError />,
@@ -387,7 +399,9 @@ const routes: RouteObject[] = [
     path: "/admin",
     element: (
       <RoleRoute allow="admin">
-        <AdminLayout />
+        <RouteSuspense>
+          <AdminLayout />
+        </RouteSuspense>
       </RoleRoute>
     ),
     errorElement: <RouteError />,

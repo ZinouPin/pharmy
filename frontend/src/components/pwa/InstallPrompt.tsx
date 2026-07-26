@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, lazy, Suspense } from "react";
 import type { CSSProperties } from "react";
 import { toast } from "sonner";
 
 import { useInstallPrompt } from "@/hooks/useInstallPrompt";
 import { useI18n } from "@/i18n";
-import { IosAddToHomeModal } from "@/components/pwa/IosAddToHomeModal";
+
+const IosAddToHomeModal = lazy(() =>
+  import("@/components/pwa/IosAddToHomeModal").then((m) => ({
+    default: m.IosAddToHomeModal,
+  })),
+);
 
 export function InstallPromptBridge() {
   const { ios, canInstall, dismissed, standalone, prompt, dismissForever } =
@@ -83,9 +88,11 @@ export function InstallPromptBridge() {
   }, [canInstall, ios, dismissed, standalone, prompt, t]);
 
   return (
-    <IosAddToHomeModal
-      open={iosOpen}
-      onClose={() => { setIosOpen(false); dismissForever(); }}
-    />
+    <Suspense fallback={null}>
+      <IosAddToHomeModal
+        open={iosOpen}
+        onClose={() => { setIosOpen(false); dismissForever(); }}
+      />
+    </Suspense>
   );
 }

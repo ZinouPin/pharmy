@@ -18,8 +18,10 @@ export function Brand({ subtitle, className, to = "/" }: BrandProps) {
       aria-label="Pharmy home"
     >
       <img
-        src="/logo-bg.webp"
+        src="/logo-bg-sm.webp"
         alt="Pharmy"
+        width={240}
+        height={160}
         className="h-12 w-auto"
       />
       {subtitle ? (

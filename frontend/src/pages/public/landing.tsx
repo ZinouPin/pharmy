@@ -23,7 +23,7 @@ export function LandingPage() {
     <>
       {/* Hero */}
       <section className="relative min-h-screen overflow-hidden">
-        <div className="absolute inset-0 bg-cover bg-[50%_35%] bg-no-repeat" style={{ backgroundImage: 'url("/header.webp")' }} />
+        <img src="/header.webp" alt="" width={1024} height={1024} className="absolute inset-0 h-full w-full object-cover object-[50%_35%]" fetchpriority="high" />
         <div className="absolute inset-0 bg-gradient-to-b from-background/85 via-background/60 to-background/40" />
         <div className="absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-b from-background/0 to-background pointer-events-none lg:h-28" />
         <Container size="xl" className="relative z-10 flex min-h-screen flex-col items-center justify-center gap-6 py-20 text-center">

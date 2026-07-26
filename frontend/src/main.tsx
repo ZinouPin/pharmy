@@ -3,25 +3,11 @@ import { createRoot } from "react-dom/client";
 
 import { initSentry } from "@/lib/sentry";
 
-// Inter — self-hosted via @fontsource (Phase 9.5, D3). Previously the Tailwind
-// stack referenced Inter but it was never loaded, so the app fell back to
-// Segoe UI / system fonts. Weights 400/500/600/700 cover the whole UI.
-//
-// Phase P1 (perf): previously imported `@fontsource/inter/{400,500,600,700}.css`
-// which declared 4 weights × 7 script subsets (latin, latin-ext, cyrillic,
-// cyrillic-ext, greek, greek-ext, vietnamese) = 28 @font-face declarations
-// and 56 emitted woff/woff2 files. Pharmy only renders Latin + Latin-ext
-// (English + French UI strings); Arabic falls back to system fonts. Switching
-// to the per-subset CSS files drops the unused subsets and ships only the
-// 8 @font-face declarations we actually need (16 font files total).
-import "@fontsource/inter/latin-400.css";
-import "@fontsource/inter/latin-500.css";
-import "@fontsource/inter/latin-600.css";
-import "@fontsource/inter/latin-700.css";
-import "@fontsource/inter/latin-ext-400.css";
-import "@fontsource/inter/latin-ext-500.css";
-import "@fontsource/inter/latin-ext-600.css";
-import "@fontsource/inter/latin-ext-700.css";
+// Inter — self-hosted via @fontsource-variable (Phase P1 perf). Previously
+// imported 8 static CSS files (4 weights × 2 subsets = 16 woff/woff2 files,
+// ~240 KiB). The variable font bundles all weights (100-900) into 2 subset
+// woff2 files (~133 KiB) and avoids the 8-request font waterfall on LCP.
+import "@/styles/inter-variable.css";
 
 import "@/styles/globals.css";
 import { App } from "@/app";

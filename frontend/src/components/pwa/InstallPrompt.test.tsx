@@ -37,6 +37,16 @@ vi.mock("sonner", () => ({
   Toaster: () => null,
 }));
 
+vi.mock("@/components/pwa/IosAddToHomeModal", () => ({
+  IosAddToHomeModal: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
+    open ? (
+      <div>
+        <h2>Install Pharmy on your iPhone</h2>
+        <button onClick={onClose}>Got it</button>
+      </div>
+    ) : null,
+}));
+
 import { InstallPromptBridge } from "@/components/pwa/InstallPrompt";
 
 function renderWithI18n(ui: ReactNode) {
@@ -138,12 +148,12 @@ describe("InstallPromptBridge", () => {
     expect(mockDismissForever).not.toHaveBeenCalled();
   });
 
-  it("shows the iOS modal for an iOS user without beforeinstallprompt", () => {
+  it("shows the iOS modal for an iOS user without beforeinstallprompt", async () => {
     mockHookState.mobile = true;
     mockHookState.ios = true;
     renderWithI18n(<InstallPromptBridge />);
 
-    act(() => {
+    await act(async () => {
       vi.advanceTimersByTime(5000);
     });
 
@@ -154,12 +164,12 @@ describe("InstallPromptBridge", () => {
     expect(mockToast).not.toHaveBeenCalled();
   });
 
-  it("pressing Got it on the iOS modal dismisses forever", () => {
+  it("pressing Got it on the iOS modal dismisses forever", async () => {
     mockHookState.mobile = true;
     mockHookState.ios = true;
     renderWithI18n(<InstallPromptBridge />);
 
-    act(() => {
+    await act(async () => {
       vi.advanceTimersByTime(5000);
     });
 
