@@ -297,19 +297,23 @@ export function AdminManualReviewDetailPage() {
             >
               <AlertTriangle className="h-5 w-5" aria-hidden />
               <p className="text-center">
-                {imageError?.kind === "timeout"
-                  ? "The image is taking too long to load."
-                  : "We couldn’t load the prescription image."}
+                {imageError?.httpStatus === 410
+                  ? "This image was deleted after the retention window."
+                  : imageError?.kind === "timeout"
+                    ? "The image is taking too long to load."
+                    : "We couldn't load the prescription image."}
               </p>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={imageRetry}
-                leftIcon={<RefreshCw className="h-4 w-4" aria-hidden />}
-              >
-                Try again
-              </Button>
+              {imageError?.httpStatus !== 410 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={imageRetry}
+                  leftIcon={<RefreshCw className="h-4 w-4" aria-hidden />}
+                >
+                  Try again
+                </Button>
+              ) : null}
             </div>
           ) : (
             <div className="overflow-hidden rounded-lg border">

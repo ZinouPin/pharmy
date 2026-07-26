@@ -68,14 +68,24 @@ export function LoadingScreen({ isReady, onComplete }: LoadingScreenProps) {
               width: "100vw",
               height: "100dvh",
               zIndex: 50,
-              backgroundImage: "url(/bg-pharmy.webp)",
-              backgroundSize: "cover",
-              backgroundPosition: "center",
-              backgroundRepeat: "no-repeat",
               overflow: "hidden",
               margin: 0,
             }}
           >
+            <img
+              src="/bg-pharmy.webp"
+              alt=""
+              fetchpriority="high"
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+                objectFit: "cover",
+                objectPosition: "center",
+                pointerEvents: "none",
+              }}
+            />
             <Suspense fallback={<LoadingState />}>
               <LazyScene progress={progress} />
             </Suspense>

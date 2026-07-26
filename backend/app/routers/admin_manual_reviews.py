@@ -66,6 +66,12 @@ def get_manual_review_image(
     svc = ManualReviewService(db)
     detail = svc.get_detail(review_id, admin)
     storage = get_storage()
+    if not storage.exists(detail["image_path"]):
+        return JSONResponse(
+            status_code=status.HTTP_410_GONE,
+            content={"detail": "This image was auto-deleted after the retention window."},
+            headers={"X-Error-Code": "image_expired"},
+        )
     abs_path = storage.absolute_path(detail["image_path"])
     if abs_path is not None:
         return FileResponse(abs_path)

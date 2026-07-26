@@ -35,10 +35,47 @@ export default defineConfig({
               { width: 1300, height: 900 },  // desktop
             ],
             inline: true,
-            deferStylesheets: true,
+            deferStylesheets: false,
             timeout: 30000,
             logListings: true,
           }),
+          // Convert the render-blocking <link rel="stylesheet"> to a
+          // non-blocking <link media="print"> + onload="this.media='all'".
+          // The critical CSS is already inlined above; this loads the full
+          // stylesheet asynchronously without blocking first paint.
+          {
+            name: "defer-stylesheet",
+            enforce: "post",
+            transformIndexHtml(html: string) {
+              return html.replace(
+                /<link rel="stylesheet" crossorigin href="([^"]+\.css)">/g,
+                (_match, href: string) =>
+                  `<link rel="stylesheet" href="${href}" media="print" onload="this.media='all'" />` +
+                  `<noscript><link rel="stylesheet" href="${href}" /></noscript>`,
+              );
+            },
+          },
+        // Strip modulepreload hints for heavy vendor chunks that are ONLY
+        // needed on deep dynamic imports (Three.js for the landing page scene,
+        // Radix UI for auth pages). Preloading a 945 KB three-vendor chunk on
+        // every page load defeats the dynamic-import strategy — the browser
+        // downloads and parses it before the JS engine even calls import().
+        // The real import() still works; we just remove the <link> hint so
+        // the browser doesn't fetch it proactively.
+        {
+          name: "strip-vendor-preloads",
+          enforce: "post",
+          transformIndexHtml(html: string) {
+            const strip = ["three-vendor", "radix-vendor"];
+            return html.replace(
+              new RegExp(
+                `<link rel="modulepreload"[^>]*href="[^"]*(${strip.join("|")})[^"]*"[^>]*>`,
+                "g",
+              ),
+              "",
+            );
+          },
+        },
         ]),
   ],
   resolve: {
@@ -79,7 +116,6 @@ export default defineConfig({
             "@radix-ui/react-dialog",
             "@radix-ui/react-dropdown-menu",
             "@radix-ui/react-label",
-            "@radix-ui/react-slot",
             "@radix-ui/react-tabs",
             "@radix-ui/react-tooltip",
           ],

@@ -18,8 +18,8 @@ import logging
 from datetime import datetime, timezone
 from typing import AsyncIterator, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile
-from fastapi.responses import Response, StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_admin, require_not_under_maintenance
@@ -164,6 +164,12 @@ def get_request_image(
     if not detail.image_path:
         raise HTTPException(status_code=404, detail="Image not found.")
     storage = get_storage()
+    if not storage.exists(detail.image_path):
+        return JSONResponse(
+            status_code=status.HTTP_410_GONE,
+            content={"detail": "This image was auto-deleted after the retention window."},
+            headers={"X-Error-Code": "image_expired"},
+        )
     abs_path = storage.absolute_path(detail.image_path)
     if abs_path is not None:
         return FileResponse(abs_path)

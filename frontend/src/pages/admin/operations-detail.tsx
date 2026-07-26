@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 
 import { toHttpError } from "@/api";
+import type { UseObjectUrlError } from "@/hooks/useObjectUrl";
 import {
   useAdminOperationsRequestDetail,
   useDeleteRequest,
@@ -561,7 +562,7 @@ function RequestImage({
   imagePath: string | null;
   imageUrl: string | undefined;
   imageLoading: boolean;
-  imageError: boolean;
+  imageError: UseObjectUrlError | null;
   imageRetry: () => void;
 }) {
   const obj = useObjectUrl(imagePath);
@@ -578,11 +579,16 @@ function RequestImage({
     );
   }
   if (error || imgError || !imageUrl) {
+    const isPurged = error && "httpStatus" in error && error.httpStatus === 410;
     return (
       <div className="flex h-48 flex-col items-center justify-center gap-1 text-sm text-muted-foreground">
         <ImageIcon className="h-5 w-5 opacity-40" aria-hidden />
-        <span>Image not available (file may have been auto-purged).</span>
-        {imageRetry ? (
+        <span>
+          {isPurged
+            ? "This image was deleted after the retention window."
+            : "Image not available (file may have been auto-purged)."}
+        </span>
+        {!isPurged && imageRetry ? (
           <Button variant="outline" size="sm" onClick={imageRetry} className="mt-2">
             Retry
           </Button>

@@ -1,7 +1,7 @@
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_admin
@@ -64,6 +64,12 @@ def get_compliance_review_image(
     detail = svc.get_detail(review_id, admin)
     db.commit()
     storage = get_storage()
+    if not storage.exists(detail["image_path"]):
+        return JSONResponse(
+            status_code=status.HTTP_410_GONE,
+            content={"detail": "This image was auto-deleted after the retention window."},
+            headers={"X-Error-Code": "image_expired"},
+        )
     abs_path = storage.absolute_path(detail["image_path"])
     if abs_path is not None:
         return FileResponse(abs_path)
