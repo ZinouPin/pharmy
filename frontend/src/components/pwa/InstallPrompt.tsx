@@ -48,7 +48,7 @@ export function InstallPromptBridge() {
             borderRadius: "8px",
             fontWeight: 600,
             fontSize: "14px",
-            padding: "16px 18px",
+            padding: "16px 28px",
             border: "none",
           },
           cancelButtonStyle: cancelBtnStyle,
