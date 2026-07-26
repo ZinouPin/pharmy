@@ -124,7 +124,7 @@ describe("InstallPromptBridge", () => {
     expect(mockPrompt).toHaveBeenCalledTimes(1);
   });
 
-  it("clicking Not now on the toast calls dismissForever()", () => {
+  it("clicking Not now does NOT call dismissForever (prompt reappears next visit)", () => {
     mockHookState.mobile = true;
     mockHookState.canInstall = true;
     renderWithI18n(<InstallPromptBridge />);
@@ -133,9 +133,9 @@ describe("InstallPromptBridge", () => {
     const cancel = mockToast.mock.calls[0]?.[1]?.cancel;
     expect(cancel).toBeDefined();
     expect(typeof cancel.label).toBe("string");
-
-    cancel.onClick();
-    expect(mockDismissForever).toHaveBeenCalledTimes(1);
+    // No onClick handler — toast only closes, no persistence.
+    expect(cancel.onClick).toBeUndefined();
+    expect(mockDismissForever).not.toHaveBeenCalled();
   });
 
   it("shows the iOS modal for an iOS user without beforeinstallprompt", () => {
@@ -181,14 +181,13 @@ describe("InstallPromptBridge", () => {
     vi.advanceTimersByTime(2000);
     expect(mockToast).toHaveBeenCalledTimes(1);
 
-    // Fallback toast has no action button, only a cancel (dismiss) button.
+    // Fallback toast has only a cancel button with no onClick (closes toast only).
     const [, options] = mockToast.mock.calls[0];
     expect(options.cancel).toBeDefined();
     expect(typeof options.cancel.label).toBe("string");
+    expect(options.cancel.onClick).toBeUndefined();
     expect(options.action).toBeUndefined();
-
-    options.cancel.onClick();
-    expect(mockDismissForever).toHaveBeenCalledTimes(1);
+    expect(mockDismissForever).not.toHaveBeenCalled();
   });
 
   it("shows the native install toast when canInstall flips from false to true before timer fires", () => {

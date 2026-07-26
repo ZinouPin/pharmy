@@ -58,7 +58,6 @@ export function InstallPromptBridge() {
           },
           cancel: {
             label: t("pwa.install.notNowButton"),
-            onClick: () => { dismissForever(); },
           },
         });
       } else if (ios) {
@@ -75,14 +74,13 @@ export function InstallPromptBridge() {
           cancelButtonStyle: cancelBtnStyle,
           cancel: {
             label: t("pwa.install.fallbackClose"),
-            onClick: () => { dismissForever(); },
           },
         });
       }
     }, 4000);
 
     return () => clearTimeout(timer);
-  }, [canInstall, ios, dismissed, standalone, prompt, dismissForever, t]);
+  }, [canInstall, ios, dismissed, standalone, prompt, t]);
 
   return (
     <IosAddToHomeModal
