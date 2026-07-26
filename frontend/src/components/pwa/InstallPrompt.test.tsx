@@ -190,4 +190,30 @@ describe("InstallPromptBridge", () => {
     options.cancel.onClick();
     expect(mockDismissForever).toHaveBeenCalledTimes(1);
   });
+
+  it("shows the native install toast when canInstall flips from false to true before timer fires", () => {
+    mockHookState.mobile = true;
+    mockHookState.canInstall = false;
+    const { rerender } = render(<I18nProvider><InstallPromptBridge /></I18nProvider>);
+
+    // 1s into the 4s timer.
+    vi.advanceTimersByTime(1000);
+    expect(mockToast).not.toHaveBeenCalled();
+
+    // beforeinstallprompt fires — canInstall flips to true.
+    mockHookState.canInstall = true;
+    // Re-render triggers effect cleanup + re-run with new canInstall.
+    rerender(<I18nProvider><InstallPromptBridge /></I18nProvider>);
+
+    // New 4s timer. Advance past old timer's remaining time + new timer.
+    vi.advanceTimersByTime(5000);
+    expect(mockToast).toHaveBeenCalledTimes(1);
+
+    // Native install toast has both action (Install) and cancel (Not now).
+    const [, options] = mockToast.mock.calls[0];
+    expect(options.action).toBeDefined();
+    expect(options.action.label).toBe("Install");
+    expect(options.cancel).toBeDefined();
+    expect(options.cancel.label).toBe("Not now");
+  });
 });

@@ -10,13 +10,15 @@ export function InstallPromptBridge() {
     useInstallPrompt();
   const { t } = useI18n();
   const [iosOpen, setIosOpen] = useState(false);
-  const triggeredRef = useRef(false);
+  const firedRef = useRef(false);
 
   useEffect(() => {
-    if (dismissed || standalone || triggeredRef.current) return;
-    triggeredRef.current = true;
+    if (dismissed || standalone) return;
 
     const timer = setTimeout(() => {
+      if (firedRef.current) return;
+      firedRef.current = true;
+
       if (canInstall) {
         // Chrome (desktop or Android) — native install dialog.
         toast(t("pwa.install.title"), {
