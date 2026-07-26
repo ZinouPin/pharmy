@@ -3,8 +3,7 @@ import { RouterProvider } from "react-router-dom";
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { Toaster, toast } from "sonner";
-import * as Sentry from "@sentry/react";
-import { AnimatePresence } from "framer-motion";
+import { captureException } from "@/lib/sentry";
 
 import { router } from "@/routes";
 import { AuthProvider, useAuth } from "@/auth";
@@ -35,7 +34,7 @@ export function App() {
   const queryClient = useMemo(() => createQueryClient(), []);
 
   return (
-    <ErrorBoundary onError={(error) => Sentry.captureException(error)}>
+    <ErrorBoundary onError={(error) => captureException(error)}>
       <ThemeProvider>
         <I18nProvider>
           <QueryClientProvider client={queryClient}>
@@ -89,18 +88,14 @@ function AppShell() {
   if (!webgl) {
     return (
       <Suspense fallback={null}>
-        <AnimatePresence mode="wait">
-          <LoadingScreen isReady={isReady} onComplete={handleComplete} />
-        </AnimatePresence>
+        <LoadingScreen isReady={isReady} onComplete={handleComplete} />
       </Suspense>
     );
   }
 
   return (
     <Suspense fallback={<LoadingState />}>
-      <AnimatePresence mode="wait">
-        <LoadingScreen key="loader" isReady={isReady} onComplete={handleComplete} />
-      </AnimatePresence>
+      <LoadingScreen key="loader" isReady={isReady} onComplete={handleComplete} />
     </Suspense>
   );
 }

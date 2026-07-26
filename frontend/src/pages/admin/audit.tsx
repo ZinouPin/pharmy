@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, memo, useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -172,7 +172,7 @@ export function AdminAuditPage() {
                         key={log.id}
                         log={log}
                         isExpanded={isExpanded}
-                        onToggle={() => toggleExpanded(log.id)}
+                        onToggle={toggleExpanded}
                       />
                     );
                   })}
@@ -215,14 +215,17 @@ export function AdminAuditPage() {
 
 /* --------------------------------------------------- row component */
 
-function AuditRow({
+const AuditRow = memo(function AuditRow({
   log,
   isExpanded,
   onToggle,
 }: {
   log: AuditLog;
   isExpanded: boolean;
-  onToggle: () => void;
+  /** Stable per-row callback: receives the row's id so the parent can pass
+   *  a single `useCallback` reference instead of a per-row arrow (which
+   *  would defeat the `React.memo` shallow comparator). */
+  onToggle: (id: string) => void;
 }) {
   const { t } = useI18n();
 
@@ -242,11 +245,11 @@ function AuditRow({
           "border-b border-border/60 transition-colors hover:bg-muted/30 cursor-pointer",
           isExpanded && "bg-muted/20",
         )}
-        onClick={onToggle}
+        onClick={() => onToggle(log.id)}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            onToggle();
+            onToggle(log.id);
           }
         }}
         tabIndex={0}
@@ -304,7 +307,7 @@ function AuditRow({
       ) : null}
     </>
   );
-}
+});
 
 /* --------------------------------------------------- skeleton */
 

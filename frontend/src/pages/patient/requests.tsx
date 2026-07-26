@@ -193,7 +193,7 @@ export function PatientRequestsPage() {
               key={r.id}
               request={r}
               responseCount={r.response_count}
-              onDelete={() => setDeleteTarget(r)}
+              onDelete={setDeleteTarget}
               deleting={deleteReq.isPending && deleteReq.variables === r.id}
             />
           ))}

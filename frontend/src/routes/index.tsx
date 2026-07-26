@@ -10,7 +10,6 @@ import { SessionExpiredDialog } from "@/components/feedback/session-expired-dial
 
 import type * as PatientPagesModule from "@/pages/patient/pages";
 import type * as PharmacistPagesModule from "@/pages/pharmacist/pages";
-import type * as AdminPagesModule from "@/pages/admin/pages";
 
 import { PublicRoute, RoleRoute } from "@/routes/guards";
 import { PharmacistStatusGate } from "@/routes/guards/status-gate";
@@ -31,6 +30,12 @@ import { LoadingState } from "@/components/ui/spinner";
  * are small). Feature pages are React.lazy() per area, so each role's screens
  * land in their own chunk and the initial bundle stays lean. A Suspense
  * boundary (RouteSuspense) shows a spinner while a chunk loads.
+ *
+ * Phase P2 (perf): admin pages are now lazy-imported individually rather
+ * than through the `pages/admin/pages.tsx` barrel. The previous barrel
+ * pulled all 14 admin page modules (96 KB chunk including operations.tsx
+ * and operations-detail.tsx) on ANY admin route visit. Now `/admin/audit`
+ * loads ONLY `pages/admin/audit.tsx`, etc. Each admin page is its own chunk.
  */
 
 // Public + auth
@@ -89,12 +94,70 @@ const PharmacistAnalyticsPage = lazy(() =>
   import("@/pages/pharmacist/analytics").then((m) => ({ default: m.PharmacistAnalyticsPage })),
 );
 
-// Admin — standalone pages with their own files
+// Admin — Phase P2: each page lazy-imported individually so each admin route
+// loads ONLY its own chunk, not the 14-page admin barrel.
 const AdminDashboardPage = lazy(() =>
   import("@/pages/admin/dashboard").then((m) => ({ default: m.AdminDashboardPage })),
 );
 const AdminOperationsPage = lazy(() =>
   import("@/pages/admin/operations").then((m) => ({ default: m.AdminOperationsPage })),
+);
+const AdminApprovalsPage = lazy(() =>
+  import("@/pages/admin/approvals").then((m) => ({ default: m.AdminApprovalsPage })),
+);
+const AdminOperationsRequestDetailPage = lazy(() =>
+  import("@/pages/admin/operations-detail").then((m) => ({
+    default: m.AdminOperationsRequestDetailPage,
+  })),
+);
+const AdminManualReviewsListPage = lazy(() =>
+  import("@/pages/admin/manual-reviews-list").then((m) => ({
+    default: m.AdminManualReviewsListPage,
+  })),
+);
+const AdminManualReviewDetailPage = lazy(() =>
+  import("@/pages/admin/manual-review-detail").then((m) => ({
+    default: m.AdminManualReviewDetailPage,
+  })),
+);
+const AdminComplianceReviewsListPage = lazy(() =>
+  import("@/pages/admin/compliance-reviews-list").then((m) => ({
+    default: m.AdminComplianceReviewsListPage,
+  })),
+);
+const AdminComplianceReviewDetailPage = lazy(() =>
+  import("@/pages/admin/compliance-review-detail").then((m) => ({
+    default: m.AdminComplianceReviewDetailPage,
+  })),
+);
+const AdminPharmaciesPage = lazy(() =>
+  import("@/pages/admin/pharmacies").then((m) => ({ default: m.AdminPharmaciesPage })),
+);
+const AdminPhotosPage = lazy(() =>
+  import("@/pages/admin/photos").then((m) => ({ default: m.AdminPhotosPage })),
+);
+const AdminUsersPage = lazy(() =>
+  import("@/pages/admin/users").then((m) => ({ default: m.AdminUsersPage })),
+);
+const AdminAuditPage = lazy(() =>
+  import("@/pages/admin/audit").then((m) => ({ default: m.AdminAuditPage })),
+);
+const AdminSystemPage = lazy(() =>
+  import("@/pages/admin/system").then((m) => ({ default: m.AdminSystemPage })),
+);
+const AdminNotificationsPage = lazy(() =>
+  import("@/pages/admin/notifications").then((m) => ({ default: m.AdminNotificationsPage })),
+);
+const AdminSettingsPage = lazy(() =>
+  import("@/pages/admin/settings").then((m) => ({ default: m.AdminSettingsPage })),
+);
+const AdminPharmacistDetailPage = lazy(() =>
+  import("@/pages/admin/pharmacist-detail").then((m) => ({
+    default: m.AdminPharmacistDetailPage,
+  })),
+);
+const AdminUserDetailPage = lazy(() =>
+  import("@/pages/admin/user-detail").then((m) => ({ default: m.AdminUserDetailPage })),
 );
 
 /** Suspense boundary for lazy route elements. */
@@ -138,18 +201,6 @@ function PharmacistPage({
   const C = lazy(() =>
     import("@/pages/pharmacist/pages").then((m) => ({ default: pick(m) })),
   );
-  return (
-    <RouteSuspense>
-      <C />
-    </RouteSuspense>
-  );
-}
-function AdminPage({
-  pick,
-}: {
-  pick: (m: typeof AdminPagesModule) => React.ComponentType;
-}) {
-  const C = lazy(() => import("@/pages/admin/pages").then((m) => ({ default: pick(m) })));
   return (
     <RouteSuspense>
       <C />
@@ -349,27 +400,102 @@ const routes: RouteObject[] = [
           </RouteSuspense>
         ),
       },
-      { path: "approvals", element: <AdminPage pick={(m) => m.AdminApprovalsPage} /> },
+      { path: "approvals", element: (
+          <RouteSuspense>
+            <AdminApprovalsPage />
+          </RouteSuspense>
+        ),
+      },
       { path: "operations", element: (
           <RouteSuspense>
             <AdminOperationsPage />
           </RouteSuspense>
         ),
       },
-      { path: "operations/:requestId", element: <AdminPage pick={(m) => m.AdminOperationsRequestDetailPage} /> },
-      { path: "manual-reviews", element: <AdminPage pick={(m) => m.AdminManualReviewsListPage} /> },
-      { path: "manual-reviews/:reviewId", element: <AdminPage pick={(m) => m.AdminManualReviewDetailPage} /> },
-      { path: "compliance-reviews", element: <AdminPage pick={(m) => m.AdminComplianceReviewsListPage} /> },
-      { path: "compliance-reviews/:reviewId", element: <AdminPage pick={(m) => m.AdminComplianceReviewDetailPage} /> },
-      { path: "pharmacies", element: <AdminPage pick={(m) => m.AdminPharmaciesPage} /> },
-      { path: "photos", element: <AdminPage pick={(m) => m.AdminPhotosPage} /> },
-      { path: "users", element: <AdminPage pick={(m) => m.AdminUsersPage} /> },
-      { path: "audit", element: <AdminPage pick={(m) => m.AdminAuditPage} /> },
-      { path: "system", element: <AdminPage pick={(m) => m.AdminSystemPage} /> },
-      { path: "notifications", element: <AdminPage pick={(m) => m.AdminNotificationsPage} /> },
-      { path: "settings", element: <AdminPage pick={(m) => m.AdminSettingsPage} /> },
-      { path: "pharmacists/:id", element: <AdminPage pick={(m) => m.AdminPharmacistDetailPage} /> },
-      { path: "users/:id", element: <AdminPage pick={(m) => m.AdminUserDetailPage} /> },
+      { path: "operations/:requestId", element: (
+          <RouteSuspense>
+            <AdminOperationsRequestDetailPage />
+          </RouteSuspense>
+        ),
+      },
+      { path: "manual-reviews", element: (
+          <RouteSuspense>
+            <AdminManualReviewsListPage />
+          </RouteSuspense>
+        ),
+      },
+      { path: "manual-reviews/:reviewId", element: (
+          <RouteSuspense>
+            <AdminManualReviewDetailPage />
+          </RouteSuspense>
+        ),
+      },
+      { path: "compliance-reviews", element: (
+          <RouteSuspense>
+            <AdminComplianceReviewsListPage />
+          </RouteSuspense>
+        ),
+      },
+      { path: "compliance-reviews/:reviewId", element: (
+          <RouteSuspense>
+            <AdminComplianceReviewDetailPage />
+          </RouteSuspense>
+        ),
+      },
+      { path: "pharmacies", element: (
+          <RouteSuspense>
+            <AdminPharmaciesPage />
+          </RouteSuspense>
+        ),
+      },
+      { path: "photos", element: (
+          <RouteSuspense>
+            <AdminPhotosPage />
+          </RouteSuspense>
+        ),
+      },
+      { path: "users", element: (
+          <RouteSuspense>
+            <AdminUsersPage />
+          </RouteSuspense>
+        ),
+      },
+      { path: "audit", element: (
+          <RouteSuspense>
+            <AdminAuditPage />
+          </RouteSuspense>
+        ),
+      },
+      { path: "system", element: (
+          <RouteSuspense>
+            <AdminSystemPage />
+          </RouteSuspense>
+        ),
+      },
+      { path: "notifications", element: (
+          <RouteSuspense>
+            <AdminNotificationsPage />
+          </RouteSuspense>
+        ),
+      },
+      { path: "settings", element: (
+          <RouteSuspense>
+            <AdminSettingsPage />
+          </RouteSuspense>
+        ),
+      },
+      { path: "pharmacists/:id", element: (
+          <RouteSuspense>
+            <AdminPharmacistDetailPage />
+          </RouteSuspense>
+        ),
+      },
+      { path: "users/:id", element: (
+          <RouteSuspense>
+            <AdminUserDetailPage />
+          </RouteSuspense>
+        ),
+      },
     ],
   },
 

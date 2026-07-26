@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "node:path";
 
-// https://vitejs.dev/config/
+// https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -10,7 +10,23 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  esbuild: {
+    // Strip license comments from output (saves a few KB across vendor chunks).
+    legalComments: "none",
+    // Mark `console.log` / `console.debug` as side-effect-free so esbuild
+    // tree-shakes them out of production minified output. `console.error`
+    // and `console.warn` are intentionally kept — they're used by the
+    // ErrorBoundary and the lazy-Sentry wrapper for legitimate diagnostics.
+    // Dev mode is unaffected (this only applies during minification).
+    pure: ["console.log", "console.debug"],
+  },
   build: {
+    // Emit modern JS — optional chaining, nullish coalescing, async/await,
+    // and class fields stay native instead of being transpiled down. Safe
+    // for Chrome 80+ / Firefox 72+ / Safari 13.1+ / Edge 80+ (covers any
+    // phone updated in the last ~5 years, which is the same set Vite's
+    // default `'modules'` target effectively reaches).
+    target: "es2020",
     // Split heavy vendor libraries into their own chunks so the initial
     // bundle (app shell + auth) stays lean, and lazy route chunks stay small.
     rollupOptions: {

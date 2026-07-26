@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, CreditCard, FileText, Phone as PhoneIcon } from "lucide-react";
 
@@ -22,8 +23,13 @@ export interface FeedItemProps {
  * Displays ONLY: description, status, expires_at (countdown), created_at. The
  * whole card links to the detail view. No patient identity is ever rendered —
  * the view model carries none of it by construction.
+ *
+ * Memoised so a parent re-render (e.g. React Query polling refetch returning
+ * the same data) doesn't re-render every visible card. The two props
+ * (`request`, `myResponse`) come from stable React Query cache references,
+ * so the default shallow comparator is sufficient.
  */
-export function FeedItem({ request, myResponse }: FeedItemProps) {
+export const FeedItem = memo(function FeedItem({ request, myResponse }: FeedItemProps) {
   const description = request.description?.trim();
   const isFullRx = isFullPrescription(request);
   const isActive = request.status === "active";
@@ -98,4 +104,4 @@ export function FeedItem({ request, myResponse }: FeedItemProps) {
       </CardContent>
     </Card>
   );
-}
+});

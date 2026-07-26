@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, CreditCard, FileText, MapPin, MessageSquare, Pill, Trash2 } from "lucide-react";
 
@@ -17,8 +18,10 @@ export interface RequestCardProps {
   responseCount?: number;
   /** Optional delete handler. When provided (and the status allows it), a
    *  trash button renders OUTSIDE the navigation link so deleting doesn't
-   *  also navigate to the detail page. */
-  onDelete?: () => void;
+   *  also navigate to the detail page. The handler receives the request so
+   *  callers can pass a stable `setState` setter directly (instead of a
+   *  per-row arrow function, which would defeat `React.memo`). */
+  onDelete?: (request: MedicationRequestRead) => void;
   /** Loading state for the per-row delete (disables + spins the button). */
   deleting?: boolean;
 }
@@ -29,8 +32,19 @@ export interface RequestCardProps {
  * Whole card is a link to the detail page (touch target friendly). The
  * countdown only renders while the request is active; terminal statuses show
  * their absolute expiry date instead.
+ *
+ * Memoised so a parent re-render (e.g. React Query polling refetch returning
+ * the same data) doesn't re-render every visible card. The `request` prop
+ * comes from a stable React Query cache reference; `responseCount` /
+ * `deleting` are primitives; `onDelete` should be a `useCallback` in the
+ * parent (the `usePatientRequests` / `pages/patient/requests.tsx` patterns
+ * already do this) so the shallow comparator sees a stable reference.
+ *
+ * Note: `useWilayas()` runs internally per-card and triggers a re-render when
+ * the wilaya list loads — this is correct behaviour (we want the wilaya names
+ * to display once loaded) and React.memo does not block it.
  */
-export function RequestCard({
+export const RequestCard = memo(function RequestCard({
   request,
   responseCount,
   onDelete,
@@ -152,7 +166,7 @@ export function RequestCard({
           {canDelete ? (
             <button
               type="button"
-              onClick={onDelete}
+              onClick={() => onDelete?.(request)}
               disabled={deleting}
               aria-label={`Delete request ${title}`}
               title="Delete this request"
@@ -165,4 +179,4 @@ export function RequestCard({
       </CardContent>
     </Card>
   );
-}
+});
