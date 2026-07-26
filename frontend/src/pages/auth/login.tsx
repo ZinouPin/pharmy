@@ -106,7 +106,7 @@ export function LoginPage() {
 
   return (
     <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-4 py-10">
-      <div className="absolute inset-0 bg-cover bg-center bg-no-repeat" style={{ backgroundImage: 'url("/login.png")' }} />
+      <div className="absolute inset-0 bg-cover bg-center bg-no-repeat" style={{ backgroundImage: 'url("/login.webp")' }} />
       <div className="absolute inset-0 bg-gradient-to-t from-background/80 via-background/40 to-background/0" />
       <Container size="lg" className="relative z-10 w-full">
         <div className="mb-8 flex justify-center">

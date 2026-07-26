@@ -173,7 +173,7 @@ export function RegisterPharmacistPage() {
 
   return (
     <div className="relative flex h-screen flex-col items-center justify-center overflow-hidden px-4 py-4">
-      <div className="absolute inset-0 bg-cover bg-center bg-no-repeat" style={{ backgroundImage: 'url("/loginpharm.png")' }} />
+      <div className="absolute inset-0 bg-cover bg-center bg-no-repeat" style={{ backgroundImage: 'url("/loginpharm.webp")' }} />
       <div className="absolute inset-0 bg-gradient-to-t from-background/80 via-background/40 to-background/0" />
       <Container size="md" className="relative z-10 w-full overflow-y-auto no-scrollbar">
         <div className="mb-4 flex justify-center">

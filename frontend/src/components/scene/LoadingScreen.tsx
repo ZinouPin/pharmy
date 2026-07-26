@@ -68,7 +68,7 @@ export function LoadingScreen({ isReady, onComplete }: LoadingScreenProps) {
               width: "100vw",
               height: "100dvh",
               zIndex: 50,
-              backgroundImage: "url(/bg-pharmy.png)",
+              backgroundImage: "url(/bg-pharmy.webp)",
               backgroundSize: "cover",
               backgroundPosition: "center",
               backgroundRepeat: "no-repeat",

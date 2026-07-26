@@ -23,7 +23,7 @@ export function LandingPage() {
     <>
       {/* Hero */}
       <section className="relative min-h-screen overflow-hidden">
-        <div className="absolute inset-0 bg-cover bg-[50%_35%] bg-no-repeat" style={{ backgroundImage: 'url("/header.png")' }} />
+        <div className="absolute inset-0 bg-cover bg-[50%_35%] bg-no-repeat" style={{ backgroundImage: 'url("/header.webp")' }} />
         <div className="absolute inset-0 bg-gradient-to-b from-background/85 via-background/60 to-background/40" />
         <div className="absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-b from-background/0 to-background pointer-events-none lg:h-28" />
         <Container size="xl" className="relative z-10 flex min-h-screen flex-col items-center justify-center gap-6 py-20 text-center">
@@ -58,7 +58,7 @@ export function LandingPage() {
 
       {/* How it works */}
       <section aria-labelledby="how-it-works" className="relative overflow-hidden py-16 lg:py-24">
-        <div className="absolute inset-0 bg-cover bg-center bg-no-repeat" style={{ backgroundImage: 'url("/howitwork.png")' }} />
+        <div className="absolute inset-0 bg-cover bg-center bg-no-repeat" style={{ backgroundImage: 'url("/howitwork.webp")' }} />
         <div className="absolute inset-0 bg-background/70 backdrop-blur-sm" />
         <div className="absolute top-0 left-0 right-0 h-20 bg-gradient-to-b from-background to-background/0 pointer-events-none lg:h-28" />
         <div className="absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-b from-background/0 to-background pointer-events-none lg:h-28" />
@@ -115,7 +115,7 @@ export function LandingPage() {
 
       {/* CTA */}
       <section className="relative overflow-hidden py-20 text-center">
-        <div className="absolute inset-0 bg-cover bg-center bg-no-repeat" style={{ backgroundImage: "url(/footer.png)" }} />
+        <div className="absolute inset-0 bg-cover bg-center bg-no-repeat" style={{ backgroundImage: "url(/footer.webp)" }} />
         <div className="absolute inset-0 bg-background/70 backdrop-blur-sm" />
         <div className="absolute top-0 left-0 right-0 h-20 bg-gradient-to-b from-background to-background/0 pointer-events-none lg:h-28" />
         <div className="absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-b from-background/0 to-background pointer-events-none lg:h-28" />
