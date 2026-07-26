@@ -3,6 +3,10 @@ import { dictionary as en } from "@/i18n/locales/en";
 
 export const dictionary: Dictionary = {
   ...en,
+  common: {
+    ...en.common,
+    loading: "Chargement…",
+  },
   nav: {
     ...en.nav,
     feed: "Fil d'actualité",

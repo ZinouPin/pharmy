@@ -28,6 +28,8 @@ export default defineConfig({
             "@radix-ui/react-tooltip",
           ],
           icons: ["lucide-react"],
+          "three-vendor": ["three", "@react-three/fiber", "@react-three/drei", "@react-three/postprocessing"],
+          "motion-vendor": ["framer-motion"],
         },
       },
     },

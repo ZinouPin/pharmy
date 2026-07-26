@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback, lazy, Suspense } from "react";
 import { RouterProvider } from "react-router-dom";
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { Toaster, toast } from "sonner";
 import * as Sentry from "@sentry/react";
+import { AnimatePresence } from "framer-motion";
 
 import { router } from "@/routes";
-import { AuthProvider } from "@/auth";
+import { AuthProvider, useAuth } from "@/auth";
 import { sessionExpiry } from "@/auth/sessionExpiry";
 import { configureHttp, type HttpError } from "@/api/client";
 import { createQueryClient } from "@/lib/queryClient";
@@ -16,6 +17,8 @@ import { InstallPromptBridge } from "@/components/pwa/InstallPrompt";
 import { ErrorBoundary } from "@/components/feedback/error-boundary";
 import { I18nProvider } from "@/i18n";
 import { ThemeProvider } from "@/theme";
+import { useWebGLAvailable } from "@/components/scene/useWebGLAvailable";
+import { LoadingState } from "@/components/ui/spinner";
 
 /**
  * App root (F1.10 / F2.4 — global API error handling).
@@ -37,23 +40,68 @@ export function App() {
         <I18nProvider>
           <QueryClientProvider client={queryClient}>
             <AuthProvider>
-            <HttpHandlersSetup />
-            <CrossTabInvalidator />
-            <NotificationStreamBridge />
-            <InstallPromptBridge />
-            <RouterProvider router={router} />
-            <Toaster
-              position="top-center"
-              richColors
-              closeButton
-              toastOptions={{ duration: 5000 }}
-            />
+            <AppShell />
           </AuthProvider>
           {import.meta.env.DEV ? <ReactQueryDevtools initialIsOpen={false} /> : null}
           </QueryClientProvider>
         </I18nProvider>
       </ThemeProvider>
     </ErrorBoundary>
+  );
+}
+
+const LOADER_SESSION_KEY = "pharmy.loader.seen.v1";
+
+function AppShell() {
+  const { phase } = useAuth();
+  const isReady = phase !== "loading";
+  const [seen] = useState(() => sessionStorage.getItem(LOADER_SESSION_KEY) === "1");
+  const [showLoader, setShowLoader] = useState(!seen);
+  const webgl = useWebGLAvailable();
+
+  const LoadingScreen = lazy(() =>
+    import("@/components/scene/LoadingScreen").then((m) => ({ default: m.LoadingScreen })),
+  );
+
+  const handleComplete = useCallback(() => {
+    sessionStorage.setItem(LOADER_SESSION_KEY, "1");
+    setShowLoader(false);
+  }, []);
+
+  if (seen || !showLoader) {
+    return (
+      <>
+        <HttpHandlersSetup />
+        <CrossTabInvalidator />
+        <NotificationStreamBridge />
+        <InstallPromptBridge />
+        <RouterProvider router={router} />
+        <Toaster
+          position="top-center"
+          richColors
+          closeButton
+          toastOptions={{ duration: 5000 }}
+        />
+      </>
+    );
+  }
+
+  if (!webgl) {
+    return (
+      <Suspense fallback={null}>
+        <AnimatePresence mode="wait">
+          <LoadingScreen isReady={isReady} onComplete={handleComplete} />
+        </AnimatePresence>
+      </Suspense>
+    );
+  }
+
+  return (
+    <Suspense fallback={<LoadingState />}>
+      <AnimatePresence mode="wait">
+        <LoadingScreen key="loader" isReady={isReady} onComplete={handleComplete} />
+      </AnimatePresence>
+    </Suspense>
   );
 }
 
