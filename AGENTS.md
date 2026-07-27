@@ -1202,4 +1202,77 @@ Layout:
 4. `docker compose -f docker-compose.production.yml --env-file .env.production up -d --force-recreate <service>`
 5. Verify with `docker compose -f docker-compose.production.yml --env-file .env.production ps` and `docker logs pharmy-<svc>-1 --tail 10`
 
+## Maintenance-mode escape hatch (added 2026-07-27)
+
+**Problem**: `require_not_under_maintenance_for_auth` (`backend/app/api/deps.py:201`) intentionally blocks ALL logins (including admin) when `system_settings.maintenance_enabled = true`. This is the documented design: "an admin can lock the platform down by simply flipping the flag — no caller is sneaking past via a fresh sign-up or a silent refresh." But it creates a chicken-and-egg problem: if the flag is stuck on, no one can log in to turn it off.
+
+**Two known ways the flag can get stuck on**:
+
+1. **The admin clicked Enable Maintenance in the UI and never came back** (or was logged out before they could turn it off). The toggle is a 2-step action (enable → disable) with no auto-reset.
+2. **No escape-hatch endpoint** — the only existing maintenance-secret endpoint is `/maintenance/expire-requests` (`backend/app/routers/maintenance.py:18-47`), which does NOT toggle the flag.
+
+**DB-level disable (immediate, no code change)**:
+
+```python
+# One-shot script — uses the production MaintenanceService so an
+# audit row is written in the same transaction.
+from app.database.session import SessionLocal
+from app.services.maintenance_service import MaintenanceService
+from app.models.user import User
+db = SessionLocal()
+admin = db.query(User).filter(User.role == "admin").order_by(User.created_at.asc()).first()
+MaintenanceService(db).disable_maintenance(actor_id=admin.id)
+```
+
+Or directly:
+
+```sql
+UPDATE system_settings SET value = 'false', updated_by = '<admin_user_id>'
+WHERE key = 'maintenance_enabled';
+```
+
+**Recommended follow-up (separate PR)**: add `POST /maintenance/disable-by-secret` mirroring the existing `/maintenance/expire-requests` pattern — `X-Maintenance-Secret` header check, 403 when `MAINTENANCE_SECRET` is empty (prod-safe default), 200 on success with audit row. This gives ops an escape hatch when the DB-direct approach isn't an option (read-only replicas, restricted DB access, etc.).
+
+## uvicorn 0.51.0 `--reload` crash (added 2026-07-27)
+
+**Symptom**: `python -m uvicorn app.main:app --reload` works fine until a file change triggers the reloader, then the subprocess crashes with:
+
+```
+File "...\site-packages\uvicorn\config.py", line 435, in load
+    if self.ssl_context_factory is not None:
+       ^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'Config' object has no attribute 'ssl_context_factory'
+```
+
+The subprocess is being spawned under a **different Python interpreter** than the parent (the one at `C:\Users\ZN\AppData\Roaming\uv\python\cpython-3.11-…\python.exe` instead of the venv's `python.exe`). That interpreter has no `uvicorn` installed at all, so the subprocess re-imports uvicorn from the venv's `site-packages` via `sys.path` inheritance — but only AFTER the reload watcher re-launches. The resulting subprocess hits a half-initialized `Config` instance and raises the `AttributeError`.
+
+**Consequence**: the parent uvicorn process is left in a frozen state — the TCP socket is still LISTENING on the port but no new requests are accepted (curl hangs, even on `/health/live`). The 2nd and subsequent reload attempts all fail the same way. The server is effectively bricked and must be killed + restarted.
+
+**Reproduction**: any `python -m uvicorn ... --reload` where the host has a second Python installation that gets picked up by `multiprocessing.spawn`'s path lookup (uv-installed Pythons are the common case on Windows).
+
+**Workaround (do this)**: in development, run uvicorn **without** `--reload`:
+
+```
+cd backend
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+The reloader is unreliable on this stack. Code changes require a manual server restart (Ctrl+C, re-run). On production we use the `docker-compose.production.yml` setup which doesn't need a reloader.
+
+**Killing the frozen process** (Windows):
+
+```cmd
+netstat -ano | findstr ":8000"
+tasklist /FI "PID eq <pid>"
+taskkill /F /PID <pid>
+```
+
+Repeat for the subprocess PIDs (parent + reload watcher + any orphaned children).
+
+**Proper fix (separate PR)**: pin uvicorn to a version that doesn't spawn a subprocess with the wrong interpreter. Options:
+- Downgrade to uvicorn 0.34.x (last version before the `ssl_context_factory` rewrite)
+- Upgrade to 0.57+ (after the fix lands — check the release notes)
+- Use `watchfiles.run_process` with explicit `python` path
+
+
 
