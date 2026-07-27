@@ -22,59 +22,37 @@
     />
     <title>Pharmy</title>
     <!--
-      No-flash locale bootstrap (Phase F9 i18n). Runs synchronously before React
-      and before the theme bootstrap so the correct <html lang> and <html dir>
-      are set on first paint, preventing a flash of the wrong direction/typography.
-      Reads the persisted choice from localStorage, falling back to 'en' / 'ltr'.
-      Must mirror the STORAGE_KEY value from frontend/src/i18n/index.tsx.
+      Synchronous no-flash bootstrap (CSP: single sha256 in nginx security-headers.conf).
+      Runs before React to set the correct <html lang>/<html dir>, the .dark
+      class, and to hide the loading placeholder on repeat visits — all to
+      prevent flash of wrong theme / direction / placeholder on first paint.
+      Collapsed into ONE inline <script> so the CSP only needs one hash
+      (recomputing hashes for every change to ANY of the three blocks is
+      error-prone). Must mirror the STORAGE_KEY values from
+      frontend/src/i18n/index.tsx + frontend/src/components/ui/theme-toggle.tsx.
+      Falls back silently when storage APIs are unavailable (private browsing).
     -->
     <script>
       (function () {
         try {
-          var stored = localStorage.getItem("pharmy.locale.v1");
-          if (stored === "ar") {
+          var locale = localStorage.getItem("pharmy.locale.v1");
+          if (locale === "ar") {
             document.documentElement.lang = "ar";
             document.documentElement.dir = "rtl";
-          } else if (stored === "fr") {
+          } else if (locale === "fr") {
             document.documentElement.lang = "fr";
             document.documentElement.dir = "ltr";
           } else {
             document.documentElement.lang = "en";
             document.documentElement.dir = "ltr";
           }
-        } catch (e) {
-          /* localStorage may be unavailable (private mode) — default to en/ltr. */
-        }
-      })();
-    </script>
-    <!--
-      No-flash theme bootstrap (Phase 9.5). Runs synchronously before React so
-      the `.dark` class (and thus the dark token set) is applied on first paint,
-      preventing a flash of the wrong theme. Reads the persisted choice from
-      localStorage, falling back to the OS preference. Kept inline + dependency
-      free so it cannot be delayed by script loading.
-    -->
-    <script>
-      (function () {
+        } catch (e) { /* localStorage may be unavailable — default to en/ltr. */ }
         try {
-          var stored = localStorage.getItem("pharmy-theme");
+          var storedTheme = localStorage.getItem("pharmy-theme");
           var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-          var dark = stored ? stored === "dark" : prefersDark;
+          var dark = storedTheme ? storedTheme === "dark" : prefersDark;
           if (dark) document.documentElement.classList.add("dark");
-        } catch (e) {
-          /* localStorage may be unavailable (private mode) — default to light. */
-        }
-      })();
-    </script>
-    <!--
-      Hide the static loading placeholder on page refresh (when sessionStorage
-      already has the loader-seen key). On the first visit the key is absent so
-      the placeholder renders normally for LCP. The script runs synchronously
-      before <body> is parsed, preventing the placeholder from ever painting.
-      Falls back silently when sessionStorage is unavailable (private browsing).
-    -->
-    <script>
-      (function () {
+        } catch (e) { /* localStorage may be unavailable — default to light. */ }
         try {
           if (sessionStorage.getItem("pharmy.loader.seen.v1") === "1") {
             var s = document.createElement("style");
