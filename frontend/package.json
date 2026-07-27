@@ -41,7 +41,7 @@
     "react-hook-form": "^7.83.0",
     "react-router-dom": "^6.28.1",
     "recharts": "^3.10.1",
-    "sonner": "^1.7.1",
+    "sonner": "^2.0.7",
     "tailwind-merge": "^2.6.0",
     "tesseract.js": "^5.1.1",
     "three": "^0.185.1",
