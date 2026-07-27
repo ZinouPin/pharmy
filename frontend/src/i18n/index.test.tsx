@@ -123,11 +123,10 @@ describe("t() — `useI18n().t` (lookup + interpolation)", () => {
     expect(result.current.t("nonexistent", { x: 1 })).toBe("nonexistent");
   });
 
-  it("falls back to English when the active locale lacks a key", () => {
+  it("returns the French value when the key is overridden in fr", () => {
     localStorage.setItem(STORAGE_KEY, "fr");
     const { result } = setup();
-    // fr only overrides loading; common.cancel inherits via spread → still works
-    expect(result.current.t("common.cancel")).toBe("Cancel");
+    expect(result.current.t("common.cancel")).toBe("Annuler");
   });
 
   it("falls back to key string when both active and English lack the key", () => {

@@ -10,6 +10,8 @@ export const auth = {
     noAccount: "Don't have an account?",
     signUp: "Sign up",
     invalidCredentials: "Phone or password is incorrect",
+    showPassword: "Show password",
+    hidePassword: "Hide password",
   },
   register: {
     title: "Create your account",
@@ -42,7 +44,9 @@ export const auth = {
     licenseLabel: "License number",
     licenseHint: "Your official pharmacy licence / registration number.",
     addressLabel: "Pharmacy address",
+    addressPlaceholder: "Street, city, region",
     wilayaLabel: "Wilayas you serve",
+    wilayaMatchHint: "Used to match you with local requests.",
     wilayaHint: "Pick the wilayas you want to receive medication requests from. You can change this later.",
     wilayaPlaceholder: "Search wilayas…",
     wilayaRequired: "Pick at least one wilaya.",

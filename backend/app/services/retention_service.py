@@ -43,6 +43,8 @@ class RetentionService:
     _last_sweep_info: dict = {
         "last_run_at": None,
         "deleted": 0,
+        "interval_seconds": 0,
+        "started_at": None,
     }
 
     def __init__(self, db: Session) -> None:
@@ -52,6 +54,12 @@ class RetentionService:
         self.upload_attempts = UploadAttemptRepository(db)
         self.refresh_sessions = RefreshSessionRepository(db)
         self.audit = AuditLogService(db)
+        # Lazy-init the process-wide "started_at" so the health endpoint can
+        # report "next sweep in X" on a fresh deploy where the sweep has not
+        # run yet. ``setdefault`` is a no-op on subsequent constructions
+        # within the same process.
+        if RetentionService._last_sweep_info["started_at"] is None:
+            RetentionService._last_sweep_info["started_at"] = datetime.now(timezone.utc)
 
     @classmethod
     def get_last_sweep_info(cls) -> dict:
@@ -114,6 +122,9 @@ class RetentionService:
         RetentionService._last_sweep_info = {
             "last_run_at": datetime.now(timezone.utc),
             "deleted": result["prescription_images"],
+            "interval_seconds": settings.SCHEDULER_CLEANUP_INTERVAL_SECONDS,
+            "started_at": RetentionService._last_sweep_info.get("started_at")
+            or datetime.now(timezone.utc),
         }
         if any(result.values()):
             logger.info(

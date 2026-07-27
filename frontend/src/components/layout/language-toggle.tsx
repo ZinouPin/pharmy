@@ -1,5 +1,6 @@
 import { Languages } from "lucide-react";
 
+import { cn } from "@/lib/cn";
 import * as DropdownMenu from "@/components/ui/dropdown-menu";
 import { useI18n, type Locale } from "@/i18n";
 
@@ -15,7 +16,7 @@ const LOCALE_CODE: Record<Locale, string> = {
   ar: "AR",
 };
 
-export function LanguageToggle() {
+export function LanguageToggle({ className }: { className?: string }) {
   const { t, locale, setLocale } = useI18n();
 
   return (
@@ -23,7 +24,10 @@ export function LanguageToggle() {
       <DropdownMenu.DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="flex w-full items-center gap-2 rounded-button px-3 py-2 text-sm text-muted-foreground transition-colors duration-fast ease-standard hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={cn(
+            "flex w-full items-center gap-2 rounded-button px-3 py-2 text-sm text-muted-foreground transition-colors duration-fast ease-standard hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            className,
+          )}
           aria-label={t("common.localeLabel")}
         >
           <Languages className="h-4 w-4 shrink-0" aria-hidden />

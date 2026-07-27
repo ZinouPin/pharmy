@@ -6,7 +6,7 @@ import type { LucideProps } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import { formatRelative } from "@/lib/time";
-import { notificationTarget } from "@/lib/notifications";
+import { notificationTarget, notificationDisplay } from "@/lib/notifications";
 import { formatAcceptanceRate, toKpis } from "@/lib/pharmacist";
 import type { NotificationRead, PharmacistAnalytics, UserRole } from "@/types/domain";
 import { useAuth } from "@/auth";
@@ -216,13 +216,14 @@ export function PharmacistActivityList({
           onSelect?.(n);
           if (target) navigate(target);
         };
+        const display = role ? notificationDisplay(t, n.type, n.message, role) : { title: n.title, message: n.message };
         const body = (
           <>
             <span className="flex items-center justify-between gap-2">
-              <span className="truncate text-sm font-medium text-foreground">{n.title}</span>
+              <span className="truncate text-sm font-medium text-foreground">{display.title}</span>
               {!n.is_read ? <Badge tone="primary">New</Badge> : null}
             </span>
-            <span className="line-clamp-2 text-xs text-muted-foreground">{n.message}</span>
+            <span className="line-clamp-2 text-xs text-muted-foreground">{display.message}</span>
             <span className="text-[11px] text-muted-foreground/80">
               {n.created_at ? formatRelative(n.created_at) : "\u2014"}
             </span>

@@ -51,11 +51,11 @@ export function PatientDashboardPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title={`Hello, ${user?.name?.split(" ")[0] || "there"}`}
-        description="Your prescription requests at a glance."
+        title={t("patient.dashboard.greeting", { name: user?.name?.split(" ")[0] || "there" })}
+        description={t("patient.dashboard.tagline")}
         actions={
           <Button asChild leftIcon={<Plus className="h-4 w-4" />}>
-            <Link to="/patient/request/new">New request</Link>
+            <Link to="/patient/request/new">{t("patient.dashboard.newRequest")}</Link>
           </Button>
         }
       />

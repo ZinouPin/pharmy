@@ -112,7 +112,7 @@ function PatientWilayaCard() {
                 ? findWilaya(wilayas, current)?.name_fr ?? current
                 : t("profile.notSet")
             }
-            placeholder="Search by wilaya..."
+            placeholder={t("profile.wilayaPlaceholder")}
           />
         )}
         <div className="flex justify-end">
@@ -204,7 +204,7 @@ function PharmacistWilayaCard() {
             value={currentCodes}
             onChange={setDraft}
             label={t("profile.wilayaTitle")}
-            placeholder="Search by wilaya..."
+            placeholder={t("profile.wilayaPlaceholder")}
             required
           />
         )}

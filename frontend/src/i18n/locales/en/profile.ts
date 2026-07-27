@@ -15,9 +15,13 @@ export const profile = {
   saved: "Wilaya preference saved.",
   saveFailed: "Couldn't save your wilaya preference.",
   notSet: "Not set",
+  roleLabel: "Role",
+  statusLabel: "Status",
+  joinedLabel: "Joined",
   pharmacistAddressLabel: "Pharmacy address",
   pharmacistAddressHint:
     "Shown to patients when you respond YES. Used for directions on accept if you hold the navigation perk.",
   addressPlaceholder: "Street, city, region",
   addressTooLong: "Address is too long (max {max} characters).",
+  wilayaPlaceholder: "Search by wilaya...",
 } as const;

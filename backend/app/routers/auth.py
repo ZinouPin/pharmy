@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Resp
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_not_under_maintenance_for_auth
 from app.core.config import settings
 from app.core.netutil import get_client_ip, hash_client_ip
 from app.core.upload_validation import check_upload_size
@@ -61,6 +61,7 @@ def register(
     payload: UserRegister,
     request: Request,
     db: Session = Depends(get_db),
+    _: None = Depends(require_not_under_maintenance_for_auth),
 ) -> UserRead:
     # Rate limit registration per-IP and per-phone to prevent automated
     # account creation DoS (audit P0-2). Mirrors the pharmacist-registration
@@ -93,6 +94,7 @@ def register_pharmacist(
     wilaya_codes: list[str] = Form(..., min_length=1),
     proof_document: UploadFile = File(...),
     db: Session = Depends(get_db),
+    _: None = Depends(require_not_under_maintenance_for_auth),
 ) -> UserRead:
     if not _PHONE_REGEX.match(phone or ""):
         from fastapi import HTTPException
@@ -129,6 +131,7 @@ def login(
     request: Request,
     response: Response,
     db: Session = Depends(get_db),
+    _: None = Depends(require_not_under_maintenance_for_auth),
 ) -> Token:
     service = AuthService(db)
     user = service.authenticate_user(
@@ -159,6 +162,7 @@ def login_oauth(
     response: Response,
     form: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db),
+    _: None = Depends(require_not_under_maintenance_for_auth),
 ) -> Token:
     service = AuthService(db)
     user = service.authenticate_user(
@@ -182,6 +186,7 @@ def refresh(
     request: Request,
     response: Response,
     db: Session = Depends(get_db),
+    _: None = Depends(require_not_under_maintenance_for_auth),
 ) -> Token:
     """Exchange a refresh token (from HttpOnly cookie) for a new access token.
 

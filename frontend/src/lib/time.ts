@@ -54,11 +54,11 @@ export function deadlineTone(
 }
 
 /** Relative time, e.g. "5m ago", "in 2h", "just now". */
-export function formatRelative(value: string | Date): string {
+export function formatRelative(value: string | Date, locale = "en"): string {
   const date = parseDate(value);
   const diffSec = Math.round((date.getTime() - Date.now()) / 1000);
   const abs = Math.abs(diffSec);
-  const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
   const future = diffSec > 0;
 
   const units: Array<[Intl.RelativeTimeFormatUnit, number]> = [
@@ -75,7 +75,7 @@ export function formatRelative(value: string | Date): string {
       return rtf.format(future ? Math.ceil(diffSec / secs) : Math.floor(diffSec / secs), unit);
     }
   }
-  return "just now";
+  return rtf.format(0, "second");
 }
 
 /** Absolute date+time, e.g. "Jun 23, 2026, 14:30". */

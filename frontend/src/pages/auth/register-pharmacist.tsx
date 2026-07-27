@@ -234,6 +234,8 @@ export function RegisterPharmacistPage() {
                       invalid={invalid}
                       aria-describedby={describedBy}
                       startIcon={<Lock className="h-4 w-4" />}
+                      showLabel={t("auth.login.showPassword")}
+                      hideLabel={t("auth.login.hidePassword")}
                       {...register("password")}
                     />
                   )}
@@ -251,6 +253,8 @@ export function RegisterPharmacistPage() {
                       invalid={invalid}
                       aria-describedby={describedBy}
                       startIcon={<Lock className="h-4 w-4" />}
+                      showLabel={t("auth.login.showPassword")}
+                      hideLabel={t("auth.login.hidePassword")}
                       {...register("confirm")}
                     />
                   )}
@@ -289,7 +293,7 @@ export function RegisterPharmacistPage() {
                       aria-describedby={describedBy}
                       rows={2}
                       className="!pt-2"
-                      placeholder="Street, city, region"
+                      placeholder={t("auth.registerPharmacist.addressPlaceholder")}
                       {...register("pharmacy_address")}
                     />
                   )}
@@ -304,7 +308,7 @@ export function RegisterPharmacistPage() {
                   error={tr(errors.wilaya_codes?.message)}
                 />
                 <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <MapPin className="h-3.5 w-3.5" aria-hidden /> Used to match you with local requests.
+                  <MapPin className="h-3.5 w-3.5" aria-hidden /> {t("auth.registerPharmacist.wilayaMatchHint")}
                 </div>
 
                 <Field

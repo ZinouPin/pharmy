@@ -284,6 +284,7 @@ export const admin = {
     migrations: "Migrations",
     scheduler: "Scheduler",
     retention: "Image retention",
+    nextSweepIn: "Next sweep in {when}",
     maintenance: "Maintenance mode",
     environment: "Environment",
     notAvailable: "Not available (backend does not expose this)",

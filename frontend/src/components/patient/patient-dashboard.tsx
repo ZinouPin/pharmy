@@ -14,7 +14,8 @@ import type { LucideProps } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/cn";
 import { formatRelative } from "@/lib/time";
-import { notificationTarget } from "@/lib/notifications";
+import { notificationTarget, notificationDisplay } from "@/lib/notifications";
+import { useI18n } from "@/i18n";
 import { useAuth } from "@/auth";
 import { useMarkRead, useNotifications } from "@/hooks/useNotifications";
 import type { NotificationRead, PatientDashboard } from "@/types/domain";
@@ -46,10 +47,11 @@ export interface PatientDashboardViewProps {
 }
 
 export function PatientDashboardView({ stats }: PatientDashboardViewProps) {
+  const { t } = useI18n();
   const statCards: Stat[] = [
     {
       key: "active",
-      label: "Active",
+      label: t("patient.dashboard.statActive"),
       value: stats.active_requests,
       icon: Activity,
       tone: "text-primary",
@@ -57,7 +59,7 @@ export function PatientDashboardView({ stats }: PatientDashboardViewProps) {
     },
     {
       key: "fulfilled",
-      label: "Fulfilled",
+      label: t("patient.dashboard.statFulfilled"),
       value: stats.fulfilled_requests,
       icon: CheckCircle2,
       tone: "text-success",
@@ -65,7 +67,7 @@ export function PatientDashboardView({ stats }: PatientDashboardViewProps) {
     },
     {
       key: "expired",
-      label: "Expired",
+      label: t("patient.dashboard.statExpired"),
       value: stats.expired_requests,
       icon: Clock,
       tone: "text-warning",
@@ -75,22 +77,22 @@ export function PatientDashboardView({ stats }: PatientDashboardViewProps) {
 
   const quickActions: QuickAction[] = [
     {
-      label: "New request",
+      label: t("patient.dashboard.newRequest"),
       to: "/patient/request/new",
       icon: Plus,
-      description: "Post a prescription",
+      description: t("patient.dashboard.postPrescription"),
     },
     {
-      label: "My requests",
+      label: t("patient.dashboard.myRequests"),
       to: "/patient/requests",
       icon: History,
-      description: "Active & history",
+      description: t("patient.dashboard.activeHistory"),
     },
     {
-      label: "Notifications",
+      label: t("patient.dashboard.notifications"),
       to: "/patient/notifications",
       icon: Bell,
-      description: "Responses & alerts",
+      description: t("patient.dashboard.responsesAlerts"),
     },
   ];
 
@@ -100,11 +102,11 @@ export function PatientDashboardView({ stats }: PatientDashboardViewProps) {
       {stats.total_requests === 0 ? (
         <EmptyState
           icon={Inbox}
-          title="No requests yet"
-          description="Post a photo of your prescription to get responses from verified pharmacists nearby."
+          title={t("patient.dashboard.emptyTitle")}
+          description={t("patient.dashboard.emptyBody")}
           action={
             <Button asChild leftIcon={<Plus className="h-4 w-4" />}>
-              <Link to="/patient/request/new">Post your first request</Link>
+              <Link to="/patient/request/new">{t("patient.dashboard.emptyCta")}</Link>
             </Button>
           }
         />
@@ -165,6 +167,7 @@ export function PatientDashboardView({ stats }: PatientDashboardViewProps) {
 /** The 4 most-recent notifications, deep-linked on click (F3.1 / F3.12). */
 function RecentNotifications() {
   const { role } = useAuth();
+  const { t } = useI18n();
   const { data: notifications, isLoading } = useNotifications(4);
   const markRead = useMarkRead();
 
@@ -172,9 +175,9 @@ function RecentNotifications() {
     <Card className="lg:col-span-2">
       <CardContent className="flex flex-col gap-3 p-5">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold text-foreground">Recent notifications</h2>
+          <h2 className="text-base font-semibold text-foreground">{t("patient.dashboard.recentNotifications")}</h2>
           <Button asChild variant="ghost" size="sm">
-            <Link to="/patient/notifications">View all</Link>
+            <Link to="/patient/notifications">{t("patient.dashboard.viewAll")}</Link>
           </Button>
         </div>
         <RecentNotificationsList
@@ -203,12 +206,13 @@ export function RecentNotificationsList({
   role: "patient" | "pharmacist" | "admin" | null;
   onOpen: (n: NotificationRead) => void;
 }) {
+  const { t, locale } = useI18n();
   const navigate = useNavigate();
 
   if (loading) {
     return (
       <div className="flex items-center justify-center py-6 text-sm text-muted-foreground">
-        Loading…
+        {t("patient.dashboard.loading")}
       </div>
     );
   }
@@ -217,7 +221,7 @@ export function RecentNotificationsList({
     return (
       <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-muted-foreground">
         <Bell className="h-6 w-6" aria-hidden />
-        <span>You&apos;re all caught up.</span>
+        <span>{t("notifications.empty")}</span>
       </div>
     );
   }
@@ -228,6 +232,7 @@ export function RecentNotificationsList({
         // Compute the deep-link target PURELY (no side effects) during render.
         const target = role ? notificationTarget(n.type, n.message, role) : null;
         const interactive = Boolean(target);
+        const display = role ? notificationDisplay(t, n.type, n.message, role) : { title: n.title, message: n.message };
         const handleOpen = () => {
           onOpen(n);
           if (target) navigate(target);
@@ -235,12 +240,12 @@ export function RecentNotificationsList({
         const body = (
           <>
             <span className="flex items-center justify-between gap-2">
-              <span className="truncate text-sm font-medium text-foreground">{n.title}</span>
-              {!n.is_read ? <Badge tone="primary">New</Badge> : null}
+              <span className="truncate text-sm font-medium text-foreground">{display.title}</span>
+              {!n.is_read ? <Badge tone="primary">{t("patient.dashboard.newBadge")}</Badge> : null}
             </span>
-            <span className="line-clamp-2 text-xs text-muted-foreground">{n.message}</span>
+            <span className="line-clamp-2 text-xs text-muted-foreground">{display.message}</span>
             <span className="text-[11px] text-muted-foreground/80">
-              {n.created_at ? formatRelative(n.created_at) : "\u2014"}
+              {n.created_at ? formatRelative(n.created_at, locale) : "\u2014"}
             </span>
           </>
         );

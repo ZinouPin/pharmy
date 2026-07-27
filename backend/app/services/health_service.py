@@ -18,6 +18,7 @@ Two endpoints, two semantics:
 """
 import logging
 import os
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
 
@@ -92,22 +93,49 @@ def retention_ok() -> tuple[bool, str]:
     Returns (True, human-readable summary) or (False, error string).
     Uses the in-process ``RetentionService._last_sweep_info`` dict so it
     never queries the DB — safe for every LB healthcheck tick.
+
+    Wire format:
+      * ``"ok (N files Tago)"`` — sweep has run successfully
+      * ``"next_sweep_in:<seconds>"`` — sweep is healthy but has not run
+        yet (fresh process / fresh deploy). ``<seconds>`` is the integer
+        remaining until the next scheduled tick. ``(True, ...)`` so the
+        LB does NOT remove the pod from rotation — a fresh process is
+        not a fault.
+      * ``"disabled"`` — the sweep is intentionally off via
+        ``SCHEDULER_CLEANUP_INTERVAL_SECONDS=0``. Valid config, not a
+        fault.
+      * ``"error: ..."`` — the sweep itself raised. Real fault.
     """
+    from app.core.config import settings
     from app.services.retention_service import RetentionService
 
     info = RetentionService.get_last_sweep_info()
     last_run_at = info.get("last_run_at")
-    if last_run_at is None:
-        return True, "no_sweep_yet"
-    ago = (datetime.now(timezone.utc) - last_run_at).total_seconds()
-    deleted = info.get("deleted", 0)
-    if ago < 3600:
-        ago_str = f"{ago/60:.0f}m"
-    elif ago < 86400:
-        ago_str = f"{ago/3600:.0f}h"
-    else:
-        ago_str = f"{ago/86400:.0f}d"
-    return True, f"ok ({deleted} files {ago_str} ago)"
+    if last_run_at is not None:
+        ago = (datetime.now(timezone.utc) - last_run_at).total_seconds()
+        deleted = info.get("deleted", 0)
+        if ago < 3600:
+            ago_str = f"{ago/60:.0f}m"
+        elif ago < 86400:
+            ago_str = f"{ago/3600:.0f}h"
+        else:
+            ago_str = f"{ago/86400:.0f}d"
+        return True, f"ok ({deleted} files {ago_str} ago)"
+
+    # Sweep has never run. Decide between "disabled", "next_sweep_in:N",
+    # and the legacy "no_sweep_yet" fallback.
+    interval = settings.SCHEDULER_CLEANUP_INTERVAL_SECONDS
+    if interval <= 0:
+        return True, "disabled"
+    started_at = info.get("started_at") or datetime.now(timezone.utc)
+    next_at = started_at + timedelta(seconds=interval)
+    seconds_until_next = int((next_at - datetime.now(timezone.utc)).total_seconds())
+    if seconds_until_next > 0:
+        return True, f"next_sweep_in:{seconds_until_next}"
+    # Past the scheduled first tick but the sweep still hasn't run.
+    # Fall back to the legacy marker so a regression is visible in the UI
+    # rather than a confusing "next_sweep_in:0".
+    return True, "no_sweep_yet"
 
 
 def scheduler_ok() -> tuple[bool, str]:

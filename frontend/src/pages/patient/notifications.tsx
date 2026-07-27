@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingSpinner } from "@/components/ui/spinner";
 import { useAuth } from "@/auth";
 import { useMarkRead, useNotifications } from "@/hooks/useNotifications";
-import { notificationTarget } from "@/lib/notifications";
+import { notificationTarget, notificationDisplay } from "@/lib/notifications";
 import { formatRelative } from "@/lib/time";
 import { cn } from "@/lib/cn";
 import type { NotificationRead } from "@/types/domain";
@@ -68,11 +68,12 @@ export function PatientNotificationsPage() {
                   ? notificationTarget(n.type, n.message, role)
                   : null;
                 const interactive = Boolean(target);
+                const display = role ? notificationDisplay(t, n.type, n.message, role) : { title: n.title, message: n.message };
                 const body = (
                   <>
                     <span className="flex items-center justify-between gap-2">
                       <span className="truncate text-sm font-semibold text-foreground">
-                        {n.title}
+                        {display.title}
                       </span>
                       {!n.is_read && (
                         <span
@@ -82,7 +83,7 @@ export function PatientNotificationsPage() {
                       )}
                     </span>
                     <span className="line-clamp-2 text-xs text-muted-foreground">
-                      {n.message}
+                      {display.message}
                     </span>
                     <span className="text-[11px] text-muted-foreground/80">
                       {n.created_at ? formatRelative(n.created_at) : "\u2014"}

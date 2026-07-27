@@ -198,6 +198,39 @@ def require_not_under_maintenance(
     return user
 
 
+def require_not_under_maintenance_for_auth(
+    db: Session = Depends(get_db),
+) -> None:
+    """Block the public auth flow (register / login / refresh) when
+    maintenance mode is on, without requiring an authenticated user.
+
+    The write paths (medication_requests, pharmacy_responses, profile,
+    confirm/undo fulfilment) use :func:`require_not_under_maintenance`
+    which depends on :func:`get_current_user` first; the auth endpoints
+    can't depend on a user because the user is being created, logging
+    in, or refreshing. This helper closes that gap so an admin can lock
+    the platform down by simply flipping the flag — no caller is
+    sneaking past via a fresh sign-up or a silent refresh.
+
+    The check is a single indexed SELECT on the ``system_settings``
+    single-row table; cheap enough to call on every login/refresh.
+
+    Does NOT block :func:`get_current_user` (``/auth/me``) — the SPA
+    needs to know an already-logged-in user is still authenticated so
+    it can route them to the ``/maintenance`` page instead of
+    ``/login``. Does NOT block :func:`logout` / :func:`logout-all` —
+    a user can always cleanly sign out, and a revoking admin can
+    always tear down their own session.
+    """
+    from app.services.maintenance_service import MaintenanceService
+
+    if MaintenanceService(db).is_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Platform is in maintenance mode",
+        )
+
+
 def require_role(*roles: str):
     """Dependency factory: allow only users whose role is in `roles`."""
 

@@ -453,3 +453,113 @@ def test_get_request_image_410_does_not_leak_existence_to_out_of_scope(
     ph_h = _login(client, "0990009204")
     r2 = client.get(f"/requests/{rid}/image", headers=ph_h)
     assert r2.status_code == 404, r2.text
+
+
+# ---------------------------------------------------------------------------
+# health_service.retention_ok() wire format (F10 admin System page)
+# ---------------------------------------------------------------------------
+#
+# The admin /admin/system readiness card reads /health/ready.checks.retention
+# and renders the value. A fresh deploy that has not yet completed a sweep
+# must NOT render red — that would be a false alarm. Instead it must report
+# "next_sweep_in:<seconds>" so the operator sees "sweep is healthy, just
+# hasn't ticked yet". See frontend/src/pages/admin/system.tsx.
+
+def _reset_sweep_info() -> None:
+    """Force a clean ``_last_sweep_info`` so each test starts from a known
+    state. ``datetime.now(...)`` semantics make the assertions stable.
+    """
+    from app.services.retention_service import RetentionService
+
+    RetentionService._last_sweep_info = {
+        "last_run_at": None,
+        "deleted": 0,
+        "interval_seconds": 0,
+        "started_at": None,
+    }
+
+
+def test_retention_ok_emits_next_sweep_in_marker_on_fresh_process():
+    """``retention_ok`` returns (True, 'next_sweep_in:N') when the sweep
+    has not run yet but the scheduler is enabled."""
+    from app.core import config as cfg
+    from app.services.health_service import retention_ok
+    from app.services.retention_service import RetentionService
+
+    _reset_sweep_info()
+    # 24h interval, process started 1h ago → ~23h until next sweep.
+    started = datetime.now(timezone.utc) - timedelta(hours=1)
+    RetentionService._last_sweep_info["started_at"] = started
+    orig = cfg.settings.SCHEDULER_CLEANUP_INTERVAL_SECONDS
+    cfg.settings.SCHEDULER_CLEANUP_INTERVAL_SECONDS = 86400
+    try:
+        ok, detail = retention_ok()
+        assert ok is True
+        assert detail.startswith("next_sweep_in:"), detail
+        seconds = int(detail.split(":", 1)[1])
+        # next_at = started + 24h. With started = now-1h, next_at = now+23h.
+        # Allow a small tolerance for the time elapsed between the
+        # ``started`` snapshot above and the call to ``retention_ok()``.
+        assert 82700 <= seconds <= 82800, seconds
+    finally:
+        cfg.settings.SCHEDULER_CLEANUP_INTERVAL_SECONDS = orig
+
+
+def test_retention_ok_emits_disabled_when_interval_is_zero():
+    """``SCHEDULER_CLEANUP_INTERVAL_SECONDS=0`` is the explicit off-switch.
+    The readiness card must report "disabled" (valid config, not a fault)."""
+    from app.core import config as cfg
+    from app.services.health_service import retention_ok
+    from app.services.retention_service import RetentionService
+
+    _reset_sweep_info()
+    orig = cfg.settings.SCHEDULER_CLEANUP_INTERVAL_SECONDS
+    cfg.settings.SCHEDULER_CLEANUP_INTERVAL_SECONDS = 0
+    try:
+        ok, detail = retention_ok()
+        assert ok is True
+        assert detail == "disabled"
+    finally:
+        cfg.settings.SCHEDULER_CLEANUP_INTERVAL_SECONDS = orig
+
+
+def test_retention_ok_preserves_ok_summary_after_sweep():
+    """After a sweep has run, the wire format stays the same
+    (``ok (N files Tago)``)."""
+    from app.services.health_service import retention_ok
+    from app.services.retention_service import RetentionService
+
+    _reset_sweep_info()
+    RetentionService._last_sweep_info["last_run_at"] = datetime.now(
+        timezone.utc
+    ) - timedelta(hours=8)
+    RetentionService._last_sweep_info["deleted"] = 5
+    ok, detail = retention_ok()
+    assert ok is True
+    assert detail == "ok (5 files 8h ago)", detail
+
+
+def test_retention_ok_falls_back_to_no_sweep_yet_after_first_tick():
+    """When the scheduled first tick is in the past but the sweep still
+    has not run, ``retention_ok`` returns the legacy ``no_sweep_yet``
+    marker so a real scheduler-stuck fault is visible in the UI rather
+    than a misleading "next_sweep_in:0"."""
+    from app.core import config as cfg
+    from app.services.health_service import retention_ok
+    from app.services.retention_service import RetentionService
+
+    _reset_sweep_info()
+    # Process started 48h ago, interval is 24h. We are 24h past the
+    # first scheduled tick. The sweep still has not run.
+    RetentionService._last_sweep_info["started_at"] = (
+        datetime.now(timezone.utc) - timedelta(hours=48)
+    )
+    orig = cfg.settings.SCHEDULER_CLEANUP_INTERVAL_SECONDS
+    cfg.settings.SCHEDULER_CLEANUP_INTERVAL_SECONDS = 86400
+    try:
+        ok, detail = retention_ok()
+        assert ok is True
+        assert detail == "no_sweep_yet", detail
+    finally:
+        cfg.settings.SCHEDULER_CLEANUP_INTERVAL_SECONDS = orig
+

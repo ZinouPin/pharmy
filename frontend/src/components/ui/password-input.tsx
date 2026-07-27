@@ -23,6 +23,10 @@ export interface PasswordInputProps
   valid?: boolean;
   /** Trailing icon shown before the toggle (e.g. a check when valid). */
   endIcon?: ReactNode;
+  /** Aria-label for the show-password button. Default "Show password". */
+  showLabel?: string;
+  /** Aria-label for the hide-password button. Default "Hide password". */
+  hideLabel?: string;
 }
 
 /**
@@ -43,6 +47,8 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
       invalid,
       valid,
       endIcon,
+      showLabel = "Show password",
+      hideLabel = "Hide password",
       disabled,
       "aria-describedby": ariaDescribedBy,
       ...props
@@ -63,7 +69,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
       <IconButton
         type="button"
         size="sm"
-        aria-label={isVisible ? "Hide password" : "Show password"}
+        aria-label={isVisible ? hideLabel : showLabel}
         onClick={toggle}
         disabled={disabled}
       >

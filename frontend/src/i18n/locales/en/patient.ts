@@ -16,6 +16,11 @@ export const patient = {
     emptyTitle: "No requests yet",
     emptyBody: "Post a photo of your prescription to get responses from verified pharmacists nearby.",
     emptyCta: "Post your first request",
+    postPrescription: "Post a prescription",
+    activeHistory: "Active & history",
+    responsesAlerts: "Responses & alerts",
+    newBadge: "New",
+    loading: "Loading\u2026",
   },
   newRequest: {
     title: "New medication request",

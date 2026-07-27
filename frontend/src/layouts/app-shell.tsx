@@ -1,5 +1,6 @@
-import { type ReactNode } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { useEffect, useState, type ReactNode } from "react";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Menu } from "lucide-react";
 
 import { useAuth } from "@/auth";
 import { useUnreadCount } from "@/hooks/useNotifications";
@@ -16,6 +17,7 @@ import { NavIcon } from "@/components/layout/nav-icon";
 import { NotificationBell } from "@/components/layout/notification-bell";
 import { Container } from "@/components/layout/container";
 import { UserMenu } from "@/components/layout/user-menu";
+import { AdminMobileNav } from "@/layouts/admin-mobile-nav";
 
 /**
  * AppShell — responsive authenticated chrome shared by patient/pharmacist/admin.
@@ -42,6 +44,12 @@ export function AppShell({ navRole: role, size = "lg", children }: AppShellProps
   const { data: unread } = useUnreadCount();
   const { t } = useI18n();
   const unreadCount = unread?.unread_count ?? 0;
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const location = useLocation();
+
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [location.pathname]);
 
   return (
     <div className="flex min-h-screen flex-col bg-background lg:flex-row">
@@ -65,7 +73,17 @@ export function AppShell({ navRole: role, size = "lg", children }: AppShellProps
 
         {/* Top bar */}
         <header className="sticky top-0 z-sticky flex h-14 items-center justify-between gap-2 border-b border-border bg-card/80 px-4 backdrop-blur lg:px-6">
-          <div className="lg:hidden">
+          <div className="flex items-center gap-2 lg:hidden">
+            {role === "admin" ? (
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(true)}
+                aria-label={t("nav.openMenu")}
+                className="inline-flex items-center justify-center rounded-md p-2 text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Menu className="h-5 w-5" aria-hidden />
+              </button>
+            ) : null}
             <Brand />
           </div>
           <div className="hidden flex-1 lg:block" />
@@ -84,10 +102,19 @@ export function AppShell({ navRole: role, size = "lg", children }: AppShellProps
           </div>
         </header>
 
+        {/* Admin mobile navigation drawer */}
+        {role === "admin" ? (
+          <AdminMobileNav open={mobileNavOpen} onOpenChange={setMobileNavOpen} />
+        ) : null}
+
         {/* Page content */}
         <main
           id="main-content"
-          className="flex-1 pb-24 pt-4 lg:pb-8"
+          className={cn(
+            "flex-1 pt-4",
+            role === "admin" ? "pb-8" : "pb-24",
+            "lg:pb-8",
+          )}
           tabIndex={-1}
           style={(role === "patient" || role === "pharmacist")
             ? {
@@ -104,15 +131,17 @@ export function AppShell({ navRole: role, size = "lg", children }: AppShellProps
           </Container>
         </main>
 
-        {/* Mobile bottom tab bar */}
-        <nav
-          aria-label={t("nav.primary")}
-          className="fixed inset-x-0 bottom-0 z-sticky flex h-16 items-stretch border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden"
-        >
-          {ROLE_NAV[role].slice(0, 5).map((item) => (
-            <MobileNavItem key={item.to} item={item} badge={badgeFor(item, unreadCount)} />
-          ))}
-        </nav>
+        {/* Mobile bottom tab bar (patient & pharmacist only) */}
+        {role !== "admin" ? (
+          <nav
+            aria-label={t("nav.primary")}
+            className="fixed inset-x-0 bottom-0 z-sticky flex h-16 items-stretch border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden"
+          >
+            {ROLE_NAV[role].slice(0, 5).map((item) => (
+              <MobileNavItem key={item.to} item={item} badge={badgeFor(item, unreadCount)} />
+            ))}
+          </nav>
+        ) : null}
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import { type ReactNode } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 
 import { Brand } from "@/components/layout/brand";
+import { LanguageToggle } from "@/components/layout/language-toggle";
 import { Button } from "@/components/ui/button";
 import { Container } from "@/components/layout/container";
 import { useI18n } from "@/i18n";
@@ -27,9 +28,10 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
         {t("common.skipToContent")}
       </a>
       <header className="sticky top-0 z-30 border-b border-border bg-card/80 backdrop-blur">
-        <Container className="flex h-16 items-center justify-between">
+        <Container size="full" className="flex h-16 items-center justify-between">
           <Brand className={logoClass} />
           <nav className="flex items-center gap-3" aria-label={t("common.account")}>
+            <LanguageToggle className="h-10 w-auto px-3" />
             <Button asChild variant="ghost" size="md">
               <Link to="/login">{t("landing.signIn")}</Link>
             </Button>

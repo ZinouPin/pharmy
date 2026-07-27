@@ -138,6 +138,8 @@ export function SessionExpiredDialog() {
                 invalid={invalid}
                 aria-describedby={describedBy}
                 startIcon={<Lock className="h-4 w-4" />}
+                showLabel={t("auth.login.showPassword")}
+                hideLabel={t("auth.login.hidePassword")}
                 {...register("password")}
               />
             )}

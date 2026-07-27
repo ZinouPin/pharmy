@@ -84,6 +84,13 @@ export function RegisterPage() {
       setDone(true);
     } catch (err) {
       const httpError = toHttpError(err);
+      if (httpError.status === 503) {
+        // Maintenance mode blocks new sign-ups. Route the user to the
+        // dedicated maintenance page (matches the login flow's UX at
+        // src/pages/auth/login.tsx:81-83).
+        navigate("/maintenance", { replace: true });
+        return;
+      }
       if (httpError.status === 409 || /exists|registered|already/i.test(String(httpError.message))) {
         setError("phone", { message: t("auth.register.phoneExists") });
         return;
@@ -209,6 +216,8 @@ export function RegisterPage() {
                   invalid={invalid}
                   aria-describedby={describedBy}
                   startIcon={<Lock className="h-4 w-4" />}
+                  showLabel={t("auth.login.showPassword")}
+                  hideLabel={t("auth.login.hidePassword")}
                   {...register("password")}
                 />
               )}
@@ -223,6 +232,8 @@ export function RegisterPage() {
                   invalid={invalid}
                   aria-describedby={describedBy}
                   startIcon={<Lock className="h-4 w-4" />}
+                  showLabel={t("auth.login.showPassword")}
+                  hideLabel={t("auth.login.hidePassword")}
                   {...register("confirm")}
                 />
               )}

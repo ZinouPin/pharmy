@@ -19,4 +19,5 @@ export const nav = {
   complianceReviews: "Compliance",
   photos: "Photos",
   system: "System",
+  openMenu: "Open navigation menu",
 } as const;

@@ -200,27 +200,77 @@ function SchedulerHealthCheck({ value }: { value: string }) {
 /**
  * Retention-sweep readiness card.
  *
- * The backend returns a string like "ok (5 files 8h ago)" when the sweep
- * has run, "no_sweep_yet" on a fresh deploy, or "error: ..." on failure.
- * Anything that starts with "ok" is success — green dot with the detail
- * shown as the badge. Everything else renders red (fault or unknown).
+ * Wire format (see backend/app/services/health_service.py:retention_ok):
+ *   * "ok (5 files 8h ago)"       — sweep ran, count + last-run age
+ *   * "next_sweep_in:<seconds>"   — sweep enabled but never ran yet
+ *                                   (fresh process / fresh deploy). Healthy;
+ *                                   not a fault. Badge shows a friendly
+ *                                   "Next sweep in X" message.
+ *   * "disabled"                  — sweep is off via env. Valid config.
+ *   * "no_sweep_yet"              — past the first scheduled tick but the
+ *                                   sweep has not run yet. Real fault; the
+ *                                   scheduler tick is overdue.
+ *   * "error: ..."                — sweep itself raised. Real fault.
  */
 function RetentionHealthCheck({ value }: { value: string }) {
   const { t } = useI18n();
+
   const isOk = value.startsWith("ok");
-  const dotClass = isOk ? "bg-success" : "bg-danger";
-  const badgeTone: BadgeProps["tone"] = isOk ? "success" : "danger";
+  const isNextSweepIn = value.startsWith("next_sweep_in:");
+  const isDisabled = value === "disabled";
+  const isHealthy = isOk || isNextSweepIn || isDisabled;
+
+  const dotClass = isOk || isNextSweepIn
+    ? "bg-success"
+    : isDisabled
+      ? "bg-muted-foreground"
+      : "bg-danger";
+  const badgeTone: BadgeProps["tone"] = isOk
+    ? "success"
+    : isNextSweepIn
+      ? "success"
+      : isDisabled
+        ? "neutral"
+        : "danger";
+
+  // Human-friendly badge label for the "next sweep in" marker.
+  const badgeLabel = isNextSweepIn
+    ? t("admin.system.nextSweepIn", {
+        when: formatNextSweepIn(value.slice("next_sweep_in:".length)),
+      })
+    : value;
 
   return (
     <div data-testid="retention-card" className="flex flex-col gap-1 rounded-md border border-border p-3">
       <span className="text-xs font-medium text-muted-foreground">{t("admin.system.retention")}</span>
       <span className="flex items-center gap-2">
         <span className={cn("h-2 w-2 rounded-full", dotClass)} aria-hidden />
-        <span className="text-sm font-medium">{isOk ? t("admin.system.statusOk") : t("admin.system.statusFail")}</span>
-        <Badge tone={badgeTone} variant="soft">{value}</Badge>
+        <span className="text-sm font-medium">{isHealthy ? t("admin.system.statusOk") : t("admin.system.statusFail")}</span>
+        <Badge tone={badgeTone} variant="soft">{badgeLabel}</Badge>
       </span>
     </div>
   );
+}
+
+/**
+ * Format a seconds-until-next-sweep value as a compact "Xh Ym" / "Ym" / "Xs"
+ * label. Mirrors the style of ``formatCountdown`` in ``lib/time.ts`` so the
+ * card reads consistently with other countdowns on the platform.
+ *
+ * Negative or non-numeric input renders as "" — the caller falls back to
+ * the raw marker so a corrupt wire value is visible to the operator.
+ */
+function formatNextSweepIn(raw: string): string {
+  const seconds = Number.parseInt(raw, 10);
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) {
+    const m = Math.floor(seconds / 60);
+    return `${m}m`;
+  }
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  return m > 0 ? `${h}h ${m}m` : `${h}h`;
 }
 
 function HealthSkeleton() {

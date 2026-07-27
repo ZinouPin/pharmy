@@ -6,7 +6,7 @@ import { toast } from "sonner";
 
 import { cn } from "@/lib/cn";
 import { formatRelative } from "@/lib/time";
-import { notificationTarget } from "@/lib/notifications";
+import { notificationTarget, notificationDisplay } from "@/lib/notifications";
 import { useAuth } from "@/auth";
 import { useMarkRead, useMarkAllRead, useNotifications, useUnreadCount } from "@/hooks/useNotifications";
 import { LoadingSpinner } from "@/components/ui/spinner";
@@ -107,7 +107,9 @@ export function NotificationBell() {
               </div>
             ) : (
               <ul className="flex flex-col">
-                {notifications.map((n) => (
+                {notifications.map((n) => {
+                  const display = role ? notificationDisplay(t, n.type, n.message, role) : { title: n.title, message: n.message };
+                  return (
                   <li key={n.id}>
                     <button
                       type="button"
@@ -128,17 +130,18 @@ export function NotificationBell() {
                       />
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                         <span className="flex items-center justify-between gap-2">
-                          <span className="truncate text-sm font-medium text-foreground">{n.title}</span>
+                          <span className="truncate text-sm font-medium text-foreground">{display.title}</span>
                           {!n.is_read && (
                             <Check className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={t("notifications.markRead")} />
                           )}
                         </span>
-                        <span className="line-clamp-2 text-xs text-muted-foreground">{n.message}</span>
+                        <span className="line-clamp-2 text-xs text-muted-foreground">{display.message}</span>
                         <span className="text-[11px] text-muted-foreground/80">{n.created_at ? formatRelative(n.created_at) : "\u2014"}</span>
                       </span>
                     </button>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             )}
           </div>

@@ -172,19 +172,45 @@ describe("AdminSystemPage", () => {
       expect(card).toHaveTextContent("5 files 8h ago");
     });
 
-    it("shows green dot and OK when no sweep yet (fresh deploy)", async () => {
-      const card = await renderWithRetention("no_sweep_yet");
-      // "no_sweep_yet" does not start with "ok", so it renders red.
-      // This is intentional — the user should know the sweep hasn't run.
-      expect(dotOf(card)?.className).toContain("bg-danger");
-      expect(card).toHaveTextContent("Fail");
-      expect(card).toHaveTextContent("no_sweep_yet");
+    it("shows green dot, OK, and a 'Next sweep in …' badge on a fresh deploy", async () => {
+      // next_sweep_in:86400 = 24h to the next scheduled tick. The operator
+      // should see "OK — Next sweep in 24h", not a red "Fail".
+      const card = await renderWithRetention("next_sweep_in:86400");
+      expect(dotOf(card)?.className).toContain("bg-success");
+      expect(card).toHaveTextContent("OK");
+      expect(card).toHaveTextContent(/Next sweep in 24h/i);
+      // The raw wire marker must NOT be surfaced on the operator card.
+      expect(card).not.toHaveTextContent("next_sweep_in:");
+    });
+
+    it("formats sub-hour next-sweep as minutes only (e.g. '45m')", async () => {
+      const card = await renderWithRetention("next_sweep_in:2700");
+      expect(dotOf(card)?.className).toContain("bg-success");
+      expect(card).toHaveTextContent("OK");
+      expect(card).toHaveTextContent(/Next sweep in 45m/i);
+    });
+
+    it("shows neutral dot and OK when the retention sweep is disabled (env=0)", async () => {
+      const card = await renderWithRetention("disabled");
+      expect(dotOf(card)?.className).toContain("bg-muted-foreground");
+      expect(card).toHaveTextContent("OK");
+      expect(card).toHaveTextContent("disabled");
     });
 
     it("shows red dot and Fail on error", async () => {
       const card = await renderWithRetention("error: database unavailable");
       expect(dotOf(card)?.className).toContain("bg-danger");
       expect(card).toHaveTextContent("Fail");
+    });
+
+    it("shows red dot and Fail on the legacy 'no_sweep_yet' marker (overdue first tick)", async () => {
+      // Kept as a regression: the legacy marker means the scheduled tick
+      // has passed but the sweep still has not run. A future regression
+      // that silently turns this green would hide a real fault.
+      const card = await renderWithRetention("no_sweep_yet");
+      expect(dotOf(card)?.className).toContain("bg-danger");
+      expect(card).toHaveTextContent("Fail");
+      expect(card).toHaveTextContent("no_sweep_yet");
     });
 
     it("shows green dot and OK for 'ok (0 files 1m ago)' (sweep ran, nothing to delete)", async () => {
