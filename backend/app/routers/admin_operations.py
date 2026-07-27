@@ -349,7 +349,7 @@ def _resolve_admin_for_stream(
     in URLs are a privacy incident).
     """
     from fastapi import HTTPException, status
-    from jose import JWTError
+    from jwt import PyJWTError as JWTError
 
     from app.core.config import settings
     from app.core.security import decode_access_token

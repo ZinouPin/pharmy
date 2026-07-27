@@ -166,7 +166,7 @@ def test_invalid_jwt_rejected(client):
 def test_token_with_wrong_secret_rejected(client, db_session):
     create, _ = _helpers(client, db_session)
     user = create("patient", "auto-")
-    from jose import jwt as _jwt
+    import jwt as _jwt
     from app.core.config import settings
     bad = _jwt.encode(
         {"sub": str(user.id), "role": "patient", "ver": 0,

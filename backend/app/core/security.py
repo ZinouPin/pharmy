@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import bcrypt as _bcrypt
-from jose import jwt
+import jwt
 
 from app.core.config import settings
 
@@ -13,7 +13,7 @@ from app.core.config import settings
 def hash_password(password: str) -> str:
     """Hash a plaintext password using bcrypt (12 rounds, same as pre-v1)."""
     return _bcrypt.hashpw(
-        password.encode("utf-8"), _bcrypt.gensalt()
+        password.encode("utf-8"), _bcrypt.gensalt(rounds=12)
     ).decode("utf-8")
 
 
@@ -89,7 +89,7 @@ def create_access_token(
 
 
 def decode_access_token(token: str) -> dict[str, Any]:
-    """Decode and validate a JWT access token. Raises JWTError on failure."""
+    """Decode and validate a JWT access token. Raises jwt.PyJWTError on failure."""
     return jwt.decode(
         token,
         settings.JWT_SECRET_KEY,
