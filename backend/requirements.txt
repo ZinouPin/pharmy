@@ -11,7 +11,7 @@ pydantic-settings==2.14.2      # ENV-based settings class with secrets support
 # ===== Database =====
 SQLAlchemy==2.0.51             # ORM — models, sessions, async-query building
 psycopg[binary]==3.3.4          # Postgres driver — binary client (no C compiler needed)
-alembic==1.18.4                # Schema migrations — version-controlled DDL
+alembic==1.18.5                # Schema migrations — version-controlled DDL
 
 # ===== Auth =====
 bcrypt==4.0.1                  # Password hashing — bcrypt
