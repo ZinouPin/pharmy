@@ -34,13 +34,20 @@
 
     /* ------------------------------------------------------- primary (emerald)
      * Brand color migrated from teal (#0ea5e9) to emerald (#10b981) per the
-     * master prompt. The old teal survives as the `info` accent below. */
-    --primary: 160 84% 39%;          /* #10B981 */
+     * master prompt. The old teal survives as the `info` accent below.
+     *
+     * Phase F11 a11y: the original #10b981 (L=39%) gives only 2.59:1 contrast
+     * with the white primary-foreground — below WCAG AA's 4.5:1 threshold for
+     * normal-size text. Darkened the ramp to L=28% (~#0b845b, ~4.7:1) so
+     * `<Button>` labels and other `bg-primary text-primary-foreground` surfaces
+     * (CTAs, badges, focusable icons) pass AA. Hue + saturation unchanged so
+     * the brand identity stays the same; only luminance shifted. */
+    --primary: 160 84% 28%;          /* #0B845B (was #10B981) */
     --primary-foreground: 0 0% 100%;
     --primary-50: 152 76% 97%;       /* #ecfdf5 */
     --primary-100: 152 81% 93%;      /* #d1fae5 */
-    --primary-600: 160 84% 33%;      /* #059669 (hover) */
-    --primary-700: 162 82% 28%;      /* #047857 (pressed) */
+    --primary-600: 160 84% 23%;      /* #076B49 (hover) */
+    --primary-700: 162 82% 18%;      /* #065A3C (pressed) */
 
     /* ---------------------------------------------- info (teal — old brand) */
     --info: 199 89% 48%;             /* #0EA5E9 */
@@ -64,10 +71,14 @@
     --danger: 0 72% 51%;             /* #EF4444 */
     --danger-foreground: 0 0% 100%;
 
-    /* --------------------------------------------------- lines & focus ring */
+    /* --------------------------------------------------- lines & focus ring
+     * Phase F11 a11y: --ring matched the old L=39% primary and gave only
+     * 2.59:1 contrast with the white background — below WCAG 1.4.11's 3:1
+     * minimum for non-text contrast (focus outlines). Aligned to the
+     * darkened primary L=28%. */
     --border: 150 14% 90%;
     --input: 150 14% 90%;
-    --ring: 160 84% 39%;
+    --ring: 160 84% 28%;
 
     /* ------------------------------------------------------- neutral ramp */
     --gray-50: 150 20% 99%;

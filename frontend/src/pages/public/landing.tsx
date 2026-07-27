@@ -156,7 +156,7 @@ function Step({
           <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-primary-foreground">
             <Icon className="h-5 w-5" aria-hidden />
           </span>
-          <span className="text-sm font-semibold uppercase tracking-wider text-foreground/60">
+          <span className="text-sm font-semibold uppercase tracking-wider text-foreground/70">
             {stepLabel}
           </span>
         </div>
