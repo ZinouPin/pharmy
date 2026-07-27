@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/i18n";
 
 export interface PaginationProps {
   /** Zero-based offset into the collection (used to derive the current page). */
@@ -38,18 +39,19 @@ export function Pagination({
   const atStart = offset === 0;
   const atEnd =
     total != null ? offset + pageSize >= total : hasNext === false ? true : false;
+  const { t } = useI18n();
 
   return (
     <div
       className={cn("flex items-center justify-between gap-4", className)}
-      aria-label="Pagination"
+      aria-label={t("common.pagination")}
     >
       <span className="text-xs text-muted-foreground">
         {total != null
-          ? `Page ${page} · ${from}–${to} of ${total}`
+          ? t("common.pageOfTotal", { page: String(page), from: String(from), to: String(to), total: String(total) })
           : to != null
-            ? `Page ${page} · ${from}–${to}`
-            : `Page ${page}`}
+            ? t("common.pageOf", { page: String(page), from: String(from), to: String(to) })
+            : t("common.pageSimple", { page: String(page) })}
       </span>
       <div className="flex gap-2">
         <Button
@@ -57,19 +59,19 @@ export function Pagination({
           size="sm"
           disabled={atStart}
           onClick={onPrev}
-          aria-label="Previous page"
+          aria-label={t("common.previousPage")}
         >
           <ArrowLeft className="h-4 w-4" aria-hidden />
-          Prev
+          {t("common.prev")}
         </Button>
         <Button
           variant="outline"
           size="sm"
           disabled={atEnd}
           onClick={onNext}
-          aria-label="Next page"
+          aria-label={t("common.nextPage")}
         >
-          Next
+          {t("common.next")}
           <ArrowRight className="h-4 w-4" aria-hidden />
         </Button>
       </div>

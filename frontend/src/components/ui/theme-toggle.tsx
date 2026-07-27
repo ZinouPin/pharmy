@@ -2,6 +2,7 @@ import { Moon, Sun } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import { useTheme } from "@/theme";
+import { useI18n } from "@/i18n";
 
 /**
  * ThemeToggle — icon button that flips light/dark (Phase 9.5, D2).
@@ -15,15 +16,17 @@ export interface ThemeToggleProps {
 }
 
 export function ThemeToggle({ className }: ThemeToggleProps) {
+  const { t } = useI18n();
   const { theme, toggleTheme } = useTheme();
   const isDark = theme === "dark";
+  const themeLabel = t(isDark ? "common.switchToLight" : "common.switchToDark");
 
   return (
     <button
       type="button"
       onClick={toggleTheme}
-      aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
-      title={isDark ? "Switch to light theme" : "Switch to dark theme"}
+      aria-label={themeLabel}
+      title={themeLabel}
       className={cn(
         "relative inline-flex h-9 w-9 items-center justify-center rounded-button text-muted-foreground transition-colors",
         "hover:bg-muted hover:text-foreground",

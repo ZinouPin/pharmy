@@ -25,6 +25,7 @@ import {
   XCircle,
 } from "lucide-react";
 
+import { useI18n } from "@/i18n";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/cn";
 import type { HealthCard as HealthCardData, HealthStatus } from "@/types/domain";
@@ -92,7 +93,18 @@ export interface HealthGridProps {
   className?: string;
 }
 
+const STATUS_LABEL_KEY: Record<string, string> = {
+  healthy: "ok",
+  ok: "ok",
+  serving: "serving",
+  not_configured: "notConfigured",
+  not_applicable: "notApplicable",
+  disabled: "disabled",
+  loop_captured: "loopCaptured",
+};
+
 export function HealthGrid({ cards, className }: HealthGridProps) {
+  const { t } = useI18n();
   return (
     <div
       className={cn(
@@ -100,11 +112,12 @@ export function HealthGrid({ cards, className }: HealthGridProps) {
         className,
       )}
       role="list"
-      aria-label="System health"
+      aria-label={t("admin.operations.health")}
     >
       {cards.map((c) => {
         const tone = STATUS_TONE[c.status];
         const Icon = ICON_BY_KEY[c.key] ?? tone.icon;
+        const labelKey = STATUS_LABEL_KEY[c.status];
         return (
           <Card
             key={c.key}
@@ -138,7 +151,7 @@ export function HealthGrid({ cards, className }: HealthGridProps) {
                     className={cn("h-2 w-2 rounded-full", tone.text.replace("text-", "bg-"))}
                     aria-hidden
                   />
-                  {c.status.replace("_", " ")}
+                  {labelKey ? t("admin.operations.healthValues." + labelKey) : c.status.replace("_", " ")}
                 </span>
                 {c.value ? (
                   <span

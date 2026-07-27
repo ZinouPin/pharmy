@@ -2,6 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/i18n";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -55,6 +56,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
 /** Default full-card fallback with a retry button. */
 function DefaultFallback({ error, reset }: { error: Error; reset: () => void }) {
+  const { t } = useI18n();
   return (
     <div
       role="alert"
@@ -64,9 +66,9 @@ function DefaultFallback({ error, reset }: { error: Error; reset: () => void }) 
         <AlertTriangle className="h-7 w-7" aria-hidden />
       </span>
       <div className="flex flex-col gap-1">
-        <h2 className="text-lg font-semibold text-foreground">Something went wrong</h2>
+        <h2 className="text-lg font-semibold text-foreground">{t("errors.renderingTitle")}</h2>
         <p className="mx-auto max-w-md text-sm text-muted-foreground">
-          An unexpected error occurred while rendering this view.
+          {t("errors.renderingBody")}
         </p>
       </div>
       {import.meta.env.DEV ? (
@@ -75,7 +77,7 @@ function DefaultFallback({ error, reset }: { error: Error; reset: () => void }) 
         </pre>
       ) : null}
       <Button variant="outline" leftIcon={<RefreshCw className="h-4 w-4" />} onClick={reset}>
-        Try again
+        {t("common.retry")}
       </Button>
     </div>
   );

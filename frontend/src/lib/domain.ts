@@ -25,53 +25,52 @@ type Tone =
 
 export const REQUEST_STATUS_META: Record<
   RequestStatus,
-  { label: string; tone: Tone; icon: "clock" | "check" | "x" | "ban" }
+  { labelKey: string; tone: Tone; icon: "clock" | "check" | "x" | "ban" }
 > = {
-  active: { label: "Active", tone: "primary", icon: "clock" },
-  // Phase 17 — two-step fulfilment: patient accepted, awaiting pharmacy.
+  active: { labelKey: "status.active", tone: "primary", icon: "clock" },
   pending_fulfillment: {
-    label: "Pending fulfilment",
+    labelKey: "status.pendingFulfillment",
     tone: "warning",
     icon: "clock",
   },
-  fulfilled: { label: "Fulfilled", tone: "success", icon: "check" },
-  expired: { label: "Expired", tone: "warning", icon: "x" },
-  cancelled: { label: "Cancelled", tone: "neutral", icon: "ban" },
+  fulfilled: { labelKey: "status.fulfilled", tone: "success", icon: "check" },
+  expired: { labelKey: "status.expired", tone: "warning", icon: "x" },
+  cancelled: { labelKey: "status.cancelled", tone: "neutral", icon: "ban" },
   pending_manual_review: {
-    label: "Under review",
+    labelKey: "status.pendingManualReview",
     tone: "info",
     icon: "clock",
   },
   compliance_review_pending: {
-    label: "Under review",
+    labelKey: "status.complianceReviewPending",
     tone: "info",
     icon: "clock",
   },
 };
 
-export const USER_ROLE_LABEL: Record<UserRole, string> = {
-  patient: "Patient",
-  pharmacist: "Pharmacist",
-  admin: "Admin",
+export const USER_ROLE_LABEL_KEY: Record<UserRole, string> = {
+  patient: "roles.patient",
+  pharmacist: "roles.pharmacist",
+  admin: "roles.admin",
 };
 
 export const USER_STATUS_META: Record<
   UserStatus,
-  { label: string; tone: Tone }
+  { labelKey: string; tone: Tone }
 > = {
-  active: { label: "Active", tone: "success" },
-  approved: { label: "Approved", tone: "success" },
-  pending: { label: "Pending", tone: "warning" },
-  rejected: { label: "Rejected", tone: "danger" },
-  suspended: { label: "Suspended", tone: "neutral" },
+  active: { labelKey: "status.active", tone: "success" },
+  approved: { labelKey: "status.approved", tone: "success" },
+  pending: { labelKey: "status.pending", tone: "warning" },
+  rejected: { labelKey: "status.rejected", tone: "danger" },
+  suspended: { labelKey: "status.suspended", tone: "neutral" },
 };
 
 export const RESPONSE_STATUS_META: Record<
   ResponseStatus,
-  { label: string; tone: Tone }
+  { labelKey: string; tone: Tone }
 > = {
-  YES: { label: "Yes", tone: "success" },
-  NO: { label: "No", tone: "danger" },
+  YES: { labelKey: "status.yes", tone: "success" },
+  NO: { labelKey: "status.no", tone: "danger" },
 };
 
 /**
@@ -82,10 +81,10 @@ export const RESPONSE_STATUS_META: Record<
  */
 export const REQUEST_TYPE_META: Record<
   RequestType,
-  { label: string; tone: Tone; icon: "pill" | "file-text" }
+  { labelKey: string; tone: Tone; icon: "pill" | "file-text" }
 > = {
-  prescription: { label: "Prescription", tone: "info", icon: "file-text" },
-  medication: { label: "Medication", tone: "primary", icon: "pill" },
+  prescription: { labelKey: "requestType.prescription", tone: "info", icon: "file-text" },
+  medication: { labelKey: "requestType.medication", tone: "primary", icon: "pill" },
 };
 
 /** Home route per role — used by login success + guards. */

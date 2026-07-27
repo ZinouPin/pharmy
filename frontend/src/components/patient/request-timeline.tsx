@@ -158,16 +158,16 @@ function StepCaption({
   switch (step.key) {
     case "responses":
       return (
-        <>{responseCount > 0 ? `${responseCount} pharmacies responded` : t("patient.timeline.awaiting")}</>
+        <>{responseCount > 0 ? t("patient.timeline.pharmacyResponded", { count: String(responseCount) }) : t("patient.timeline.awaiting")}</>
       );
     case "accepted":
-      return <>{request.status === "fulfilled" ? "You accepted a response" : t("patient.timeline.pendingAccept")}</>;
+      return <>{request.status === "fulfilled" ? t("patient.timeline.acceptedResponse") : t("patient.timeline.pendingAccept")}</>;
     case "fulfilled":
-      return <>{request.status === "fulfilled" ? "Complete" : "—"} </>;
+      return <>{request.status === "fulfilled" ? t("patient.timeline.complete") : "\u2014"} </>;
     case "expired":
-      return <>This request expired before you accepted a response</>;
+      return <>{t("patient.timeline.requestExpired")}</>;
     case "created":
     default:
-      return <>Submitted</>;
+      return <>{t("patient.timeline.submitted")}</>;
   }
 }

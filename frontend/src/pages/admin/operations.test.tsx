@@ -430,7 +430,7 @@ describe("AdminOperationsPage", () => {
       {},
       { timeout: 8000 },
     );
-    expect(ocr.textContent).toMatch(/not applicable/i);
+    expect(ocr.textContent).toMatch(/client-side/i);
   });
 
   it("AI card renders as disabled when the provider is not configured", async () => {

@@ -20,7 +20,7 @@ import { useAdminUserDetail } from "@/hooks/useAdmin";
 import { adminApi } from "@/api";
 import { useI18n } from "@/i18n";
 import { formatDateTime } from "@/lib/time";
-import { USER_ROLE_LABEL, USER_STATUS_META } from "@/lib/domain";
+import { USER_ROLE_LABEL_KEY, USER_STATUS_META } from "@/lib/domain";
 
 /** Pharmacist detail page (F5.3) — /admin/pharmacists/:id */
 export function AdminPharmacistDetailPage() {
@@ -60,7 +60,7 @@ export function AdminPharmacistDetailPage() {
     );
   }
 
-  const statusMeta = USER_STATUS_META[data.status] ?? { label: data.status, tone: "neutral" as const };
+  const statusMeta = USER_STATUS_META[data.status] ?? { labelKey: "admin.users.unknown", tone: "neutral" as const };
 
   return (
     <div className="flex flex-col gap-6">
@@ -85,14 +85,14 @@ export function AdminPharmacistDetailPage() {
           </CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
-          <InfoRow icon={Phone} label="Phone" value={data.phone} />
-          <InfoRow icon={Shield} label="Role" value={USER_ROLE_LABEL[data.role]} />
+          <InfoRow icon={Phone} label={t("admin.pharmacistDetail.phone")} value={data.phone} />
+          <InfoRow icon={Shield} label={t("admin.userDetail.role")} value={t(USER_ROLE_LABEL_KEY[data.role])} />
           <InfoRow
             icon={Clock}
-            label="Status"
+            label={t("admin.pharmacistDetail.status")}
             value={
               <Badge tone={statusMeta.tone} variant="soft">
-                {statusMeta.label}
+                {t(statusMeta.labelKey)}
               </Badge>
             }
           />

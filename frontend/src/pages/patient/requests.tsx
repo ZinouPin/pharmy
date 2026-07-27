@@ -96,7 +96,7 @@ export function PatientRequestsPage() {
       {/* Tabs */}
       <div
         role="tablist"
-        aria-label="Request status"
+        aria-label={t("patient.detail.requestStatus")}
         className="flex w-full gap-1 rounded-lg border border-border bg-card p-1"
       >
         {tabs.map((tb) => (
@@ -154,12 +154,12 @@ export function PatientRequestsPage() {
 
       {/* Body */}
       {loading ? (
-        <div className="py-12 text-center text-sm text-muted-foreground">Loading…</div>
+        <div className="py-12 text-center text-sm text-muted-foreground">{t("common.loading")}</div>
       ) : error ? (
         <EmptyState
           icon={History}
-          title="Couldn't load your requests"
-          description="Please try again in a moment."
+          title={t("patient.myRequests.loadingError")}
+          description={t("patient.myRequests.loadingErrorHint")}
         />
       ) : filtered.length === 0 ? (
         <EmptyState
@@ -206,9 +206,9 @@ export function PatientRequestsPage() {
         onOpenChange={(o) => {
           if (!o) setDeleteTarget(null);
         }}
-        title="Delete this request?"
-        description="This permanently removes the request and all pharmacy responses to it. This cannot be undone."
-        confirmLabel="Delete"
+        title={t("patient.myRequests.deleteConfirmTitle")}
+        description={t("patient.myRequests.deleteConfirmBody")}
+        confirmLabel={t("patient.myRequests.deleteConfirm")}
         tone="danger"
         onConfirm={async () => {
           if (!deleteTarget) return;

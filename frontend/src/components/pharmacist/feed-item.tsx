@@ -9,6 +9,7 @@ import { Countdown } from "@/components/ui/countdown";
 import { RequestStatusPill, RequestTypeBadge } from "@/components/ui/status-pill";
 import { isFullPrescription, type PharmacistRequestView } from "@/lib/pharmacist";
 import type { ResponseStatus } from "@/types/domain";
+import { useI18n } from "@/i18n";
 
 export interface FeedItemProps {
   /** Privacy-safe request view (no patient identity). */
@@ -30,6 +31,7 @@ export interface FeedItemProps {
  * so the default shallow comparator is sufficient.
  */
 export const FeedItem = memo(function FeedItem({ request, myResponse }: FeedItemProps) {
+  const { t } = useI18n();
   const description = request.description?.trim();
   const isFullRx = isFullPrescription(request);
   const isActive = request.status === "active";
@@ -48,7 +50,7 @@ export const FeedItem = memo(function FeedItem({ request, myResponse }: FeedItem
                 data-testid="feed-item-full-prescription"
               >
                 <FileText className="h-4 w-4" aria-hidden />
-                Full prescription
+                {t("pharmacist.feedItem.fullPrescription")}
               </span>
             ) : (
               <span className="line-clamp-2 min-w-0 text-sm font-semibold text-foreground">
@@ -80,7 +82,7 @@ export const FeedItem = memo(function FeedItem({ request, myResponse }: FeedItem
                 className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
               >
                 <CreditCard className="h-3 w-3" aria-hidden />
-                {"\u2713"} Chifa
+                {t("pharmacist.feedItem.withChifa")}
               </span>
             ) : null}
             {myResponse ? (
@@ -92,13 +94,13 @@ export const FeedItem = memo(function FeedItem({ request, myResponse }: FeedItem
                     : "bg-danger/10 text-danger",
                 )}
               >
-                {myResponse === "YES" ? "You: Available" : "You: Not available"}
+                {myResponse === "YES" ? t("pharmacist.feedItem.youAvailable") : t("pharmacist.feedItem.youNotAvailable")}
               </span>
             ) : null}
           </div>
 
           <span className="text-xs text-muted-foreground">
-            Posted {formatRelative(request.createdAt)}
+            {t("pharmacist.feedItem.posted", { relativeTime: formatRelative(request.createdAt) })}
           </span>
         </Link>
       </CardContent>

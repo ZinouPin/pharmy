@@ -90,7 +90,7 @@ export const RequestCard = memo(function RequestCard({
                   </span>
                 )}
                 <span className="text-xs text-muted-foreground">
-                  Created {formatDate(request.created_at)}
+                  {t("patient.requestCard.created", { date: formatDate(request.created_at) })}
                 </span>
               </div>
               <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
@@ -117,7 +117,7 @@ export const RequestCard = memo(function RequestCard({
                   )}
                 >
                   <CreditCard className="h-3 w-3" aria-hidden />
-                  Avec Chifa
+                  {t("patient.requestCard.avecChifa")}
                 </span>
               ) : (
                 <span
@@ -125,7 +125,7 @@ export const RequestCard = memo(function RequestCard({
                     "inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground",
                   )}
                 >
-                  Sans Chifa
+                  {t("patient.requestCard.sansChifa")}
                 </span>
               )}
               {!fullRx ? (
@@ -140,12 +140,12 @@ export const RequestCard = memo(function RequestCard({
               {request.wilaya_codes.length > 0 ? (
                 <span
                   className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
-                  title={`Diffused to: ${formatWilayaCodes(wilayas, request.wilaya_codes)}`}
+                  title={t("patient.requestCard.diffusedTo", { wilayas: formatWilayaCodes(wilayas, request.wilaya_codes) })}
                 >
                   <MapPin className="h-3 w-3" aria-hidden />
                   {request.wilaya_codes.length === 1
                     ? formatWilayaCodes(wilayas, request.wilaya_codes)
-                    : `${request.wilaya_codes.length} wilayas`}
+                    : t("patient.requestCard.wilayaCount", { count: String(request.wilaya_codes.length) })}
                 </span>
               ) : null}
               <span
@@ -156,9 +156,9 @@ export const RequestCard = memo(function RequestCard({
                 <MessageSquare className="h-3 w-3" aria-hidden />
                 {responseCount && responseCount > 0
                   ? responseCount === 1
-                    ? "1 response"
-                    : `${responseCount} responses`
-                  : "No responses"}
+                    ? t("patient.requestCard.oneResponse")
+                    : t("patient.requestCard.responses", { count: String(responseCount) })
+                  : t("patient.requestCard.noResponses")}
               </span>
             </div>
           </Link>
@@ -168,8 +168,8 @@ export const RequestCard = memo(function RequestCard({
               type="button"
               onClick={() => onDelete?.(request)}
               disabled={deleting}
-              aria-label={`Delete request ${title}`}
-              title="Delete this request"
+              aria-label={t("patient.requestCard.deleteAria", { title })}
+              title={t("patient.requestCard.deleteTitle")}
               className="flex shrink-0 items-center self-center rounded-md p-2 text-muted-foreground transition-colors hover:bg-danger/10 hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <Trash2 className="h-4 w-4" aria-hidden />

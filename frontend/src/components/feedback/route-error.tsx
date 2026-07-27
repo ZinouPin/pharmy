@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowLeft } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Container } from "@/components/layout/container";
+import { useI18n } from "@/i18n";
 
 /**
  * Route-level error fallback (F1.10) wired as the router's `errorElement`.
@@ -10,27 +11,28 @@ import { Container } from "@/components/layout/container";
  * render errors surfaced by the nearest ErrorBoundary.
  */
 export function RouteError() {
+  const { t } = useI18n();
   const error = useRouteError();
   const navigate = useNavigate();
 
   let status = 0;
-  let title = "Something went wrong";
-  let message = "An unexpected error occurred. Please try again.";
+  let title = t("errors.genericTitle");
+  let message = t("errors.generic");
 
   if (isRouteErrorResponse(error)) {
     status = error.status;
     if (error.status === 404) {
-      title = "Page not found";
-      message = "The page you’re looking for doesn’t exist or has moved.";
+      title = t("errors.notFoundTitle");
+      message = t("errors.notFoundBody");
     } else if (error.status === 403) {
-      title = "Access denied";
-      message = "You don’t have permission to view this page.";
+      title = t("errors.forbiddenTitle");
+      message = t("errors.forbiddenBody");
     } else if (error.status === 503) {
-      title = "Under maintenance";
-      message = "Pharmy is temporarily unavailable. Please check back soon.";
+      title = t("errors.maintenanceTitle");
+      message = t("errors.maintenanceBody");
     } else {
       // ErrorResponse.data holds the thrown body (often { detail }); `.error`
-      // may carry a nested Error on re-thrown boundaries — cast loosely.
+      // may carry a nested Error on re-thrown boundaries -- cast loosely.
       const data = error.data as { detail?: string } | undefined;
       const nested = (error as unknown as { error?: { message?: string } }).error;
       message = nested?.message ?? data?.detail ?? message;
@@ -55,9 +57,9 @@ export function RouteError() {
       </div>
       <div className="flex items-center gap-2">
         <Button variant="outline" leftIcon={<ArrowLeft className="h-4 w-4" />} onClick={() => navigate(-1)}>
-          Go back
+          {t("common.goBack")}
         </Button>
-        <Button onClick={() => navigate("/")}>Go home</Button>
+        <Button onClick={() => navigate("/")}>{t("common.goHome")}</Button>
       </div>
     </Container>
   );

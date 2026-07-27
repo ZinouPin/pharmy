@@ -12,6 +12,7 @@ import {
   CommandGroup,
   CommandItem,
 } from "@/components/ui/command";
+import { useI18n } from "@/i18n";
 
 // Floating-card geometry. The card is centered horizontally on the
 // trigger and clamped to the viewport; vertically it flips above the
@@ -68,6 +69,7 @@ export function WilayaMultiSelect({
   id,
   describedBy,
 }: WilayaMultiSelectProps) {
+  const { t } = useI18n();
   const { wilayas, isLoading, error: loadError } = useWilayas();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -251,7 +253,7 @@ export function WilayaMultiSelect({
                   type="button"
                   onClick={() => remove(code)}
                   disabled={disabled}
-                  aria-label={`Remove ${w?.name_fr ?? code}`}
+                  aria-label={t("common.remove", { name: w?.name_fr ?? code })}
                   className="ml-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full text-primary/70 hover:bg-primary/20 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden />
@@ -266,7 +268,7 @@ export function WilayaMultiSelect({
               disabled={disabled}
               className="text-xs text-muted-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              Clear all
+              {t("common.clearAll")}
             </button>
           ) : null}
         </div>
@@ -295,12 +297,12 @@ export function WilayaMultiSelect({
         <span className="flex items-center gap-2 text-sm text-muted-foreground">
           <MapPin className="h-5 w-5" aria-hidden />
           {isLoading
-            ? "Loading wilayas\u2026"
+            ? t("common.loading")
             : loadError
-              ? "Couldn't load wilayas"
+              ? t("common.loadError")
               : value.length === 0
-                ? "Pick wilayas\u2026"
-                : `${value.length} selected`}
+                ? t("common.pickWilayas")
+                : t("common.nSelected", { count: String(value.length) })}
         </span>
         <ChevronDown
           className={cn(
@@ -318,7 +320,7 @@ export function WilayaMultiSelect({
               style={cardStyle}
               role="dialog"
               aria-modal="false"
-              aria-label="Select Wilayas"
+              aria-label={t("common.selectWilayas")}
               className={cn(
                 "z-[60] flex flex-col overflow-hidden rounded-[18px] border border-border/60 bg-popover text-left",
                 "shadow-2xl shadow-black/[0.16] ring-1 ring-black/[0.04] backdrop-blur",
@@ -334,10 +336,10 @@ export function WilayaMultiSelect({
                 <div className="flex items-start justify-between gap-4 px-5 pb-3 pt-5">
                   <div className="min-w-0">
                     <h2 className="text-base font-semibold leading-tight text-foreground">
-                      Select Wilayas
+                      {t("common.selectWilayas")}
                     </h2>
                     <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                      Choose where pharmacies should receive this request.
+                      {t("common.chooseWilayasHint")}
                     </p>
                   </div>
                 </div>
@@ -348,14 +350,14 @@ export function WilayaMultiSelect({
                     value={search}
                     onValueChange={setSearch}
                     placeholder={placeholder}
-                    aria-label="Search wilayas"
+                    aria-label={t("common.searchWilayas")}
                     className="border border-border bg-background px-3 rounded-xl"
                     trailing={
                       search ? (
                         <button
                           type="button"
                           onClick={() => setSearch("")}
-                          aria-label="Clear search"
+                          aria-label={t("common.clearSearch")}
                           className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground"
                         >
                           <X className="h-3.5 w-3.5" aria-hidden />
@@ -369,7 +371,7 @@ export function WilayaMultiSelect({
                 {value.length > 0 ? (
                   <div className="mx-5 mb-3 rounded-xl border border-primary/15 bg-primary/[0.04] px-3 py-2.5">
                     <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground/80">
-                      Selected
+                      {t("common.selected")}
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {value.map((code) => {
@@ -400,8 +402,8 @@ export function WilayaMultiSelect({
                         <Search className="h-5 w-5 text-muted-foreground/60" aria-hidden />
                       </div>
                       <div>
-                        <p className="text-sm font-medium text-foreground">No wilaya found</p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">Try another search.</p>
+                        <p className="text-sm font-medium text-foreground">{t("common.noWilayaFound")}</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">{t("common.tryAnotherSearch")}</p>
                       </div>
                     </div>
                   </CommandEmpty>
@@ -442,7 +444,7 @@ export function WilayaMultiSelect({
                                   selected ? "text-primary-foreground/70" : "text-muted-foreground",
                                 )}
                               >
-                                Province #{w.code}
+                                {t("common.provinceNumber", { code: w.code })}
                               </span>
                             </span>
                             <span
@@ -467,8 +469,8 @@ export function WilayaMultiSelect({
                 <div className="flex items-center justify-between gap-3 border-t border-border/60 bg-popover/95 px-5 py-3 backdrop-blur supports-[backdrop-filter]:bg-popover/85">
                   <p className="text-xs text-muted-foreground" aria-live="polite">
                     {value.length === 0
-                      ? "No wilayas selected"
-                      : `${value.length} ${value.length === 1 ? "wilaya" : "wilayas"} selected`}
+                      ? t("common.noWilayasSelected")
+                      : t("common.nWilayasSelected", { count: String(value.length) })}
                   </p>
                   <div className="flex items-center gap-2">
                     <button
@@ -476,14 +478,14 @@ export function WilayaMultiSelect({
                       onClick={() => setOpen(false)}
                       className="inline-flex h-10 items-center justify-center rounded-lg px-4 text-sm font-medium text-muted-foreground transition-all duration-[180ms] ease-out hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover active:scale-[0.97]"
                     >
-                      Cancel
+                      {t("common.cancel")}
                     </button>
                     <button
                       type="button"
                       onClick={() => setOpen(false)}
                       className="inline-flex h-10 items-center justify-center rounded-lg bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-sm transition-all duration-[180ms] ease-out hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover active:scale-[0.97]"
                     >
-                      Apply
+                      {t("common.apply")}
                     </button>
                   </div>
                 </div>

@@ -21,6 +21,7 @@ import {
   YAxis,
 } from "recharts";
 
+import { useI18n } from "@/i18n";
 import {
   chartAxisTickStyle,
   chartGridProps,
@@ -55,10 +56,12 @@ export function AdminLineChart({
   series,
   xKey,
   height = 220,
-  ariaLabel = "Line chart",
+  ariaLabel,
   xFormatter,
   className,
 }: LineChartProps) {
+  const { t } = useI18n();
+  const resolvedLabel = ariaLabel ?? t("admin.operations.lineChart");
   const sortedData = useMemo(
     () =>
       [...data].sort((a, b) => String(a[xKey]).localeCompare(String(b[xKey]))),
@@ -80,7 +83,7 @@ export function AdminLineChart({
   return (
     <div
       role="img"
-      aria-label={ariaLabel}
+      aria-label={resolvedLabel}
       className={className}
       style={{ width: "100%", height }}
     >

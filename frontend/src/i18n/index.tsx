@@ -7,15 +7,21 @@
  * structure is in place — only the dictionaries need filling later.
  *
  * Keys are dot-paths (e.g. "auth.login.title"). Interpolation uses {name}
- * placeholders: t("auth.lockout.message", { minutes: 4 }).
+ * or {{name}} placeholders: t("auth.lockout.message", { minutes: 4 }).
  *
  * No external library is introduced (per F2 constraints). When volume grows,
  * this can be swapped for react-intl/icu behind the same `t()` signature.
+ *
+ * Locale is persisted to localStorage under "pharmy.locale.v1" and restored
+ * on mount. Switching locale updates <html lang> and <html dir> immediately
+ * so the no-flash bootstrap in index.html is respected on first paint.
  */
 import {
   createContext,
   useContext,
   useMemo,
+  useCallback,
+  useEffect,
   useState,
   type ReactNode,
 } from "react";
@@ -31,6 +37,29 @@ const DICTIONARIES: Record<Locale, Dictionary> = { en, fr, ar };
 
 export const DEFAULT_LOCALE: Locale = "en";
 
+// Must match the key used by the no-flash bootstrap in index.html.
+const STORAGE_KEY = "pharmy.locale.v1";
+
+function readStoredLocale(): Locale {
+  if (typeof window === "undefined") return DEFAULT_LOCALE;
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored === "en" || stored === "fr" || stored === "ar") return stored;
+  } catch {
+    /* localStorage may be unavailable (private mode) — use default. */
+  }
+  return DEFAULT_LOCALE;
+}
+
+function persistLocale(locale: Locale): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(STORAGE_KEY, locale);
+  } catch {
+    /* localStorage may be full or unavailable — silently ignore. */
+  }
+}
+
 /** Resolve a dotted key against a dictionary object. */
 function lookup(dict: Dictionary, key: string): unknown {
   const parts = key.split(".");
@@ -45,12 +74,27 @@ function lookup(dict: Dictionary, key: string): unknown {
   return current;
 }
 
-/** Replace {placeholder} tokens in a string with values from params. */
+/**
+ * Replace {placeholder} and {{placeholder}} tokens in a string with values
+ * from params. Double-brace tokens are matched first so they take precedence.
+ */
 function interpolate(template: string, params?: Record<string, string | number>): string {
   if (!params) return template;
-  return template.replace(/\{(\w+)\}/g, (_, name: string) =>
+  // Match {{key}} first (longer), then {key}.
+  let result = template.replace(/\{\{(\w+)\}\}/g, (_, name: string) =>
+    name in params ? String(params[name]) : `{{${name}}}`,
+  );
+  result = result.replace(/\{(\w+)\}/g, (_, name: string) =>
     name in params ? String(params[name]) : `{${name}}`,
   );
+  return result;
+}
+
+/** Apply <html lang> and <html dir> side effects for the given locale. */
+function applyHtmlLocale(locale: Locale): void {
+  if (typeof document === "undefined") return;
+  document.documentElement.lang = locale;
+  document.documentElement.dir = locale === "ar" ? "rtl" : "ltr";
 }
 
 export interface I18nContextValue {
@@ -58,18 +102,36 @@ export interface I18nContextValue {
   setLocale: (locale: Locale) => void;
   /** Translate a dot-path key with optional interpolation params. */
   t: (key: string, params?: Record<string, string | number>) => string;
+  /** Text direction for the active locale. */
+  dir: "ltr" | "rtl";
 }
 
 const I18nContext = createContext<I18nContextValue | null>(null);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocale] = useState<Locale>(DEFAULT_LOCALE);
+  const [locale, setLocaleState] = useState<Locale>(readStoredLocale);
+
+  const setLocale = useCallback(
+    (next: Locale) => {
+      setLocaleState(next);
+      persistLocale(next);
+      applyHtmlLocale(next);
+    },
+    [],
+  );
+
+  // Sync <html> attributes on mount (in case the no-flash bootstrap read a
+  // different value or the html itself was replaced — e.g. in tests).
+  useEffect(() => {
+    applyHtmlLocale(locale);
+  }, [locale]);
 
   const value = useMemo<I18nContextValue>(() => {
     const dict = DICTIONARIES[locale] ?? DICTIONARIES[DEFAULT_LOCALE];
     return {
       locale,
       setLocale,
+      dir: locale === "ar" ? "rtl" : "ltr",
       t: (key, params) => {
         const raw = lookup(dict, key);
         if (typeof raw === "string") return interpolate(raw, params);
@@ -79,7 +141,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
         return key;
       },
     };
-  }, [locale]);
+  }, [locale, setLocale]);
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }

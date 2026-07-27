@@ -9,6 +9,11 @@ import { initSentry } from "@/lib/sentry";
 // woff2 files (~133 KiB) and avoids the 8-request font waterfall on LCP.
 import "@/styles/inter-variable.css";
 
+// Noto Sans Arabic — variable weight Arabic typeface (Phase F9 i18n). The
+// font-feature is auto-switched via `:lang(ar)` in globals.css; the JS
+// import here makes Vite emit the woff2 file to the build output.
+import "@fontsource-variable/noto-sans-arabic";
+
 import "@/styles/globals.css";
 import { App } from "@/app";
 

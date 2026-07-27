@@ -105,14 +105,14 @@ export function PatientRequestDetailPage() {
     }
     return (
       <ErrorState
-        description={httpError?.message ?? "We couldn't load this request."}
+        description={httpError?.message ?? t("patient.detail.notFound")}
         requestId={httpError?.requestId}
         action={
           <button
             onClick={() => void detail.refetch()}
             className="text-sm font-medium text-primary hover:underline"
           >
-            Try again
+            {t("patient.detail.imageRetry")}
           </button>
         }
       />
@@ -265,7 +265,7 @@ export function PatientRequestDetailPage() {
                 leftIcon={<Trash2 className="h-4 w-4" />}
                 onClick={() => setDeleteOpen(true)}
               >
-                Delete
+                {t("common.delete")}
               </Button>
             ) : null}
           </div>
@@ -305,7 +305,7 @@ export function PatientRequestDetailPage() {
                   data-testid="pending-manual-review-notice"
                 >
                   <Clock className="mt-0.5 h-4 w-4 shrink-0 text-info" aria-hidden />
-                  <span>Your prescription is being reviewed by an admin. Pharmacists will be notified once approved.</span>
+                  <span>{t("patient.detail.awaitingReview")}</span>
                 </div>
               ) : request.status === "compliance_review_pending" ? (
                 <div
@@ -314,7 +314,7 @@ export function PatientRequestDetailPage() {
                   data-testid="pending-compliance-review-notice"
                 >
                   <Clock className="mt-0.5 h-4 w-4 shrink-0 text-info" aria-hidden />
-                  <span>Your request is being reviewed for compliance. Pharmacists will be notified once approved.</span>
+                  <span>{t("patient.detail.awaitingCompliance")}</span>
                 </div>
               ) : request.status === "pending_fulfillment" ? (
                 <div
@@ -327,10 +327,10 @@ export function PatientRequestDetailPage() {
                 </div>
               ) : null}
               {responses.isLoading ? (
-                <p className="py-6 text-center text-sm text-muted-foreground">Loading…</p>
+                <p className="py-6 text-center text-sm text-muted-foreground">{t("common.loading")}</p>
               ) : responses.isError ? (
                 <p className="py-6 text-center text-sm text-muted-foreground">
-                  Couldn&apos;t load responses.
+                  {t("patient.detail.imageError")}
                 </p>
               ) : (
                 <RequestResponses
@@ -387,19 +387,19 @@ export function PatientRequestDetailPage() {
               ) : request.status === "pending_manual_review" ? (
                 <div className="flex flex-col gap-1">
                   <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    Moderation
+                    {t("patient.detail.moderationLabel")}
                   </span>
                   <span className="text-sm text-foreground">
-                    An admin is reviewing your redacted prescription.
+                    {t("patient.detail.moderationDesc")}
                   </span>
                 </div>
               ) : request.status === "compliance_review_pending" ? (
                 <div className="flex flex-col gap-1">
                   <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    Compliance review
+                    {t("patient.detail.complianceLabel")}
                   </span>
                   <span className="text-sm text-foreground">
-                    Your request is being reviewed for compliance.
+                    {t("patient.detail.complianceDesc")}
                   </span>
                 </div>
               ) : (
@@ -417,9 +417,9 @@ export function PatientRequestDetailPage() {
               </MetaRow>
               <MetaRow icon={<Clock className="h-3.5 w-3.5" />} label={t("patient.detail.status")}>
                 {request.status === "active"
-                  ? "Active"
+                  ? t("status.active")
                   : request.status === "pending_manual_review" || request.status === "compliance_review_pending"
-                    ? "Under review"
+                    ? t("status.pendingManualReview")
                     : request.status}
               </MetaRow>
             </CardContent>
@@ -463,9 +463,9 @@ export function PatientRequestDetailPage() {
       <ConfirmDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        title="Delete this request?"
-        description="This permanently removes the request and all pharmacy responses to it. This cannot be undone."
-        confirmLabel="Delete"
+        title={t("patient.myRequests.deleteConfirmTitle")}
+        description={t("patient.myRequests.deleteConfirmBody")}
+        confirmLabel={t("patient.myRequests.deleteConfirm")}
         tone="danger"
         onConfirm={onConfirmDelete}
         loading={deleteReq.isPending}
@@ -493,7 +493,7 @@ export function PatientRequestDetailPage() {
 
       {/* Make `actions` visible to assistive tech as a region summary. */}
       <span className="sr-only" aria-live="polite">
-        Available actions: {actions.join(", ")}
+        {t("patient.detail.availableActions", { actions: actions.join(", ") })}
       </span>
     </div>
   );
@@ -523,7 +523,7 @@ function CountdownBlock({
         <Countdown expiresAt={expiresAt} variant="verbose" className="text-sm font-medium" />
         {expiredDeadline ? (
           <span className="text-xs text-warning">
-            Time&apos;s up — responses are paused. Extend to reopen.
+            {t("patient.detail.expired")}
           </span>
         ) : null}
       </div>

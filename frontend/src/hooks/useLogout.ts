@@ -3,6 +3,7 @@ import { useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { useAuth } from "@/auth";
+import { useI18n } from "@/i18n";
 import { toast } from "sonner";
 
 /**
@@ -15,6 +16,8 @@ export function useLogout() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
+  const { t } = useI18n();
+
   const signOut = useCallback(
     async (opts?: { everywhere?: boolean }) => {
       try {
@@ -25,11 +28,11 @@ export function useLogout() {
         // Always clear locally, even if logoutAll failed.
         logout();
         queryClient.clear();
-        toast.success("Signed out");
+        toast.success(t("common.signedOut"));
         navigate("/login", { replace: true });
       }
     },
-    [logout, logoutAll, queryClient, navigate],
+    [logout, logoutAll, queryClient, navigate, t],
   );
 
   return signOut;

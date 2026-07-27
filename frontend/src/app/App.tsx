@@ -14,9 +14,8 @@ import { useCrossTabInvalidator } from "@/lib/crossTab";
 import { useNotificationStream } from "@/hooks/useNotificationStream";
 import { InstallPromptBridge } from "@/components/pwa/InstallPrompt";
 import { ErrorBoundary } from "@/components/feedback/error-boundary";
-import { I18nProvider } from "@/i18n";
+import { I18nProvider, useI18n } from "@/i18n";
 import { ThemeProvider } from "@/theme";
-import { useWebGLAvailable } from "@/components/scene/useWebGLAvailable";
 import { LoadingState } from "@/components/ui/spinner";
 
 /**
@@ -52,11 +51,18 @@ export function App() {
 const LOADER_SESSION_KEY = "pharmy.loader.seen.v1";
 
 function AppShell() {
+  // Remove the static <div id="pharmy-loading-screen"> rendered by index.html.
+  // This must run unconditionally (not inside LoadingScreen) so the placeholder
+  // is gone even when the loading screen is skipped on a refresh.
+  useEffect(() => {
+    const el = document.getElementById("pharmy-loading-screen");
+    if (el) el.remove();
+  }, []);
+
   const { phase } = useAuth();
   const isReady = phase !== "loading";
   const [seen] = useState(() => sessionStorage.getItem(LOADER_SESSION_KEY) === "1");
   const [showLoader, setShowLoader] = useState(!seen);
-  const webgl = useWebGLAvailable();
 
   const LoadingScreen = lazy(() =>
     import("@/components/scene/LoadingScreen").then((m) => ({ default: m.LoadingScreen })),
@@ -85,17 +91,9 @@ function AppShell() {
     );
   }
 
-  if (!webgl) {
-    return (
-      <Suspense fallback={null}>
-        <LoadingScreen isReady={isReady} onComplete={handleComplete} />
-      </Suspense>
-    );
-  }
-
   return (
     <Suspense fallback={<LoadingState />}>
-      <LoadingScreen key="loader" isReady={isReady} onComplete={handleComplete} />
+      <LoadingScreen isReady={isReady} onComplete={handleComplete} />
     </Suspense>
   );
 }
@@ -132,6 +130,7 @@ function NotificationStreamBridge() {
  * The 401 path triggers the in-app SessionExpiredDialog instead of redirecting.
  */
 function HttpHandlersSetup() {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const installed = useRef(false);
 
@@ -156,7 +155,7 @@ function HttpHandlersSetup() {
         // Status-gating signals are surfaced to the caller (caught per-call);
         // only generic 403s get a toast.
         if (!/suspended|approved|inactive/i.test(error.message)) {
-          toast.error("You don’t have permission to do that.");
+          toast.error(t("errors.forbidden"));
         }
       },
       onMaintenance: (_error: HttpError) => {
@@ -165,8 +164,8 @@ function HttpHandlersSetup() {
         }
       },
       onServerError: (error: HttpError) => {
-        toast.error(error.message || "Something went wrong. Please try again.", {
-          description: error.requestId ? `Request ID: ${error.requestId}` : undefined,
+        toast.error(error.message || t("errors.server"), {
+          description: error.requestId ? t("errors.requestPrefix")+": "+error.requestId : undefined,
         });
       },
     });

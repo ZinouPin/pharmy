@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
 import { UserStatusPill } from "@/components/ui/status-pill";
-import { USER_ROLE_LABEL } from "@/lib/domain";
+import { USER_ROLE_LABEL_KEY } from "@/lib/domain";
 import { formatDateTime } from "@/lib/time";
 import { useI18n } from "@/i18n";
 import { WilayaPreferenceCard } from "@/features/settings/WilayaPreferenceCard";
@@ -57,7 +57,7 @@ export function AccountSettings({ extras }: AccountSettingsProps) {
           <dl className="grid grid-cols-2 gap-3 border-t border-border pt-4 text-sm">
             <div className="flex flex-col gap-1">
               <dt className="text-xs uppercase tracking-wide text-muted-foreground">Role</dt>
-              <dd>{role ? USER_ROLE_LABEL[role] : "—"}</dd>
+              <dd>{role ? t(USER_ROLE_LABEL_KEY[role]) : "—"}</dd>
             </div>
             <div className="flex flex-col gap-1">
               <dt className="text-xs uppercase tracking-wide text-muted-foreground">Status</dt>

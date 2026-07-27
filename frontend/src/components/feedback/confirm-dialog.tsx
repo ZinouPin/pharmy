@@ -29,14 +29,16 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   description,
-  confirmLabel = "Confirm",
-  cancelLabel = "Cancel",
+  confirmLabel: confirmLabelProp,
+  cancelLabel: cancelLabelProp,
   tone = "primary",
   onConfirm,
   loading,
   gatePhrase,
 }: ConfirmDialogProps) {
   const { t } = useI18n();
+  const confirmLabel = confirmLabelProp ?? t("common.confirm");
+  const cancelLabel = cancelLabelProp ?? t("common.cancel");
   const [typed, setTyped] = useState("");
 
   useEffect(() => {

@@ -1,9 +1,11 @@
+import { useI18n } from "@/i18n";
 import { useUnreadCount } from "@/hooks/useNotifications";
-import { ROLE_NAV, USER_ROLE_LABEL } from "@/lib/domain";
+import { ROLE_NAV, USER_ROLE_LABEL_KEY } from "@/lib/domain";
 import type { UserRole } from "@/types/domain";
 import { Brand } from "@/components/layout/brand";
 import { SidebarNavItem } from "@/components/layout/sidebar-nav-item";
 import { UserMenu } from "@/components/layout/user-menu";
+import { LanguageToggle } from "@/components/layout/language-toggle";
 import { Separator } from "@/components/ui/separator";
 
 export interface SidebarProps {
@@ -11,6 +13,7 @@ export interface SidebarProps {
 }
 
 export function Sidebar({ navRole: role }: SidebarProps) {
+  const { t } = useI18n();
   const nav = ROLE_NAV[role];
   const { data: unread } = useUnreadCount();
   const unreadCount = unread?.unread_count ?? 0;
@@ -65,7 +68,7 @@ export function Sidebar({ navRole: role }: SidebarProps) {
             aria-hidden
             className="pointer-events-none absolute left-1/2 top-2 h-16 w-32 -translate-x-1/2 rounded-full bg-emerald-400/10 blur-2xl"
           />
-          <Brand subtitle={USER_ROLE_LABEL[role]} />
+          <Brand subtitle={t(USER_ROLE_LABEL_KEY[role])} />
         </div>
 
         {/* Navigation */}
@@ -82,6 +85,9 @@ export function Sidebar({ navRole: role }: SidebarProps) {
         {/* Bottom-anchored user menu */}
         <div className="mt-auto pt-4">
           <Separator subtle className="mb-4" />
+          <div className="mb-2">
+            <LanguageToggle />
+          </div>
           <UserMenu />
         </div>
       </div>

@@ -6,6 +6,20 @@ export const dictionary: Dictionary = {
   common: {
     ...en.common,
     loading: "جارٍ التحميل…",
+    expired: "منتهي",
+    expiresAt: "ينتهي في {date}",
+    countdown: {
+      d: "ي",
+      h: "س",
+      m: "د",
+      s: "ث",
+      expiresIn: "ينتهي خلال {time}",
+    },
+    locales: {
+      en: "English",
+      fr: "Français",
+      ar: "العربية",
+    },
   },
   nav: {
     ...en.nav,
@@ -27,6 +41,31 @@ export const dictionary: Dictionary = {
     manualReviews: "المراجعات",
     complianceReviews: "الامتثال",
     system: "النظام",
+  },
+  status: {
+    active: "نشط",
+    approved: "معتمد",
+    pending: "قيد الانتظار",
+    rejected: "مرفوض",
+    suspended: "معلق",
+    fulfilled: "مُنفَّذ",
+    expired: "منتهي",
+    cancelled: "ملغي",
+    pendingManualReview: "قيد المراجعة",
+    pendingFulfillment: "بانتظار التنفيذ",
+    pendingFulfilment: "بانتظار التنفيذ",
+    complianceReviewPending: "قيد المراجعة",
+    yes: "نعم",
+    no: "لا",
+  },
+  roles: {
+    patient: "مريض",
+    pharmacist: "صيدلي",
+    admin: "مدير",
+  },
+  requestType: {
+    prescription: "وصفة طبية",
+    medication: "دواء",
   },
   auth: {
     ...en.auth,

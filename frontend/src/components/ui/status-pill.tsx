@@ -1,6 +1,7 @@
 import { AlertOctagon, Check, Clock, FileText, Pill, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { useI18n } from "@/i18n";
 import {
   REQUEST_STATUS_META,
   REQUEST_TYPE_META,
@@ -43,11 +44,12 @@ function RequestTypeIcon({ icon }: { icon: (typeof REQUEST_TYPE_META)[RequestTyp
 }
 
 export function RequestStatusPill({ status }: { status: RequestStatus }) {
+  const { t } = useI18n();
   const meta = REQUEST_STATUS_META[status];
   return (
     <Badge tone={meta.tone}>
       <RequestIcon icon={meta.icon} />
-      {meta.label}
+      {t(meta.labelKey)}
     </Badge>
   );
 }
@@ -59,21 +61,25 @@ export function RequestStatusPill({ status }: { status: RequestStatus }) {
  * ``REQUEST_TYPE_META`` so adding a new type is a one-line change.
  */
 export function RequestTypeBadge({ requestType }: { requestType: RequestType }) {
+  const { t } = useI18n();
   const meta = REQUEST_TYPE_META[requestType];
+  const label = t(meta.labelKey);
   return (
-    <Badge tone={meta.tone} aria-label={meta.label}>
+    <Badge tone={meta.tone} aria-label={label}>
       <RequestTypeIcon icon={meta.icon} />
-      {meta.label}
+      {label}
     </Badge>
   );
 }
 
 export function ResponseStatusPill({ status }: { status: ResponseStatus }) {
+  const { t } = useI18n();
   const meta = RESPONSE_STATUS_META[status];
-  return <Badge tone={meta.tone}>{meta.label}</Badge>;
+  return <Badge tone={meta.tone}>{t(meta.labelKey)}</Badge>;
 }
 
 export function UserStatusPill({ status }: { status: UserStatus }) {
+  const { t } = useI18n();
   const meta = USER_STATUS_META[status];
-  return <Badge tone={meta.tone}>{meta.label}</Badge>;
+  return <Badge tone={meta.tone}>{t(meta.labelKey)}</Badge>;
 }

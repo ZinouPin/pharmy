@@ -20,7 +20,7 @@ import { toast } from "sonner";
 import { analyticsApi, keys, requestsApi, responsesApi } from "@/api";
 import { toHttpError } from "@/api/client";
 import type { HttpError } from "@/api/client";
-import { t } from "@/i18n";
+import { useI18n } from "@/i18n";
 import { bus } from "@/lib/crossTab";
 import type {
   PharmacistAnalytics,
@@ -278,6 +278,7 @@ export function useMyResponseFor(requestId: string | undefined) {
  */
 export function useCancelMyResponse() {
   const queryClient = useQueryClient();
+  const { t } = useI18n();
 
   return useMutation<
     PharmacyResponseRead,
@@ -288,16 +289,16 @@ export function useCancelMyResponse() {
     onError: (error, requestId) => {
       if (error.status === 0) return;
       if (error.status === 403) {
-        toast.error("Only the responding pharmacist can cancel their response.");
+        toast.error(t("pharmacist.errors.cancelForbidden"));
       } else if (error.status === 409) {
         toast.error(
           error.message ||
-            "Cancellation is only valid while waiting on confirmation.",
+            t("pharmacist.errors.cancelConflict"),
         );
       } else if (error.status === 404) {
-        toast.error("You haven't responded to this request.");
+        toast.error(t("pharmacist.errors.notFound"));
       } else {
-        toast.error(error.message || "We couldn't cancel your response.");
+        toast.error(error.message || t("pharmacist.errors.cancelGeneric"));
       }
       void queryClient.invalidateQueries({
         queryKey: keys.requests.pharmacistDetail(requestId),
@@ -355,6 +356,7 @@ function broadcastPharmacistAction(requestId: string): void {
  */
 export function useRespondToRequest() {
   const queryClient = useQueryClient();
+  const { t } = useI18n();
 
   return useMutation<
     { requestId: string; responseStatus: ResponseStatus; responseId: string },
@@ -449,20 +451,21 @@ export function pharmacistErrorMessage(err: unknown): string {
  */
 export function useConfirmFulfillment() {
   const queryClient = useQueryClient();
+  const { t } = useI18n();
 
   return useMutation<{ requestId: string }, HttpError, string>({
     mutationFn: (requestId) => requestsApi.confirmFulfillment(requestId).then(() => ({ requestId })),
     onError: (error, requestId) => {
       if (error.status === 0) return; // network / cancel
       if (error.status === 403) {
-        toast.error("Only the accepted pharmacy can confirm fulfilment.");
+        toast.error(t("pharmacist.errors.confirmForbidden"));
       } else if (error.status === 409) {
         toast.error(
           error.message ||
-            "This request is no longer waiting on confirmation.",
+            t("pharmacist.errors.confirmConflict"),
         );
       } else if (error.status === 404) {
-        toast.error("That request no longer exists.");
+        toast.error(t("pharmacist.errors.requestNotFound"));
       } else {
         toast.error(error.message || t("pharmacist.errors.generic"));
       }
@@ -496,20 +499,21 @@ export function useConfirmFulfillment() {
  */
 export function useUndoFulfillment() {
   const queryClient = useQueryClient();
+  const { t } = useI18n();
 
   return useMutation<{ requestId: string }, HttpError, string>({
     mutationFn: (requestId) => requestsApi.undoFulfillment(requestId).then(() => ({ requestId })),
     onError: (error, requestId) => {
       if (error.status === 0) return; // network / cancel
       if (error.status === 403) {
-        toast.error("Only the accepted pharmacy can undo this fulfilment.");
+        toast.error(t("pharmacist.errors.undoForbidden"));
       } else if (error.status === 409) {
         toast.error(
           error.message ||
-            "This request is no longer fulfilled. The other party may have already undone it.",
+            t("pharmacist.errors.undoConflict"),
         );
       } else if (error.status === 404) {
-        toast.error("That request no longer exists.");
+        toast.error(t("pharmacist.errors.requestNotFound"));
       } else {
         toast.error(error.message || t("pharmacist.errors.generic"));
       }
@@ -525,7 +529,7 @@ export function useUndoFulfillment() {
       void queryClient.invalidateQueries({ queryKey: keys.analytics.pharmacist() });
       void queryClient.invalidateQueries({ queryKey: keys.notifications.all });
       broadcastPharmacistAction(requestId);
-      toast.success("Reopened. The patient has been notified.");
+      toast.success(t("pharmacist.detail.undoFulfillmentSuccess"));
     },
   });
 }

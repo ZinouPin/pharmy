@@ -128,6 +128,18 @@ export default {
           "Arial",
           "sans-serif",
         ],
+        arabic: [
+          "Noto Sans Arabic Variable",
+          "Noto Sans Arabic",
+          "ui-sans-serif",
+          "system-ui",
+          "-apple-system",
+          "Segoe UI",
+          "Roboto",
+          "Helvetica",
+          "Arial",
+          "sans-serif",
+        ],
       },
       fontSize: {
         xs: ["var(--text-xs)", { lineHeight: "var(--leading-normal)" }],

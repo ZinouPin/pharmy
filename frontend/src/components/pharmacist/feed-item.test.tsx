@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
+import { I18nProvider } from "@/i18n";
 import { FeedItem } from "@/components/pharmacist/feed-item";
 import type { PharmacistRequestView } from "@/lib/pharmacist";
 
@@ -30,9 +31,11 @@ function view(overrides: Partial<PharmacistRequestView> = {}): PharmacistRequest
 describe("FeedItem", () => {
   it("renders the description, status and a countdown for active requests", () => {
     render(
-      <MemoryRouter>
-        <FeedItem request={view()} />
-      </MemoryRouter>,
+      <I18nProvider>
+        <MemoryRouter>
+          <FeedItem request={view()} />
+        </MemoryRouter>
+      </I18nProvider>,
     );
     expect(screen.getByText("Amoxicillin 500mg")).toBeInTheDocument();
     expect(screen.getByText(/active/i)).toBeInTheDocument();
@@ -42,18 +45,22 @@ describe("FeedItem", () => {
 
   it("shows the pharmacist's own response badge when known", () => {
     render(
-      <MemoryRouter>
-        <FeedItem request={view()} myResponse="YES" />
-      </MemoryRouter>,
+      <I18nProvider>
+        <MemoryRouter>
+          <FeedItem request={view()} myResponse="YES" />
+        </MemoryRouter>
+      </I18nProvider>,
     );
     expect(screen.getByText(/you: available/i)).toBeInTheDocument();
   });
 
   it("never renders patient identity fields (none exist on the view)", () => {
     const { container } = render(
-      <MemoryRouter>
-        <FeedItem request={view()} />
-      </MemoryRouter>,
+      <I18nProvider>
+        <MemoryRouter>
+          <FeedItem request={view()} />
+        </MemoryRouter>
+      </I18nProvider>,
     );
     // No patient identifiers anywhere in the rendered output.
     expect(container.textContent).not.toContain("patient-secret");
@@ -65,9 +72,11 @@ describe("FeedItem", () => {
 
   it("shows a 'Full prescription' chip when description is empty", () => {
     render(
-      <MemoryRouter>
-        <FeedItem request={view({ description: null })} />
-      </MemoryRouter>,
+      <I18nProvider>
+        <MemoryRouter>
+          <FeedItem request={view({ description: null })} />
+        </MemoryRouter>
+      </I18nProvider>,
     );
     expect(screen.getByTestId("feed-item-full-prescription")).toHaveTextContent(/full prescription/i);
     // The generic "Untitled" fallback must NOT appear — otherwise the
@@ -77,9 +86,11 @@ describe("FeedItem", () => {
 
   it("renders the typed description when present", () => {
     render(
-      <MemoryRouter>
-        <FeedItem request={view({ description: "Paracetamol 1g" })} />
-      </MemoryRouter>,
+      <I18nProvider>
+        <MemoryRouter>
+          <FeedItem request={view({ description: "Paracetamol 1g" })} />
+        </MemoryRouter>
+      </I18nProvider>,
     );
     expect(screen.getByText("Paracetamol 1g")).toBeInTheDocument();
     expect(screen.queryByTestId("feed-item-full-prescription")).not.toBeInTheDocument();
@@ -87,11 +98,13 @@ describe("FeedItem", () => {
 
   it("respects the persisted prescription_mode='specific' (typed) even when description is empty", () => {
     render(
-      <MemoryRouter>
-        <FeedItem
-          request={view({ description: "", prescriptionMode: "specific" })}
-        />
-      </MemoryRouter>,
+      <I18nProvider>
+        <MemoryRouter>
+          <FeedItem
+            request={view({ description: "", prescriptionMode: "specific" })}
+          />
+        </MemoryRouter>
+      </I18nProvider>,
     );
     // The chip should NOT appear — the wire field says the patient typed a
     // specific name (even if the field happens to be empty in the test
@@ -101,11 +114,13 @@ describe("FeedItem", () => {
 
   it("respects the persisted prescription_mode='full' when description is non-empty", () => {
     render(
-      <MemoryRouter>
-        <FeedItem
-          request={view({ description: "stale legacy text", prescriptionMode: "full" })}
-        />
-      </MemoryRouter>,
+      <I18nProvider>
+        <MemoryRouter>
+          <FeedItem
+            request={view({ description: "stale legacy text", prescriptionMode: "full" })}
+          />
+        </MemoryRouter>
+      </I18nProvider>,
     );
     // The chip should appear — the persisted mode wins over the
     // description-presence heuristic.

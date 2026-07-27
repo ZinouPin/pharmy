@@ -17,6 +17,7 @@ import { WilayaMultiSelect } from "@/components/ui/wilaya-multi-select";
 import { useCreateRequest } from "@/hooks/usePatientRequests";
 import { usePatientProfile } from "@/hooks/useProfile";
 import { useRedactPrescription } from "@/hooks/useRedactPrescription";
+import { useI18n } from "@/i18n";
 import { useAuth } from "@/auth";
 import { useI18n } from "@/i18n";
 import { validateImageFile, MAX_IMAGE_BYTES } from "@/lib/imageValidation";
@@ -32,11 +33,11 @@ import type { UploadErrorMessage } from "@/lib/uploadErrors";
  * on upload. Exported for unit tests.
  */
 const chifaEnum = z.enum(["with", "without"], {
-  errorMap: () => ({ message: "Sélectionnez une option de carte Chifa." }),
+  errorMap: () => ({ message: "patient.newRequest.chifaRequired" }),
 });
 
 const prescriptionModeEnum = z.enum(["full", "specific"], {
-  errorMap: () => ({ message: "Pick a prescription type." }),
+  errorMap: () => ({ message: "patient.newRequest.modeRequired" }),
 });
 
 export const createRequestSchema = z
@@ -44,14 +45,14 @@ export const createRequestSchema = z
     prescription_mode: prescriptionModeEnum.default("full"),
     description: z
       .string()
-      .max(1000, "Notes must be 1000 characters or fewer.")
+      .max(1000, "patient.newRequest.notesTooLong")
       .optional()
       .or(z.literal("").transform(() => undefined)),
     image: z
       .custom<File | null>()
-      .refine((f): f is File => f instanceof File, "A prescription photo is required.")
-      .refine((f) => f instanceof File && f.size > 0, "The selected file is empty.")
-      .refine((f) => f instanceof File && f.size <= MAX_IMAGE_BYTES, "Image must be under 10MB."),
+      .refine((f): f is File => f instanceof File, "patient.newRequest.imageRequired")
+      .refine((f) => f instanceof File && f.size > 0, "patient.newRequest.imageEmpty")
+      .refine((f) => f instanceof File && f.size <= MAX_IMAGE_BYTES, "patient.newRequest.imageTooLarge"),
     with_chifa: chifaEnum.optional().default("without"),
     // Wilaya codes the patient picked to diffuse this request to. At
     // least one is required (the request is invisible to pharmacists
@@ -59,8 +60,8 @@ export const createRequestSchema = z
     // throwing the request away).
     wilaya_codes: z
       .array(z.string())
-      .min(1, "Pick at least one wilaya.")
-      .max(30, "Pick at most 30 wilayas."),
+      .min(1, "patient.newRequest.wilayaRequired")
+      .max(30, "patient.newRequest.wilayaMax"),
   })
   .superRefine((data, ctx) => {
     if (
@@ -70,7 +71,7 @@ export const createRequestSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["description"],
-        message: "Name the medication you're looking for.",
+        message: "patient.newRequest.descriptionRequired",
       });
     }
   });
@@ -91,6 +92,7 @@ export const PROCESSING_MESSAGES = [
 /** Create-request form (F3.2): validation, drag-drop, camera, progress, cancel. */
 export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
   const { t } = useI18n();
+  const tr = (key: string | undefined): string | undefined => (key ? t(key) : undefined);
   const navigate = useNavigate();
   const create = useCreateRequest();
   const { role } = useAuth();
@@ -409,7 +411,7 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
             onFileChange={onFileChange}
             label={t("patient.newRequest.imageLabel")}
             hint={t("patient.newRequest.imageHint")}
-            error={errors.image?.message}
+            error={tr(errors.image?.message)}
             previewAlt={t("patient.newRequest.previewAlt")}
             redactionSlot={
               pickedOriginal ? (
@@ -469,7 +471,7 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
           })}
         </div>
         {errors.prescription_mode ? (
-          <p className="text-xs text-danger">{errors.prescription_mode.message}</p>
+          <p className="text-xs text-danger">{tr(errors.prescription_mode.message)}</p>
         ) : null}
       </fieldset>
 
@@ -478,7 +480,7 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
           <Field
             label={t("patient.newRequest.descriptionLabelSpecific")}
             hint={t("patient.newRequest.descriptionHint")}
-            error={errors.description?.message}
+            error={tr(errors.description?.message)}
           >
             {({ id, describedBy, invalid }) => (
               <Textarea
@@ -506,7 +508,7 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
         hint={t("patient.newRequest.wilayaHint")}
         placeholder={t("auth.registerPharmacist.wilayaPlaceholder")}
         required
-        error={errors.wilaya_codes?.message}
+        error={tr(errors.wilaya_codes?.message)}
       />
 
       <fieldset className="flex flex-col gap-2">
@@ -540,7 +542,7 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
           })}
         </div>
         {errors.with_chifa ? (
-          <p className="text-xs text-danger">{errors.with_chifa.message}</p>
+          <p className="text-xs text-danger">{tr(errors.with_chifa.message)}</p>
         ) : null}
       </fieldset>
         </>
@@ -558,13 +560,13 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
           onDescriptionChange={(v) =>
             setValue("description", v, { shouldValidate: false })
           }
-          descriptionError={errors.description?.message}
+          descriptionError={tr(errors.description?.message)}
           wilayaCodes={wilayaCodes}
           onWilayaChange={(codes) => {
             userTouchedWilaya.current = true;
             setValue("wilaya_codes", codes, { shouldValidate: true });
           }}
-          wilayaError={errors.wilaya_codes?.message}
+          wilayaError={tr(errors.wilaya_codes?.message)}
         />
       )}
 

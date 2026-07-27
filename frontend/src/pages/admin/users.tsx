@@ -31,7 +31,7 @@ import {
 import { useAuth } from "@/auth";
 import { useI18n } from "@/i18n";
 import { formatDateTime } from "@/lib/time";
-import { USER_ROLE_LABEL, USER_STATUS_META } from "@/lib/domain";
+import { USER_ROLE_LABEL_KEY, USER_STATUS_META } from "@/lib/domain";
 import type { AdminUserListItem, UserRole, UserStatus } from "@/types/domain";
 
 const PAGE_SIZE = 10;
@@ -152,7 +152,7 @@ export function AdminUsersPage() {
               value={roleFilter}
               options={ROLES.map((r) => ({
                 value: r,
-                label: r ? USER_ROLE_LABEL[r] : t("admin.users.all"),
+                label: r ? t(USER_ROLE_LABEL_KEY[r]) : t("admin.users.all"),
               }))}
               onChange={handleRoleChange}
             />
@@ -161,7 +161,7 @@ export function AdminUsersPage() {
               value={statusFilter}
               options={STATUSES.map((s) => ({
                 value: s,
-                label: s ? USER_STATUS_META[s].label : t("admin.users.all"),
+                label: s ? t(USER_STATUS_META[s].labelKey) : t("admin.users.all"),
               }))}
               onChange={handleStatusChange}
             />
@@ -203,7 +203,7 @@ export function AdminUsersPage() {
                 </thead>
                 <tbody>
                   {filtered.map((u) => {
-                    const statusMeta = USER_STATUS_META[u.status] ?? { label: u.status, tone: "neutral" as const };
+                    const statusMeta = USER_STATUS_META[u.status] ?? { labelKey: "admin.users.unknown", tone: "neutral" as const };
                     return (
                       <tr key={u.id} className="border-b border-border/60 last:border-b-0 transition-colors hover:bg-muted/30">
                         <td className="px-4 py-3 font-medium">{u.name}</td>
@@ -216,10 +216,10 @@ export function AdminUsersPage() {
                           </Link>
                         </td>
                         <td className="px-4 py-3">
-                          <Badge tone="neutral" variant="soft">{USER_ROLE_LABEL[u.role]}</Badge>
+                          <Badge tone="neutral" variant="soft">{t(USER_ROLE_LABEL_KEY[u.role])}</Badge>
                         </td>
                         <td className="px-4 py-3">
-                          <Badge tone={statusMeta.tone} variant="soft">{statusMeta.label}</Badge>
+                          <Badge tone={statusMeta.tone} variant="soft">{t(statusMeta.labelKey)}</Badge>
                         </td>
                         <td className="px-4 py-3 text-muted-foreground">{formatDateTime(u.created_at)}</td>
                         <td className="px-4 py-3">

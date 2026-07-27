@@ -4,12 +4,14 @@ import { Link, Outlet, useLocation } from "react-router-dom";
 import { Brand } from "@/components/layout/brand";
 import { Button } from "@/components/ui/button";
 import { Container } from "@/components/layout/container";
+import { useI18n } from "@/i18n";
 
 /**
  * PublicLayout — for unauthenticated marketing/auth pages. Minimal chrome: a
  * top bar with the brand and Login/Sign-up CTAs, and a centered content area.
  */
 export function PublicLayout({ children }: { children?: ReactNode }) {
+  const { t } = useI18n();
   const { pathname } = useLocation();
   const logoClass = pathname === "/"
     ? "[&_img]:h-20"
@@ -22,17 +24,17 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <a href="#main-content" className="skip-link">
-        Skip to content
+        {t("common.skipToContent")}
       </a>
       <header className="sticky top-0 z-30 border-b border-border bg-card/80 backdrop-blur">
         <Container className="flex h-16 items-center justify-between">
           <Brand className={logoClass} />
-          <nav className="flex items-center gap-3" aria-label="Account">
+          <nav className="flex items-center gap-3" aria-label={t("common.account")}>
             <Button asChild variant="ghost" size="md">
-              <Link to="/login">Sign in</Link>
+              <Link to="/login">{t("landing.signIn")}</Link>
             </Button>
             <Button asChild size="md">
-              <Link to="/register">Get started</Link>
+              <Link to="/register">{t("landing.ctaPatient")}</Link>
             </Button>
           </nav>
         </Container>
@@ -42,7 +44,7 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
       </main>
       <footer className="border-t border-border py-6 text-center text-sm text-muted-foreground">
         <Container>
-          © {new Date().getFullYear()} Pharmy · Connecting patients &amp; pharmacies
+          &copy; {new Date().getFullYear()} Pharmy &middot; {t("common.tagline")}
         </Container>
       </footer>
     </div>

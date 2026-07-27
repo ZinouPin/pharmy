@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="h-full">
+<html lang="en" dir="ltr" class="h-full">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/webp" href="/logo_sm.webp" />
@@ -21,6 +21,32 @@
     />
     <title>Pharmy</title>
     <!--
+      No-flash locale bootstrap (Phase F9 i18n). Runs synchronously before React
+      and before the theme bootstrap so the correct <html lang> and <html dir>
+      are set on first paint, preventing a flash of the wrong direction/typography.
+      Reads the persisted choice from localStorage, falling back to 'en' / 'ltr'.
+      Must mirror the STORAGE_KEY value from frontend/src/i18n/index.tsx.
+    -->
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem("pharmy.locale.v1");
+          if (stored === "ar") {
+            document.documentElement.lang = "ar";
+            document.documentElement.dir = "rtl";
+          } else if (stored === "fr") {
+            document.documentElement.lang = "fr";
+            document.documentElement.dir = "ltr";
+          } else {
+            document.documentElement.lang = "en";
+            document.documentElement.dir = "ltr";
+          }
+        } catch (e) {
+          /* localStorage may be unavailable (private mode) — default to en/ltr. */
+        }
+      })();
+    </script>
+    <!--
       No-flash theme bootstrap (Phase 9.5). Runs synchronously before React so
       the `.dark` class (and thus the dark token set) is applied on first paint,
       preventing a flash of the wrong theme. Reads the persisted choice from
@@ -37,6 +63,25 @@
         } catch (e) {
           /* localStorage may be unavailable (private mode) — default to light. */
         }
+      })();
+    </script>
+    <!--
+      Hide the static loading placeholder on page refresh (when sessionStorage
+      already has the loader-seen key). On the first visit the key is absent so
+      the placeholder renders normally for LCP. The script runs synchronously
+      before <body> is parsed, preventing the placeholder from ever painting.
+      Falls back silently when sessionStorage is unavailable (private browsing).
+    -->
+    <script>
+      (function () {
+        try {
+          if (sessionStorage.getItem("pharmy.loader.seen.v1") === "1") {
+            var s = document.createElement("style");
+            s.id = "pharmy-hide-placeholder";
+            s.textContent = "#pharmy-loading-screen{display:none!important}";
+            document.head.appendChild(s);
+          }
+        } catch (e) { /* sessionStorage may be blocked */ }
       })();
     </script>
   </head>

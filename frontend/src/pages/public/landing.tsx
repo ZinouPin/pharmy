@@ -13,12 +13,15 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Container } from "@/components/layout/container";
 import { Brand } from "@/components/layout/brand";
+import { useI18n } from "@/i18n";
 
 /**
  * Public landing page. Marketing-oriented: explains the value prop for both
  * sides of the marketplace and routes to registration by role.
  */
 export function LandingPage() {
+  const { t } = useI18n();
+
   return (
     <>
       {/* Hero */}
@@ -29,28 +32,27 @@ export function LandingPage() {
         <Container size="xl" className="relative z-10 flex min-h-screen flex-col items-center justify-center gap-6 py-20 text-center">
           <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card/80 px-4 py-1.5 text-sm font-medium text-foreground/85">
             <ShieldCheck className="h-4 w-4 text-primary" aria-hidden />
-            Verified pharmacies only
+            {t("landing.heroBadge")}
           </span>
           <h1 className="max-w-3xl text-4xl font-bold tracking-tight text-foreground sm:text-5xl lg:text-6xl">
-            Find your medicine,{" "}
-            <span className="text-primary">faster</span>.
+            {t("landing.heroTitle")}
+            <span className="text-primary">{t("landing.heroHighlight")}</span>.
           </h1>
           <p className="max-w-xl text-lg text-foreground/95">
-            Post a photo of your prescription and get responses from verified
-            pharmacists nearby — anonymously, in minutes.
+            {t("landing.heroSubtitle")}
           </p>
           <div className="flex flex-col gap-3 sm:flex-row">
             <Button asChild size="lg" className="h-14 px-8 text-lg" rightIcon={<ArrowRight className="h-5 w-5" />}>
-              <Link to="/register">I need medicine</Link>
+              <Link to="/register">{t("landing.ctaPatient")}</Link>
             </Button>
             <Button asChild size="lg" variant="outline" className="h-14 px-8 text-lg">
-              <Link to="/register-pharmacist">I'm a pharmacist</Link>
+              <Link to="/register-pharmacist">{t("landing.ctaPharmacist")}</Link>
             </Button>
           </div>
           <p className="text-sm text-foreground/85">
-            Already have an account?{" "}
+            {t("landing.signInPrompt")}{" "}
             <Link to="/login" className="font-semibold text-primary hover:underline">
-              Sign in
+              {t("landing.signIn")}
             </Link>
           </p>
         </Container>
@@ -65,48 +67,51 @@ export function LandingPage() {
         <Container size="xl" className="relative z-10">
           <div className="mb-10 flex flex-col items-center gap-2 text-center">
             <h2 id="how-it-works" className="text-3xl font-bold tracking-tight">
-              How it works
+              {t("landing.howItWorks")}
             </h2>
             <p className="max-w-lg text-foreground/80">
-              Three simple steps, end to end.
+              {t("landing.howItWorksSubtitle")}
             </p>
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
             <Step
               icon={Upload}
               step="1"
-              title="Post your prescription"
-              body="Snap a photo of your prescription and add a note. Your request stays live for 24 hours."
+              title={t("landing.step1Title")}
+              body={t("landing.step1Body")}
+              stepLabel={t("landing.step", { n: "1" })}
             />
             <Step
               icon={Stethoscope}
               step="2"
-              title="Pharmacists respond"
-              body="Verified pharmacists browse anonymously and reply Yes or No to your request."
+              title={t("landing.step2Title")}
+              body={t("landing.step2Body")}
+              stepLabel={t("landing.step", { n: "2" })}
             />
             <Step
               icon={ShieldCheck}
               step="3"
-              title="Accept &amp; fulfil"
-              body="Pick the response that works for you. Your request is fulfilled — privately and securely."
+              title={t("landing.step3Title")}
+              body={t("landing.step3Body")}
+              stepLabel={t("landing.step", { n: "3" })}
             />
           </div>
           <div className="mt-8">
             <div className="grid gap-6 rounded-card border border-border bg-card/50 p-6 sm:grid-cols-3">
             <Feature
               icon={Lock}
-              title="Privacy first"
-              body="Pharmacists never see your identity; you never see theirs. Only the prescription is shared."
+              title={t("landing.featurePrivacyTitle")}
+              body={t("landing.featurePrivacyBody")}
             />
             <Feature
               icon={Clock}
-              title="Time-boxed"
-              body="Each request lives 24 hours, extendable once. No lingering data, no spam."
+              title={t("landing.featureTimeboxedTitle")}
+              body={t("landing.featureTimeboxedBody")}
             />
             <Feature
               icon={Users}
-              title="Verified network"
-              body="Every pharmacist is reviewed and approved by our admin team before they can respond."
+              title={t("landing.featureVerifiedTitle")}
+              body={t("landing.featureVerifiedBody")}
             />
             </div>
           </div>
@@ -120,10 +125,10 @@ export function LandingPage() {
         <div className="absolute top-0 left-0 right-0 h-20 bg-gradient-to-b from-background to-background/0 pointer-events-none lg:h-28" />
         <div className="absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-b from-background/0 to-background pointer-events-none lg:h-28" />
         <Container size="md" className="relative z-10 flex flex-col items-center gap-5">
-          <Brand subtitle="Connecting patients &amp; pharmacies" className="[&_a]:pointer-events-none [&_img]:h-40" />
-          <h2 className="text-3xl font-bold tracking-tight">Ready to find your medicine?</h2>
+          <Brand subtitle={t("common.tagline")} className="[&_a]:pointer-events-none [&_img]:h-40" />
+          <h2 className="text-3xl font-bold tracking-tight">{t("landing.ctaSectionTitle")}</h2>
           <Button asChild size="lg" className="h-14 px-8 text-lg">
-            <Link to="/register">Get started — it\u2019s free</Link>
+            <Link to="/register">{t("landing.ctaButton")}</Link>
           </Button>
         </Container>
       </section>
@@ -136,11 +141,13 @@ function Step({
   step,
   title,
   body,
+  stepLabel,
 }: {
   icon: typeof Upload;
   step: string;
   title: string;
   body: string;
+  stepLabel: string;
 }) {
   return (
     <Card className="relative">
@@ -150,7 +157,7 @@ function Step({
             <Icon className="h-5 w-5" aria-hidden />
           </span>
           <span className="text-sm font-semibold uppercase tracking-wider text-foreground/60">
-            Step {step}
+            {stepLabel}
           </span>
         </div>
         <h3 className="text-lg font-semibold">{title}</h3>
@@ -169,4 +176,3 @@ function Feature({ icon: Icon, title, body }: { icon: typeof Upload; title: stri
     </div>
   );
 }
-

@@ -40,13 +40,14 @@ export interface AppShellProps {
 export function AppShell({ navRole: role, size = "lg", children }: AppShellProps) {
   const { status } = useAuth();
   const { data: unread } = useUnreadCount();
+  const { t } = useI18n();
   const unreadCount = unread?.unread_count ?? 0;
 
   return (
     <div className="flex min-h-screen flex-col bg-background lg:flex-row">
       {/* Skip link for keyboard users */}
       <a href="#main-content" className="skip-link">
-        Skip to content
+        {t("common.skipToContent")}
       </a>
 
       {/* Desktop sidebar (premium) */}
@@ -72,7 +73,7 @@ export function AppShell({ navRole: role, size = "lg", children }: AppShellProps
             {/* Status badge for gated pharmacists */}
             {role === "pharmacist" && status && status !== "approved" ? (
               <Badge tone={status === "pending" ? "warning" : "danger"} className="hidden sm:inline-flex">
-                {status === "pending" ? "Pending review" : status}
+                {status === "pending" ? t("status.pending") : status}
               </Badge>
             ) : null}
             <ThemeToggle />
@@ -105,7 +106,7 @@ export function AppShell({ navRole: role, size = "lg", children }: AppShellProps
 
         {/* Mobile bottom tab bar */}
         <nav
-          aria-label="Primary"
+          aria-label={t("nav.primary")}
           className="fixed inset-x-0 bottom-0 z-sticky flex h-16 items-stretch border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden"
         >
           {ROLE_NAV[role].slice(0, 5).map((item) => (

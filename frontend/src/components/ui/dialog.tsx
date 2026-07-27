@@ -3,6 +3,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 
 import { cn } from "@/lib/cn";
+import { useI18n } from "@/i18n";
 
 /**
  * Accessible modal dialog (WCAG: focus trap, ESC to close, return focus,
@@ -20,6 +21,7 @@ export interface DialogContentProps {
 }
 
 export function DialogContent({ children, className, title, description }: DialogContentProps) {
+  const { t } = useI18n();
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay
@@ -49,7 +51,7 @@ export function DialogContent({ children, className, title, description }: Dialo
         )}
         {children}
         <DialogPrimitive.Close
-          aria-label="Close dialog"
+          aria-label={t("common.closeDialog")}
           className="absolute right-4 top-4 inline-flex h-8 w-8 items-center justify-center rounded-button text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <X className="h-4 w-4" />

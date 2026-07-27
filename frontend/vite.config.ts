@@ -56,17 +56,17 @@ export default defineConfig({
             },
           },
         // Strip modulepreload hints for heavy vendor chunks that are ONLY
-        // needed on deep dynamic imports (Three.js for the landing page scene,
-        // Radix UI for auth pages). Preloading a 945 KB three-vendor chunk on
-        // every page load defeats the dynamic-import strategy — the browser
-        // downloads and parses it before the JS engine even calls import().
+        // needed on deep dynamic imports (Radix UI for auth pages).
+        // Preloading a vendor chunk on every page load defeats the
+        // dynamic-import strategy — the browser downloads and parses it
+        // before the JS engine even calls import().
         // The real import() still works; we just remove the <link> hint so
         // the browser doesn't fetch it proactively.
         {
           name: "strip-vendor-preloads",
           enforce: "post",
           transformIndexHtml(html: string) {
-            const strip = ["three-vendor", "radix-vendor"];
+            const strip = ["radix-vendor"];
             return html.replace(
               new RegExp(
                 `<link rel="modulepreload"[^>]*href="[^"]*(${strip.join("|")})[^"]*"[^>]*>`,
@@ -120,7 +120,6 @@ export default defineConfig({
             "@radix-ui/react-tooltip",
           ],
           icons: ["lucide-react"],
-          "three-vendor": ["three", "@react-three/fiber", "@react-three/drei", "@react-three/postprocessing"],
           "motion-vendor": ["framer-motion"],
         },
       },

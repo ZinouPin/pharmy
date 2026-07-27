@@ -6,6 +6,20 @@ export const dictionary: Dictionary = {
   common: {
     ...en.common,
     loading: "Chargement…",
+    expired: "Expiré",
+    expiresAt: "Expire le {date}",
+    countdown: {
+      d: "j",
+      h: "h",
+      m: "m",
+      s: "s",
+      expiresIn: "Expire dans {time}",
+    },
+    locales: {
+      en: "English",
+      fr: "Français",
+      ar: "العربية",
+    },
   },
   nav: {
     ...en.nav,
@@ -26,6 +40,31 @@ export const dictionary: Dictionary = {
     manualReviews: "Révisions",
     complianceReviews: "Conformité",
     system: "Système",
+  },
+  status: {
+    active: "Actif",
+    approved: "Approuvé",
+    pending: "En attente",
+    rejected: "Rejeté",
+    suspended: "Suspendu",
+    fulfilled: "Traité",
+    expired: "Expiré",
+    cancelled: "Annulé",
+    pendingManualReview: "En révision",
+    pendingFulfillment: "En attente de traitement",
+    pendingFulfilment: "En attente de traitement",
+    complianceReviewPending: "En révision",
+    yes: "Oui",
+    no: "Non",
+  },
+  roles: {
+    patient: "Patient",
+    pharmacist: "Pharmacien",
+    admin: "Administrateur",
+  },
+  requestType: {
+    prescription: "Ordonnance",
+    medication: "Médicament",
   },
   auth: {
     ...en.auth,

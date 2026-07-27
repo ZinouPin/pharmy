@@ -29,7 +29,7 @@ import {
 import { useAuth } from "@/auth";
 import { useI18n } from "@/i18n";
 import { formatDateTime } from "@/lib/time";
-import { USER_ROLE_LABEL, USER_STATUS_META } from "@/lib/domain";
+import { USER_ROLE_LABEL_KEY, USER_STATUS_META } from "@/lib/domain";
 import { useState, useCallback } from "react";
 
 /** User detail page (F5.5) — /admin/users/:id */
@@ -97,7 +97,7 @@ export function AdminUserDetailPage() {
     );
   }
 
-  const statusMeta = USER_STATUS_META[data.status] ?? { label: data.status, tone: "neutral" as const };
+  const statusMeta = USER_STATUS_META[data.status] ?? { labelKey: "admin.users.unknown", tone: "neutral" as const };
 
   return (
     <div className="flex flex-col gap-6">
@@ -172,14 +172,14 @@ export function AdminUserDetailPage() {
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <InfoRow icon={User} label={t("admin.userDetail.name")} value={data.name} />
-          <InfoRow icon={Phone} label="Phone" value={data.phone} />
-          <InfoRow icon={Shield} label={t("admin.userDetail.role")} value={USER_ROLE_LABEL[data.role]} />
+          <InfoRow icon={Phone} label={t("admin.userDetail.phone")} value={data.phone} />
+          <InfoRow icon={Shield} label={t("admin.userDetail.role")} value={t(USER_ROLE_LABEL_KEY[data.role])} />
           <InfoRow
             icon={Clock}
             label={t("admin.userDetail.status")}
             value={
               <Badge tone={statusMeta.tone} variant="soft">
-                {statusMeta.label}
+                {t(statusMeta.labelKey)}
               </Badge>
             }
           />

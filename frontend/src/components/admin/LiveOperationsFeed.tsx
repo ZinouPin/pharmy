@@ -36,6 +36,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { useI18n } from "@/i18n";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/spinner";
@@ -98,16 +99,16 @@ const KIND_TONE: Record<AdminEventKind, string> = {
   pharmacist_rejected: "text-danger",
 };
 
-function relativeTime(iso: string, now: number = Date.now()): string {
+function relativeTime(iso: string, t: (k: string, vars?: Record<string, string | number>) => string, now: number = Date.now()): string {
   const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return "—";
+  if (Number.isNaN(then)) return "\u2014";
   const diff = Math.max(0, now - then) / 1000;
-  if (diff < 5) return "just now";
-  if (diff < 60) return `${Math.floor(diff)}s ago`;
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-  if (diff < 86400 * 2) return "yesterday";
-  return `${Math.floor(diff / 86400)}d ago`;
+  if (diff < 5) return t("admin.operations.live.justNow");
+  if (diff < 60) return t("admin.operations.live.secondsAgo", { s: Math.floor(diff) });
+  if (diff < 3600) return t("admin.operations.live.minutesAgo", { m: Math.floor(diff / 60) });
+  if (diff < 86400) return t("admin.operations.live.hoursAgo", { h: Math.floor(diff / 3600) });
+  if (diff < 86400 * 2) return t("admin.operations.live.yesterday");
+  return t("admin.operations.live.daysAgo", { d: Math.floor(diff / 86400) });
 }
 
 function absoluteTime(iso: string): string {
@@ -129,6 +130,7 @@ export function LiveOperationsFeed({
   liveEventCount,
   className,
 }: LiveOperationsFeedProps) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [now, setNow] = useState(() => Date.now());
 
@@ -154,7 +156,7 @@ export function LiveOperationsFeed({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <h2 className="text-base font-semibold text-foreground">
-              Live Operations Feed
+              {t("admin.operations.live.title")}
             </h2>
             <span
               className={cn(
@@ -172,11 +174,11 @@ export function LiveOperationsFeed({
                 )}
                 aria-hidden
               />
-              {liveConnected ? "Live" : "Offline"}
+              {liveConnected ? t("admin.operations.live.live") : t("admin.operations.live.offline")}
             </span>
             {liveEventCount > 0 ? (
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-                +{liveEventCount} live
+                {t("admin.operations.live.liveCount", { count: liveEventCount })}
               </span>
             ) : null}
           </div>
@@ -184,7 +186,7 @@ export function LiveOperationsFeed({
             variant="ghost"
             size="sm"
             onClick={onRefresh}
-            aria-label="Refresh feed"
+            aria-label={t("admin.operations.live.refresh")}
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden />
           </Button>
@@ -193,9 +195,9 @@ export function LiveOperationsFeed({
         {isError ? (
           <div className="flex items-center gap-2 rounded-md border border-danger/30 bg-danger/5 p-3 text-sm text-danger">
             <AlertCircle className="h-4 w-4" aria-hidden />
-            <span>Could not load the operations feed.</span>
+            <span>{t("admin.operations.live.error")}</span>
             <Button variant="link" size="sm" onClick={onRefresh}>
-              Retry
+              {t("admin.operations.live.retry")}
             </Button>
           </div>
         ) : null}
@@ -203,11 +205,11 @@ export function LiveOperationsFeed({
         {visibleEvents.length === 0 && !isLoading ? (
           <div className="flex flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
             <Activity className="h-6 w-6 opacity-40" aria-hidden />
-            <span>No events yet. Live activity will appear here as it happens.</span>
+            <span>{t("admin.operations.live.empty")}</span>
           </div>
         ) : null}
 
-        <ul className="divide-y" aria-label="Operations events">
+        <ul className="divide-y" aria-label={t("admin.operations.live.title")}>
           {visibleEvents.map((e) => {
             const Icon = KIND_ICON[e.kind] ?? AlertCircle;
             const tone = KIND_TONE[e.kind] ?? "text-muted-foreground";
@@ -244,7 +246,7 @@ export function LiveOperationsFeed({
                       className="flex-none text-xs text-muted-foreground"
                       title={absoluteTime(e.occurred_at)}
                     >
-                      {relativeTime(e.occurred_at, now)}
+                      {relativeTime(e.occurred_at, t, now)}
                     </span>
                   </div>
                   <span className="line-clamp-1 text-xs text-muted-foreground">
@@ -286,14 +288,14 @@ export function LiveOperationsFeed({
           {isLoading ? (
             <span className="inline-flex items-center gap-2">
               <LoadingSpinner size="sm" />
-              Loading more events…
+              {t("admin.operations.live.loadingMore")}
             </span>
           ) : hasMore ? (
             <Button variant="link" size="sm" onClick={onLoadMore}>
-              Load more
+              {t("admin.operations.live.loadMore")}
             </Button>
           ) : visibleEvents.length > 0 ? (
-            <span>— end of history —</span>
+            <span>{t("admin.operations.live.endOfHistory")}</span>
           ) : null}
         </div>
       </CardContent>

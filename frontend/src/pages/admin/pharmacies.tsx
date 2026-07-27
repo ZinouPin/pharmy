@@ -186,7 +186,7 @@ export function AdminPharmaciesPage() {
                 </thead>
                 <tbody>
                   {filtered.map((p) => {
-                    const statusMeta = USER_STATUS_META[p.status] ?? { label: p.status, tone: "neutral" as const };
+                    const statusMeta = USER_STATUS_META[p.status] ?? { labelKey: "admin.users.unknown", tone: "neutral" as const };
                     return (
                       <tr key={p.user_id} className="border-b border-border/60 last:border-b-0 transition-colors hover:bg-muted/30">
                         <td className="px-4 py-3">
@@ -207,7 +207,7 @@ export function AdminPharmaciesPage() {
                           )}
                         </td>
                         <td className="px-4 py-3">
-                          <Badge tone={statusMeta.tone} variant="soft">{statusMeta.label}</Badge>
+                          <Badge tone={statusMeta.tone} variant="soft">{t(statusMeta.labelKey)}</Badge>
                         </td>
                         <td className="px-4 py-3">
                           <Badge

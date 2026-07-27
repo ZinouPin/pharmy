@@ -3,6 +3,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
+import { I18nProvider } from "@/i18n";
 import { keys } from "@/api";
 import { HttpError } from "@/api/client";
 import { toPharmacistRequestView } from "@/lib/pharmacist";
@@ -41,7 +42,9 @@ vi.mock("@/lib/crossTab", () => ({
 
 function wrapper(client: QueryClient) {
   return ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    <QueryClientProvider client={client}>
+      <I18nProvider>{children}</I18nProvider>
+    </QueryClientProvider>
   );
 }
 

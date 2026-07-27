@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import { I18nProvider } from "@/i18n";
 import { WilayaMultiSelect } from "@/components/ui/wilaya-multi-select";
 import type { Wilaya } from "@/lib/algeria";
 
@@ -34,12 +35,14 @@ describe("WilayaMultiSelect", () => {
   function setup(value: string[] = [], props: Record<string, unknown> = {}) {
     const onChange = vi.fn();
     const view = render(
-      <WilayaMultiSelect
-        label="Wilayas"
-        value={value}
-        onChange={onChange}
-        {...props}
-      />,
+      <I18nProvider>
+        <WilayaMultiSelect
+          label="Wilayas"
+          value={value}
+          onChange={onChange}
+          {...props}
+        />
+      </I18nProvider>,
     );
     return { onChange, view };
   }
