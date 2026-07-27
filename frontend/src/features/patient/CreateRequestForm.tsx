@@ -19,7 +19,6 @@ import { usePatientProfile } from "@/hooks/useProfile";
 import { useRedactPrescription } from "@/hooks/useRedactPrescription";
 import { useI18n } from "@/i18n";
 import { useAuth } from "@/auth";
-import { useI18n } from "@/i18n";
 import { validateImageFile, MAX_IMAGE_BYTES } from "@/lib/imageValidation";
 import { mapUploadError } from "@/lib/uploadErrors";
 import type { UploadErrorMessage } from "@/lib/uploadErrors";
