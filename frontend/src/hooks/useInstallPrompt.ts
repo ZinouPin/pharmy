@@ -15,9 +15,16 @@ if (typeof window !== "undefined") {
     // Standard deferred-prompt pattern: we call preventDefault() to
     // suppress Chrome's auto-mini-infobar, then re-prompt via a Sonner
     // toast 4 seconds later (see InstallPromptBridge). The Chromium
-    // console warning "page must call event.prompt() to show the
-    // banner" is a false positive — the actual prompt() fires later
-    // from the toast's onClick handler.
+    // console warning "Banner not shown: beforeinstallpromptevent
+    // preventDefault() called. The page must call beforeinstallprompt
+    // event.prompt() to show the banner." is a KNOWN FALSE POSITIVE
+    // in the deferred-prompt pattern — Chrome logs the warning the
+    // moment preventDefault() is called, regardless of whether the
+    // page later calls prompt(). The actual prompt() fires later from
+    // the toast's Install onClick handler. The warning is harmless
+    // and appears even when prompt() is properly called afterwards.
+    // Do NOT remove the preventDefault() — suppressing the mini-infobar
+    // is the entire point of the deferred-prompt pattern.
     e.preventDefault();
     _deferredPrompt = e;
     window.dispatchEvent(new CustomEvent("pharmy:pwa-prompt-captured"));

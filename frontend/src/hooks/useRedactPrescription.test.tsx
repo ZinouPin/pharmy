@@ -55,6 +55,7 @@ beforeEach(() => {
   });
 });
 
+import { createWorker } from "tesseract.js";
 import { useRedactPrescription } from "@/hooks/useRedactPrescription";
 
 /** A File whose object URL loads as a 100×100 image in the test Image mock. */
@@ -262,6 +263,35 @@ describe("useRedactPrescription — manual confirm()", () => {
     });
     // Status must NOT move to done/redacting without a callback.
     expect(result.current.status).toBe("editing");
+    restoreImage();
+  });
+});
+
+describe("useRedactPrescription — CSP path contract", () => {
+  beforeEach(() => {
+    mRecognize.mockReset();
+  });
+
+  it("createWorker is called with same-origin workerPath/corePath/langPath", async () => {
+    mRecognize.mockResolvedValue({ data: { words: [] } });
+    const restoreImage = installImageMock(100, 100);
+    const { result } = renderHook(() => useRedactPrescription());
+
+    act(() => {
+      result.current.redact(fakeImageFile(), vi.fn());
+    });
+
+    await waitFor(() => expect(result.current.status).toBe("editing"));
+
+    expect(createWorker).toHaveBeenCalledWith(
+      "fra+ara",
+      1,
+      expect.objectContaining({
+        workerPath: "/tesseract/worker.min.js",
+        corePath: "/tesseract",
+        langPath: "/tesseract/lang-data",
+      }),
+    );
     restoreImage();
   });
 });

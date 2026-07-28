@@ -245,6 +245,9 @@ export function useRedactPrescription(): UseRedactPrescriptionResult {
           // test on real Algerian prescriptions: PSM 11 finds the
           // patient-name label that PSM 3 skips entirely.
           const worker = await createWorker("fra+ara", 1, {
+            workerPath: "/tesseract/worker.min.js",
+            corePath: "/tesseract",
+            langPath: "/tesseract/lang-data",
             logger: (m: LoggerMessage) => {
               if (typeof m.progress === "number") setProgress(m.progress);
             },

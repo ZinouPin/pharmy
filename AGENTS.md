@@ -568,6 +568,26 @@ The `entity_type` is `refresh_session` for all five. These are flushed via savep
 - `frontend/src/main.tsx` — SW registration added
 - `frontend/src/i18n/locales/en.ts` — `pwa.install.*` keys (top-level)
 
+## Tesseract.js self-hosted assets (OCR for prescription redaction)
+
+- **All Tesseract runtime assets are served same-origin** under `frontend/public/tesseract/`. This avoids CSP violations from the default `cdn.jsdelivr.net` URLs that `tesseract.js` would otherwise fetch. The production CSP (`infra/nginx/security-headers.conf:47`) allows only `'self'` in `script-src`, `worker-src`, and `connect-src` — same-origin assets satisfy all three.
+- **File layout** (7 files, ~16 MB total):
+  - `public/tesseract/worker.min.js` — copied from `node_modules/tesseract.js/dist/worker.min.js`
+  - `public/tesseract/tesseract-core-simd-lstm.wasm.js` + `.wasm` — Emscripten glue + WASM binary for SIMD+LSTM core, from `node_modules/tesseract.js-core/`
+  - `public/tesseract/tesseract-core-lstm.wasm.js` + `.wasm` — fallback for non-SIMD browsers
+  - `public/tesseract/lang-data/fra.traineddata.gz` — French OCR model, downloaded from `https://cdn.jsdelivr.net/npm/@tesseract.js-data/fra/4.0.0_best_int/`
+  - `public/tesseract/lang-data/ara.traineddata.gz` — Arabic OCR model, downloaded from `https://cdn.jsdelivr.net/npm/@tesseract.js-data/ara/4.0.0_best_int/`
+- **Vite copies `public/` to `dist/` verbatim** — no Dockerfile change needed. The files are already at the right paths for the Docker build.
+- **`createWorker` call** in `frontend/src/hooks/useRedactPrescription.ts:247-256` passes three path overrides:
+  - `workerPath: "/tesseract/worker.min.js"` — the browser creates a `Worker` from this same-origin URL
+  - `corePath: "/tesseract"` — the worker calls `importScripts("/tesseract/tesseract-core-{simd-}lstm.wasm.js")` (same-origin)
+  - `langPath: "/tesseract/lang-data"` — the worker fetches `fra.traineddata.gz` / `ara.traineddata.gz` from same-origin
+- **Nginx serves `.wasm` with the correct MIME type**: `nginx:1.27-alpine` ships `/etc/nginx/mime.types` with `application/wasm wasm` mapped by default.
+- **The repo-root `.traineddata` files** (`frontend/ara.traineddata`, `frontend/fra.traineddata`) were ALWAYS dead code — they were at the project root (not in `public/`), so Vite never bundled them. They were deleted in this change. The `.gz` variants under `public/tesseract/lang-data/` are authoritative.
+- **OCD performance**: self-hosting does not affect OCR speed — the same WASM binary runs at the same speed regardless of its source URL. Initial cold-load may be marginally faster (no DNS/TLS handshake to `cdn.jsdelivr.net`). Subsequent redactions are identical (Tesseract caches traineddata in IndexedDB).
+- **Updating Tesseract.js**: if the `tesseract.js` or `tesseract.js-core` version is bumped in `package.json`, repeat the copy step for the new `worker.min.js` and core files from `node_modules`. The lang data file URLs are versioned by the CDN path (currently `4.0.0_best_int`) and may need updating separately.
+- **The CSP path contract is load-bearing**: a future agent that removes or changes these paths will silently break OCR in production (workers will be blocked by CSP). The test `useRedactPrescription.test.tsx::useRedactPrescription — CSP path contract > createWorker is called with same-origin workerPath/corePath/langPath` pins this invariant.
+
 ## Dev server
 
 - Backend: `cd backend && uvicorn app.main:app --reload` (port 8000). Logs structured JSON via `app/request_logging.py` middleware; the app prints `application started` once it has finished migration discovery.
