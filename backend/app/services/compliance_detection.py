@@ -12,6 +12,7 @@ that decision is always made by a human admin.
 
 Architecture mirrors ``medication_validation.py`` exactly:
 - ``ComplianceDetectionProvider`` Protocol (single ``detect`` method)
+- ``_OllamaComplianceProvider`` (Ollama Cloud native ``/api/chat`` API)
 - ``_GeminiComplianceProvider`` (Gemini 3.x interactions API)
 - ``_OpenAICompatibleComplianceProvider`` base + ``_OpenRouterComplianceProvider``
 - ``get_compliance_provider()`` factory reading ``COMPLIANCE_AI_PROVIDER``
@@ -137,6 +138,88 @@ def _build_prompt(indicators: list[str]) -> str:
         "The format MUST be exactly:\n"
         f'{{{indicator_keys}: {{"detected": true/false, "confidence": 0.0-1.0}}, ...}}'
     )
+
+
+class _OllamaComplianceProvider:
+    """Ollama Cloud (https://ollama.com) — native ``/api/chat`` API.
+
+    Mirrors ``medication_validation._OllamaProvider`` — same request shape,
+    different prompt + parser. Uses ``format: "json"`` in the request body
+    to enforce structured JSON output from the model.
+
+    ``minimax-m3`` is the recommended default model (vision-capable,
+    popular on Ollama Cloud).
+    """
+
+    _ENDPOINT = "https://ollama.com/api/chat"
+    _DISPLAY_NAME = "Ollama"
+
+    def __init__(self, api_key: str, model: str) -> None:
+        self._api_key = api_key
+        self._model = model
+
+    def detect(self, image_path: str) -> dict[str, dict]:
+        indicators = _get_indicators()
+        body = self._build_body(image_path, indicators)
+        try:
+            resp = httpx.post(
+                self._ENDPOINT,
+                json=body,
+                headers={
+                    "Authorization": f"Bearer {self._api_key}",
+                    "Content-Type": "application/json",
+                },
+                timeout=settings.COMPLIANCE_AI_TIMEOUT_SECONDS,
+            )
+        except httpx.TimeoutException as exc:
+            raise ComplianceDetectionError(
+                f"{self._DISPLAY_NAME} request timed out."
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise ComplianceDetectionError(
+                f"{self._DISPLAY_NAME} transport error."
+            ) from exc
+        if resp.status_code != 200:
+            raise ComplianceDetectionError(
+                f"{self._DISPLAY_NAME} returned status {resp.status_code}."
+            )
+        try:
+            parsed = json.loads(resp.text)
+        except json.JSONDecodeError as exc:
+            raise ComplianceDetectionError(
+                f"{self._DISPLAY_NAME} returned non-JSON."
+            ) from exc
+        try:
+            text = parsed["message"]["content"]
+        except (KeyError, TypeError) as exc:
+            raise ComplianceDetectionError(
+                f"{self._DISPLAY_NAME} response missing expected fields."
+            ) from exc
+        return _parse_indicator_report(str(text), indicators)
+
+    def _build_body(self, image_path: str, indicators: list[str]) -> dict:
+        from app.core.storage import get_storage
+
+        storage = get_storage()
+        if not storage.exists(image_path):
+            raise ComplianceDetectionError("Stored image no longer exists.")
+        abs_path = storage.absolute_path(image_path)
+        if abs_path is None:
+            raise ComplianceDetectionError("Provider requires local storage.")
+        data = Path(abs_path).read_bytes()
+        b64 = base64.b64encode(data).decode("ascii")
+        return {
+            "model": self._model,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": _build_prompt(indicators),
+                    "images": [b64],
+                }
+            ],
+            "format": "json",
+            "stream": False,
+        }
 
 
 class _GeminiComplianceProvider:
@@ -464,6 +547,9 @@ def get_compliance_provider() -> ComplianceDetectionProvider | None:
             name,
         )
         return None
+    if name == "ollama":
+        model = settings.COMPLIANCE_AI_MODEL or "minimax-m3"
+        return _OllamaComplianceProvider(settings.COMPLIANCE_AI_API_KEY, model)
     if name == "gemini":
         model = settings.COMPLIANCE_AI_MODEL or "gemini-flash-latest"
         return _GeminiComplianceProvider(settings.COMPLIANCE_AI_API_KEY, model)
@@ -477,7 +563,8 @@ def get_compliance_provider() -> ComplianceDetectionProvider | None:
         return _NvidiaComplianceProvider(settings.COMPLIANCE_AI_API_KEY, model)
     logger.warning(
         "COMPLIANCE_AI_PROVIDER=%r is not a known provider (expected "
-        "'gemini', 'openrouter', or 'nvidia'); compliance detection disabled.",
+        "'ollama', 'gemini', 'openrouter', or 'nvidia'); compliance "
+        "detection disabled.",
         name,
     )
     return None

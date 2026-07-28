@@ -356,6 +356,90 @@ def test_nvidia_provider_endpoint_constant():
     assert _NvidiaProvider._DISPLAY_NAME == "NVIDIA"
 
 
+def test_provider_factory_returns_ollama_with_default_model(monkeypatch):
+    from app.core import config as _config
+    from app.services import medication_validation
+    from app.services.medication_validation import (
+        _OllamaProvider,
+        get_provider,
+    )
+
+    monkeypatch.setattr(_config.settings, "AI_PROVIDER", "ollama")
+    monkeypatch.setattr(_config.settings, "AI_API_KEY", "ollama-fake-key")
+    # AI_MODEL left empty → default for ollama
+    monkeypatch.setattr(medication_validation, "get_provider", get_provider)
+    provider = get_provider()
+    assert isinstance(provider, _OllamaProvider)
+    assert provider._model == "minimax-m3"
+
+
+def test_provider_factory_ollama_respects_explicit_model(monkeypatch):
+    """Setting AI_MODEL should override the default minimax-m3."""
+    from app.core import config as _config
+    from app.services import medication_validation
+    from app.services.medication_validation import get_provider
+
+    monkeypatch.setattr(_config.settings, "AI_PROVIDER", "ollama")
+    monkeypatch.setattr(_config.settings, "AI_API_KEY", "ollama-fake-key")
+    monkeypatch.setattr(_config.settings, "AI_MODEL", "qwen3.5:122b")
+    monkeypatch.setattr(medication_validation, "get_provider", get_provider)
+    provider = get_provider()
+    assert provider._model == "qwen3.5:122b"
+
+
+def test_ollama_provider_endpoint_constant():
+    """The Ollama provider targets ollama.com/api/chat, the native /api/chat endpoint."""
+    from app.services.medication_validation import _OllamaProvider
+
+    assert _OllamaProvider._ENDPOINT == "https://ollama.com/api/chat"
+    assert _OllamaProvider._DISPLAY_NAME == "Ollama"
+
+
+def test_ollama_provider_build_body_uses_native_chat_shape(
+    monkeypatch, tmp_path
+):
+    """_OllamaProvider sends the native Ollama /api/chat body shape:
+    {model, messages: [{role, content, images: [base64]}], stream: false}.
+
+    This is NOT the OpenAI chat completions shape — it uses a message-level
+    ``images`` array rather than ``image_url`` in content blocks.
+    """
+    from app.services.medication_validation import _OllamaProvider
+
+    img = tmp_path / "rx.jpg"
+    img.write_bytes(b"\xff\xd8\xff\xe0fake-jpeg-bytes")
+
+    class _FakeStorage:
+        def exists(self, path):
+            return True
+
+        def absolute_path(self, path):
+            return str(img)
+
+    import app.core.storage as storage_mod
+
+    monkeypatch.setattr(storage_mod, "get_storage", lambda: _FakeStorage())
+
+    provider = _OllamaProvider(api_key="ollama-key", model="minimax-m3")
+    body = provider._build_body("medication_requests/abc.jpg")
+
+    # Model name is passed as-is (no namespace prefix like "models/").
+    assert body["model"] == "minimax-m3"
+    # stream is always false for non-streaming validation.
+    assert body["stream"] is False
+    # Messages array with one user message.
+    assert isinstance(body["messages"], list)
+    assert len(body["messages"]) == 1
+    msg = body["messages"][0]
+    assert msg["role"] == "user"
+    assert msg["content"]  # The prompt text
+    # Images are passed as a per-message array of base64 strings.
+    assert isinstance(msg["images"], list)
+    assert len(msg["images"]) == 1
+    assert isinstance(msg["images"][0], str)
+    assert msg["images"][0]  # non-empty base64
+
+
 def test_openai_compatible_base_uses_bearer_auth(monkeypatch, tmp_path):
     """Pins the wire contract: any subclass of _OpenAICompatibleProvider
     sends the OpenAI chat completions shape with a Bearer auth header."""
@@ -753,12 +837,12 @@ def test_prompt_response_shape_unchanged(monkeypatch):
     assert _parse_yes_no("NO") is False
 
 
-def test_prompt_injected_into_both_providers(monkeypatch, tmp_path):
-    """Both _GeminiProvider._build_body and _OpenAICompatibleProvider._build_body
-    use _build_prompt(), not a hardcoded string."""
+def test_prompt_injected_into_all_providers(monkeypatch, tmp_path):
+    """Every provider's _build_body uses _build_prompt(), not a hardcoded string."""
     from app.core import config as _config
     from app.services.medication_validation import (
         _GeminiProvider,
+        _OllamaProvider,
         _OpenAICompatibleProvider,
         _build_prompt,
         _PROMPT_CACHE,
@@ -786,6 +870,11 @@ def test_prompt_injected_into_both_providers(monkeypatch, tmp_path):
     gemini = _GeminiProvider(api_key="k", model="m")
     gemini_body = gemini._build_body("rx.jpg")
     assert gemini_body["input"][0]["text"] == expected_text
+
+    # Ollama (native /api/chat shape)
+    ollama = _OllamaProvider(api_key="k", model="m")
+    ollama_body = ollama._build_body("rx.jpg")
+    assert ollama_body["messages"][0]["content"] == expected_text
 
     # OpenAI-compatible
     class _Probe(_OpenAICompatibleProvider):

@@ -2,16 +2,21 @@
 
 A thin abstraction that lets the request creation pipeline ask a single
 question — "is this image a valid pharmacy-stock item?" — without coupling
-to NVIDIA NIM, Gemini, OpenRouter, or any future provider. The provider
-returns ``True`` when the AI believes the image is a pharmacy-stock product
-(e.g. a medication, medical equipment, cosmetic, baby product, etc.) and
-``False`` otherwise. Anything else (timeout, bad response, network error) is
-raised as :class:`MedicationValidationError` and converted to a 503 at
-the service boundary.
+to Ollama Cloud, Gemini, OpenRouter, NVIDIA NIM, or any future provider.
+The provider returns ``True`` when the AI believes the image is a pharmacy-
+stock product (e.g. a medication, medical equipment, cosmetic, baby product,
+etc.) and ``False`` otherwise. Anything else (timeout, bad response, network
+error) is raised as :class:`MedicationValidationError` and converted to a
+503 at the service boundary.
 
-The canonical default is NVIDIA NIM (cheapest vision-capable option, OpenAI-
-compatible, pay-as-you-go). The same OpenAI-compatible ``/v1/chat/completions``
-shape is shared with OpenRouter, so a single base class drives both.
+The canonical default is Ollama Cloud (``AI_PROVIDER=ollama``). Ollama
+Cloud uses a native ``/api/chat`` endpoint with Bearer auth — the request
+shape is ``{model, messages, stream}`` with images passed as base64 strings
+in a per-message ``images`` array. It is NOT OpenAI-compatible, so it has
+its own dedicated provider class.
+
+The same OpenAI-compatible ``/v1/chat/completions`` shape is shared between
+OpenRouter and NVIDIA NIM, so a single base class drives both.
 
 The provider is selected at request time via the :func:`get_provider`
 factory, which reads :attr:`app.core.config.Settings.AI_PROVIDER` and
@@ -123,6 +128,106 @@ def _build_prompt() -> str:
             )
     _PROMPT_CACHE = prompt
     return prompt
+
+
+class _OllamaProvider:
+    """Ollama Cloud (https://ollama.com) — native ``/api/chat`` API.
+
+    Ollama Cloud uses its own native API at ``https://ollama.com/api/chat``,
+    NOT the OpenAI chat-completions shape. The request body is::
+
+        {
+            "model": "minimax-m3",
+            "messages": [
+                {
+                    "role": "user",
+                    "content": "prompt text",
+                    "images": ["<base64>"]
+                }
+            ],
+            "stream": false
+        }
+
+    Auth is ``Authorization: Bearer <API_KEY>``. The response is::
+
+        {"message": {"content": "YES"}, "done": true}
+
+    Images are passed as base64 strings in a per-message ``images`` array,
+    NOT as ``image_url`` data URLs in the content blocks (unlike the OpenAI-
+    compatible providers).
+
+    ``minimax-m3`` is the recommended default model — it is vision-capable,
+    popular on Ollama Cloud, and parallels the model previously used with
+    NVIDIA NIM.
+    """
+
+    _ENDPOINT = "https://ollama.com/api/chat"
+    _DISPLAY_NAME = "Ollama"
+
+    def __init__(self, api_key: str, model: str) -> None:
+        self._api_key = api_key
+        self._model = model
+
+    def validate(self, image_path: str) -> bool:
+        body = self._build_body(image_path)
+        try:
+            resp = httpx.post(
+                self._ENDPOINT,
+                json=body,
+                headers={
+                    "Authorization": f"Bearer {self._api_key}",
+                    "Content-Type": "application/json",
+                },
+                timeout=settings.AI_TIMEOUT_SECONDS,
+            )
+        except httpx.TimeoutException as exc:
+            raise MedicationValidationError(
+                f"{self._DISPLAY_NAME} request timed out."
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise MedicationValidationError(
+                f"{self._DISPLAY_NAME} transport error."
+            ) from exc
+        if resp.status_code != 200:
+            raise MedicationValidationError(
+                f"{self._DISPLAY_NAME} returned status {resp.status_code}."
+            )
+        try:
+            parsed = json.loads(resp.text)
+        except json.JSONDecodeError as exc:
+            raise MedicationValidationError(
+                f"{self._DISPLAY_NAME} returned non-JSON."
+            ) from exc
+        try:
+            text = parsed["message"]["content"]
+        except (KeyError, TypeError) as exc:
+            raise MedicationValidationError(
+                f"{self._DISPLAY_NAME} response missing expected fields."
+            ) from exc
+        return _parse_yes_no(str(text))
+
+    def _build_body(self, image_path: str) -> dict:
+        from app.core.storage import get_storage  # local import: avoids cycle
+
+        storage = get_storage()
+        if not storage.exists(image_path):
+            raise MedicationValidationError("Stored image no longer exists.")
+        abs_path = storage.absolute_path(image_path)
+        if abs_path is None:
+            raise MedicationValidationError("Provider requires local storage.")
+        data = Path(abs_path).read_bytes()
+        b64 = base64.b64encode(data).decode("ascii")
+        return {
+            "model": self._model,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": _build_prompt(),
+                    "images": [b64],
+                }
+            ],
+            "stream": False,
+        }
 
 
 class _GeminiProvider:
@@ -423,10 +528,11 @@ def get_provider() -> MedicationValidationProvider | None:
     logs a warning and returns ``None`` so the app keeps running. Missing
     API key for a configured provider -> also ``None`` (logged warning).
 
-    When AI validation is enabled, NVIDIA NIM is the canonical default
-    — it's the first branch in the dispatch order, the default in
-    ``.env.example``, and the recommended choice for production. Gemini
-    and OpenRouter remain available as alternates via ``AI_PROVIDER``.
+    When AI validation is enabled, Ollama Cloud (``AI_PROVIDER=ollama``)
+    is the canonical default — it's the first branch in the dispatch order,
+    the default in ``.env.example``, and the recommended choice for
+    production. Gemini, OpenRouter, and NVIDIA NIM remain available as
+    alternates via ``AI_PROVIDER``.
 
     Switching providers requires no code change — only the env vars.
     """
@@ -440,11 +546,18 @@ def get_provider() -> MedicationValidationProvider | None:
             name,
         )
         return None
+    if name == "ollama":
+        # ``minimax-m3`` is a vision-capable cloud model on Ollama Cloud
+        # (https://ollama.com). Ollama is the canonical default for this
+        # validation step: native /api/chat, Bearer auth, generous free
+        # tier for cloud model inference. The per-message ``images`` array
+        # carries base64-encoded image data.
+        model = settings.AI_MODEL or "minimax-m3"
+        return _OllamaProvider(settings.AI_API_KEY, model)
     if name == "nvidia":
         # ``minimaxai/minimax-m3`` is a vision-capable model on NVIDIA NIM
-        # (https://integrate.api.nvidia.com). NVIDIA is the canonical default
-        # for this validation step: OpenAI-compatible, pay-as-you-go with
-        # a generous free tier, and the request shape is shared with
+        # (https://integrate.api.nvidia.com). OpenAI-compatible, pay-as-you-go
+        # with a generous free tier, and the request shape is shared with
         # OpenRouter / Together / OpenAI itself.
         model = settings.AI_MODEL or "minimaxai/minimax-m3"
         return _NvidiaProvider(settings.AI_API_KEY, model)
@@ -459,8 +572,9 @@ def get_provider() -> MedicationValidationProvider | None:
         model = settings.AI_MODEL or "google/gemini-2.0-flash-001"
         return _OpenRouterProvider(settings.AI_API_KEY, model)
     logger.warning(
-        "AI_PROVIDER=%r is not a known provider (expected 'nvidia', "
-        "'gemini', or 'openrouter'); medication AI validation disabled.",
+        "AI_PROVIDER=%r is not a known provider (expected 'ollama', "
+        "'nvidia', 'gemini', or 'openrouter'); medication AI validation "
+        "disabled.",
         name,
     )
     return None

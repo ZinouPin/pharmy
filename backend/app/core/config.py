@@ -207,16 +207,19 @@ class Settings(BaseSettings):
     # --- Medication-image AI validation (see AGENTS.md) ---
     # Provider selector for the medication-only AI validation step. Empty
     # (the default) disables validation: medication create requests are
-    # accepted without an AI check. Set to "gemini" or "openrouter" in
-    # production to require the check. Switching providers requires NO
-    # code change — only this env var + AI_API_KEY + (optionally) AI_MODEL.
+    # accepted without an AI check. Set to "ollama" in production to
+    # require the check. Switching providers requires NO code change —
+    # only this env var + AI_API_KEY + (optionally) AI_MODEL.
+    # Supported providers: "ollama", "gemini", "openrouter", "nvidia".
     AI_PROVIDER: str = ""
     # API key for the configured provider. Must be set when AI_PROVIDER is
     # non-empty; the startup validator will refuse to boot otherwise.
     AI_API_KEY: str = ""
-    # Model id forwarded to the provider. Default per provider:
-    #   gemini     -> "gemini-1.5-flash"
+    # Model id forwarded to the provider. Empty falls back to:
+    #   ollama     -> "minimax-m3"
+    #   gemini     -> "gemini-flash-latest"
     #   openrouter -> "google/gemini-2.0-flash-001"
+    #   nvidia     -> "minimaxai/minimax-m3"
     AI_MODEL: str = ""
     # Total request timeout (seconds) for one AI call. Gemini 3.x Flash is a
     # thinking model — it emits a "thought" step before the final model_output
@@ -247,15 +250,18 @@ class Settings(BaseSettings):
     # --- Compliance AI detection (see AI_Compliance_Review_Implementation_Spec.md) ---
     # Provider selector for the prescription compliance check. Empty (the
     # default) disables the feature: prescription uploads go straight to the
-    # pharmacist feed unchanged. Set to "gemini" or "openrouter" in production
-    # to require the check. Separate from AI_PROVIDER (medication validation)
-    # so the two features can use different models / providers independently.
+    # pharmacist feed unchanged. Set to "ollama" in production to require the
+    # check. Separate from AI_PROVIDER (medication validation) so the two
+    # features can use different models / providers independently.
+    # Supported providers: "ollama", "gemini", "openrouter", "nvidia".
     COMPLIANCE_AI_PROVIDER: str = ""
     # API key for the configured compliance provider.
     COMPLIANCE_AI_API_KEY: str = ""
     # Model id forwarded to the provider. Default per provider:
+    #   ollama     -> "minimax-m3"
     #   gemini     -> "gemini-flash-latest"
     #   openrouter -> "google/gemini-2.0-flash-001"
+    #   nvidia     -> "minimaxai/minimax-m3"
     COMPLIANCE_AI_MODEL: str = ""
     # Total request timeout (seconds) for one compliance AI call.
     COMPLIANCE_AI_TIMEOUT_SECONDS: int = 90
