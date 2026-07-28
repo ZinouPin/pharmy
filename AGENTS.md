@@ -585,8 +585,8 @@ The `entity_type` is `refresh_session` for all five. These are flushed via savep
   - `langPath: "/tesseract/lang-data"` — the worker fetches `fra.traineddata.gz` / `ara.traineddata.gz` from same-origin
 - **CSP additions required** to accommodate the Emscripten SINGLE_FILE builds:
   - `script-src` must include `'wasm-unsafe-eval'` — the WASM compilation (`WebAssembly.instantiate` / `instantiateStreaming`) is gated on this CSP source. This does NOT allow JavaScript `eval()`.
-  - `connect-src` must include `data:` — the `.wasm.js` file fetches the embedded binary via `fetch(data:...)`.
-  - Both values are already set in `infra/nginx/security-headers.conf:47`.
+  - `connect-src` must include `data:` and `blob:` — the `.wasm.js` file fetches the embedded binary via `fetch(data:...)`, and the worker internally uses `blob:` URLs for script loading.
+  - All three values are already set in `infra/nginx/security-headers.conf:47`.
 - **The repo-root `.traineddata` files** (`frontend/ara.traineddata`, `frontend/fra.traineddata`) were ALWAYS dead code — they were at the project root (not in `public/`), so Vite never bundled them. They were deleted in this change. The `.gz` variants under `public/tesseract/lang-data/` are authoritative.
 - **OCD performance**: self-hosting does not affect OCR speed — the same WASM binary runs at the same speed regardless of its source URL. Initial cold-load may be marginally faster (no DNS/TLS handshake to `cdn.jsdelivr.net`). Subsequent redactions are identical (Tesseract caches traineddata in IndexedDB).
 - **Updating Tesseract.js**: if the `tesseract.js` or `tesseract.js-core` version is bumped in `package.json`, repeat the copy step for the new `worker.min.js` and core files from `node_modules`. The lang data file URLs are versioned by the CDN path (currently `4.0.0_best_int`) and may need updating separately.
