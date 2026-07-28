@@ -12,6 +12,12 @@ type Outcome = "accepted" | "dismissed" | "unavailable";
 let _deferredPrompt: BeforeInstallPromptEvent | null = null;
 if (typeof window !== "undefined") {
   window.addEventListener("beforeinstallprompt", (e) => {
+    // Standard deferred-prompt pattern: we call preventDefault() to
+    // suppress Chrome's auto-mini-infobar, then re-prompt via a Sonner
+    // toast 4 seconds later (see InstallPromptBridge). The Chromium
+    // console warning "page must call event.prompt() to show the
+    // banner" is a false positive — the actual prompt() fires later
+    // from the toast's onClick handler.
     e.preventDefault();
     _deferredPrompt = e;
     window.dispatchEvent(new CustomEvent("pharmy:pwa-prompt-captured"));
