@@ -237,8 +237,8 @@ export const dictionary: Dictionary = {
         message: "تم رفض طلبك. يرجى تقديم صورة جديدة.",
       },
       manual_review_expired: {
-        title: "انتهت المراجعة",
-        message: "انتهت مراجعة وصفتك. يرجى تقديم صورة جديدة.",
+        title: "انتهى الطلب",
+        message: "انتهت صلاحية طلبك. يرجى تقديم صورة جديدة للمحاولة مرة أخرى.",
       },
       compliance_review_approved: {
         title: "تمت الموافقة على الطلب",
@@ -246,11 +246,11 @@ export const dictionary: Dictionary = {
       },
       compliance_review_rejected: {
         title: "تم رفض الطلب",
-        message: "تم رفض طلبك. يرجى تقديم صورة جديدة.",
+        message: "تم رفض طلبك. يرجى تقديم صورة جديدة للمحاولة مرة أخرى.",
       },
       compliance_review_expired: {
-        title: "انتهت المراجعة",
-        message: "انتهت مراجعة امتثال وصفتك. يرجى تقديم صورة جديدة.",
+        title: "انتهى الطلب",
+        message: "انتهت صلاحية طلبك. يرجى تقديم صورة جديدة للمحاولة مرة أخرى.",
       },
       pharmacist_approved: {
         title: "تم اعتماد الحساب",
@@ -804,12 +804,6 @@ export const dictionary: Dictionary = {
       directionsAvailable: "سيتم فتح خرائط Google عند القبول",
       directionsBadge: "اتجاهات",
       openedMaps: "جارٍ فتح خرائط Google…",
-      moderationLabel: "المراجعة",
-      moderationDesc: "مدير يراجع وصفتك المعدلة.",
-      complianceLabel: "مراجعة الامتثال",
-      complianceDesc: "طلبك قيد المراجعة للامتثال.",
-      awaitingReview: "وصفتك قيد المراجعة من قبل مدير. سيتم إشعار الصيادلة بمجرد الموافقة.",
-      awaitingCompliance: "طلبك قيد مراجعة الامتثال. سيتم إشعار الصيادلة بمجرد الموافقة.",
       availableActions: "الإجراءات المتاحة: {actions}",
     },
     timeline: {

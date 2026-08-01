@@ -239,8 +239,8 @@ export const dictionary: Dictionary = {
         message: "Votre demande a été rejetée. Veuillez soumettre une nouvelle photo.",
       },
       manual_review_expired: {
-        title: "Révision expirée",
-        message: "La révision de votre ordonnance a expiré. Veuillez soumettre une nouvelle photo.",
+        title: "Demande expirée",
+        message: "Votre demande a expiré. Veuillez soumettre une nouvelle photo pour réessayer.",
       },
       compliance_review_approved: {
         title: "Demande approuvée",
@@ -248,11 +248,11 @@ export const dictionary: Dictionary = {
       },
       compliance_review_rejected: {
         title: "Demande rejetée",
-        message: "Votre demande a été rejetée. Veuillez soumettre une nouvelle photo.",
+        message: "Votre demande a été rejetée. Veuillez soumettre une nouvelle photo pour réessayer.",
       },
       compliance_review_expired: {
-        title: "Révision expirée",
-        message: "La révision de conformité de votre ordonnance a expiré. Veuillez soumettre une nouvelle photo.",
+        title: "Demande expirée",
+        message: "Votre demande a expiré. Veuillez soumettre une nouvelle photo pour réessayer.",
       },
       pharmacist_approved: {
         title: "Compte approuvé",
@@ -806,12 +806,6 @@ export const dictionary: Dictionary = {
       directionsAvailable: "Les itin\u00e9raires Google Maps s'ouvriront lors de l'acceptation",
       directionsBadge: "Itin\u00e9raire",
       openedMaps: "Ouverture des itin\u00e9raires Google Maps\u2026",
-      moderationLabel: "Mod\u00e9ration",
-      moderationDesc: "Un administrateur examine votre ordonnance expurg\u00e9e.",
-      complianceLabel: "Examen de conformit\u00e9",
-      complianceDesc: "Votre demande est en cours d'examen de conformit\u00e9.",
-      awaitingReview: "Votre ordonnance est examin\u00e9e par un administrateur. Les pharmaciens seront notifi\u00e9s une fois approuv\u00e9e.",
-      awaitingCompliance: "Votre demande est en cours d'examen de conformit\u00e9. Les pharmaciens seront notifi\u00e9s une fois approuv\u00e9e.",
       availableActions: "Actions disponibles : {actions}",
     },
     timeline: {

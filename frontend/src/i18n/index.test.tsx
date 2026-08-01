@@ -170,3 +170,41 @@ describe("register — RTL helper (dir)", () => {
     expect(dir("en")).toBe("ltr");
   });
 });
+
+describe("review notification copy — no internal-process language", () => {
+  const KINDS = [
+    "manual_review_approved",
+    "manual_review_rejected",
+    "manual_review_expired",
+    "compliance_review_approved",
+    "compliance_review_rejected",
+    "compliance_review_expired",
+  ] as const;
+  const forbidden = /admin|moder|compli|review|r\u00e9vision|مراجعة/i;
+
+  function assertCleanLocale(locale: "en" | "fr" | "ar") {
+    localStorage.setItem(STORAGE_KEY, locale);
+    const { result } = setup();
+    for (const kind of KINDS) {
+      const title = result.current.t(`notifications.types.${kind}.title`);
+      const message = result.current.t(`notifications.types.${kind}.message`);
+      // Must resolve to a real string, not the raw key fallback.
+      expect(title).not.toContain("notifications.types");
+      expect(message).not.toContain("notifications.types");
+      expect(title).not.toMatch(forbidden);
+      expect(message).not.toMatch(forbidden);
+    }
+  }
+
+  it("en: the six review kinds carry no moderation/compliance/admin wording", () => {
+    assertCleanLocale("en");
+  });
+
+  it("fr: the six review kinds carry no moderation/compliance/admin wording", () => {
+    assertCleanLocale("fr");
+  });
+
+  it("ar: the six review kinds carry no moderation/compliance/admin wording", () => {
+    assertCleanLocale("ar");
+  });
+});

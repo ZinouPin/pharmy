@@ -56,28 +56,28 @@ export const notifications = {
       message: "Your medication request has expired.",
     },
     manual_review_approved: {
-      title: "Request Approved",
+      title: "Request approved",
       message: "Your prescription request has been approved and is now visible to pharmacies.",
     },
     manual_review_rejected: {
-      title: "Request Rejected",
-      message: "Your request has been rejected. Please submit a new photo.",
+      title: "Request rejected",
+      message: "Your request was rejected. Please submit a new photo to try again.",
     },
     manual_review_expired: {
-      title: "Review Expired",
-      message: "Your prescription review has expired. Please submit a new photo.",
+      title: "Request expired",
+      message: "Your request has expired. Please submit a new photo to try again.",
     },
     compliance_review_approved: {
-      title: "Request Approved",
+      title: "Request approved",
       message: "Your prescription request has been processed and is now visible to pharmacies.",
     },
     compliance_review_rejected: {
-      title: "Request Rejected",
-      message: "Your request has been rejected. Please submit a new photo.",
+      title: "Request rejected",
+      message: "Your request was rejected. Please submit a new photo to try again.",
     },
     compliance_review_expired: {
-      title: "Review Expired",
-      message: "Your prescription review has expired. Please submit a new photo.",
+      title: "Request expired",
+      message: "Your request has expired. Please submit a new photo to try again.",
     },
     pharmacist_approved: {
       title: "Account Approved",

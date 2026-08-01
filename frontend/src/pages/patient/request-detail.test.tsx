@@ -107,6 +107,50 @@ function renderPage() {
   );
 }
 
+describe("PatientRequestDetailPage — review states are masked from the patient", () => {
+  beforeEach(() => {
+    setupIdleHook();
+  });
+
+  it("hides every review signal for pending_manual_review", () => {
+    mUseRequestDetail.mockReturnValue({
+      data: makeRequest({ status: "pending_manual_review", accepted_response_id: null }),
+      isLoading: false,
+    });
+    renderPage();
+    // No blue "being reviewed by an admin" notice above the responses list.
+    expect(screen.queryByTestId("pending-manual-review-notice")).not.toBeInTheDocument();
+    // No moderation card in the right column.
+    expect(screen.queryByText("Moderation")).not.toBeInTheDocument();
+    // No "Under review" status label anywhere (pill + status row are masked
+    // to the active label).
+    expect(screen.queryByText("Under review")).not.toBeInTheDocument();
+    // The responses surface still renders (empty state preserved).
+    expect(screen.getByTestId("request-responses-stub")).toBeInTheDocument();
+  });
+
+  it("hides every review signal for compliance_review_pending", () => {
+    mUseRequestDetail.mockReturnValue({
+      data: makeRequest({ status: "compliance_review_pending", accepted_response_id: null }),
+      isLoading: false,
+    });
+    renderPage();
+    expect(screen.queryByTestId("pending-compliance-review-notice")).not.toBeInTheDocument();
+    expect(screen.queryByText("Compliance review")).not.toBeInTheDocument();
+    expect(screen.queryByText("Under review")).not.toBeInTheDocument();
+    expect(screen.getByTestId("request-responses-stub")).toBeInTheDocument();
+  });
+
+  it("keeps the pending_fulfillment notice visible (boundary guard)", () => {
+    mUseRequestDetail.mockReturnValue({
+      data: makeRequest({ status: "pending_fulfillment" }),
+      isLoading: false,
+    });
+    renderPage();
+    expect(screen.getByTestId("pending-fulfillment-notice")).toBeInTheDocument();
+  });
+});
+
 describe("PatientRequestDetailPage — confirm/undo fulfilment buttons", () => {
   beforeEach(() => {
     setupIdleHook();

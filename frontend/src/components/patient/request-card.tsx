@@ -53,6 +53,10 @@ export const RequestCard = memo(function RequestCard({
   const { wilayas } = useWilayas();
   const { t } = useI18n();
   const isActive = request.status === "active";
+  // Review statuses are masked on patient surfaces: the request is not yet
+  // visible to pharmacists, and the moderation/compliance queue must not leak.
+  const inReview =
+    request.status === "pending_manual_review" || request.status === "compliance_review_pending";
   const fullRx = isFullPrescription(request);
   const typedDescription = request.description?.trim();
   // Title: typed medication name when present, otherwise the generic
@@ -97,7 +101,7 @@ export const RequestCard = memo(function RequestCard({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <RequestStatusPill status={request.status} />
+              <RequestStatusPill status={inReview ? "active" : request.status} />
               <RequestTypeBadge requestType={request.request_type} />
               {isActive ? (
                 <Countdown expiresAt={request.expires_at} className="text-xs" />

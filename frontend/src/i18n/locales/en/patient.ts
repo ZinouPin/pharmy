@@ -211,12 +211,6 @@ export const patient = {
     directionsAvailable: "Google Maps directions will open when you accept",
     directionsBadge: "Directions",
     openedMaps: "Opening Google Maps directions\u2026",
-    moderationLabel: "Moderation",
-    moderationDesc: "An admin is reviewing your redacted prescription.",
-    complianceLabel: "Compliance review",
-    complianceDesc: "Your request is being reviewed for compliance.",
-    awaitingReview: "Your prescription is being reviewed by an admin. Pharmacists will be notified once approved.",
-    awaitingCompliance: "Your request is being reviewed for compliance. Pharmacists will be notified once approved.",
     availableActions: "Available actions: {actions}",
   },
   timeline: {

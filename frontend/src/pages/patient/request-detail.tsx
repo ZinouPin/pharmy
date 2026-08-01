@@ -120,6 +120,12 @@ export function PatientRequestDetailPage() {
   }
 
   const request = detail.data;
+  // Review statuses are masked from the patient UI: the request is not yet
+  // visible to pharmacists, and the internal moderation/compliance queue must
+  // not leak into the patient surface. Pharmacist/admin surfaces keep their
+  // own status labels via REQUEST_STATUS_META.
+  const inReview =
+    request.status === "pending_manual_review" || request.status === "compliance_review_pending";
   const stateInput = toRequestStateInput(request);
   const actions = allowedRequestActions(stateInput);
   const responseCount = responses.data?.responses.length ?? 0;
@@ -208,7 +214,7 @@ export function PatientRequestDetailPage() {
                 {t("patient.myRequests.medicationSpecified")}
               </span>
             )}
-            <RequestStatusPill status={request.status} />
+            <RequestStatusPill status={inReview ? "active" : request.status} />
             <RequestTypeBadge requestType={request.request_type} />
           </span>
         }
@@ -298,25 +304,7 @@ export function PatientRequestDetailPage() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              {request.status === "pending_manual_review" ? (
-                <div
-                  className="mb-4 flex items-start gap-2 rounded-md border border-info/30 bg-info/5 px-3 py-2 text-sm text-foreground"
-                  role="status"
-                  data-testid="pending-manual-review-notice"
-                >
-                  <Clock className="mt-0.5 h-4 w-4 shrink-0 text-info" aria-hidden />
-                  <span>{t("patient.detail.awaitingReview")}</span>
-                </div>
-              ) : request.status === "compliance_review_pending" ? (
-                <div
-                  className="mb-4 flex items-start gap-2 rounded-md border border-info/30 bg-info/5 px-3 py-2 text-sm text-foreground"
-                  role="status"
-                  data-testid="pending-compliance-review-notice"
-                >
-                  <Clock className="mt-0.5 h-4 w-4 shrink-0 text-info" aria-hidden />
-                  <span>{t("patient.detail.awaitingCompliance")}</span>
-                </div>
-              ) : request.status === "pending_fulfillment" ? (
+              {request.status === "pending_fulfillment" ? (
                 <div
                   className="mb-4 flex items-start gap-2 rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-sm text-foreground"
                   role="status"
@@ -384,25 +372,7 @@ export function PatientRequestDetailPage() {
             <CardContent className="flex flex-col gap-3 p-5">
               {request.status === "active" ? (
                 <CountdownBlock expiresAt={request.expires_at} expiredDeadline={expiredDeadline} />
-              ) : request.status === "pending_manual_review" ? (
-                <div className="flex flex-col gap-1">
-                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    {t("patient.detail.moderationLabel")}
-                  </span>
-                  <span className="text-sm text-foreground">
-                    {t("patient.detail.moderationDesc")}
-                  </span>
-                </div>
-              ) : request.status === "compliance_review_pending" ? (
-                <div className="flex flex-col gap-1">
-                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    {t("patient.detail.complianceLabel")}
-                  </span>
-                  <span className="text-sm text-foreground">
-                    {t("patient.detail.complianceDesc")}
-                  </span>
-                </div>
-              ) : (
+              ) : inReview ? null : (
                 <div className="flex flex-col gap-1">
                   <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                     {t("patient.detail.expired")}
@@ -416,11 +386,9 @@ export function PatientRequestDetailPage() {
                 {formatDateTime(request.created_at)}
               </MetaRow>
               <MetaRow icon={<Clock className="h-3.5 w-3.5" />} label={t("patient.detail.status")}>
-                {request.status === "active"
+                {request.status === "active" || inReview
                   ? t("status.active")
-                  : request.status === "pending_manual_review" || request.status === "compliance_review_pending"
-                    ? t("status.pendingManualReview")
-                    : request.status}
+                  : request.status}
               </MetaRow>
             </CardContent>
           </Card>
