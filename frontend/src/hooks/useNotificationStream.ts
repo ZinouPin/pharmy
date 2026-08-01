@@ -18,8 +18,10 @@ import { tokenStore } from "@/auth/tokenStore";
 import { sessionExpiry } from "@/auth/sessionExpiry";
 import { useAuth } from "@/auth";
 import { openSseStream, type SseClientHandle } from "@/lib/sseClient";
+import { showDesktopNotification } from "@/lib/notificationsDesktop";
+import { notificationTarget } from "@/lib/notifications";
 import { playNotificationSound } from "@/lib/sound";
-import type { NotificationRead } from "@/types/domain";
+import type { NotificationRead, UserRole } from "@/types/domain";
 
 interface SseNotificationPayload {
   id: string;
@@ -109,9 +111,23 @@ function handleNotification(
     queryClient.setQueryData<NotificationRead[]>(key, [incoming, ...data]);
   }
 
-  // 3. Toast + sound
+  // 3. Toast + sound + OS-level notification
   toast.success(payload.title, { description: payload.message });
   playNotificationSound();
+  const safeRole: UserRole =
+    role === "pharmacist" || role === "admin" ? role : "patient";
+  showDesktopNotification(
+    {
+      id: payload.id,
+      type: payload.type,
+      title: payload.title,
+      message: payload.message,
+    },
+    notificationTarget(payload.type, payload.message, safeRole),
+  );
+  // Signal the permission soft-prompt bridge (it decides by permission state
+  // whether any UI is warranted — no-op when granted/denied/unsupported).
+  window.dispatchEvent(new CustomEvent("pharmy:notification-received"));
 
   // 4. Invalidate related non-notification caches.
   //    DO NOT invalidate the notification list itself here,

@@ -6,6 +6,15 @@ export const notifications = {
   open: "Open",
   unreadAria: "Notifications, {count} unread",
   noneAria: "Notifications",
+  permissionPrompt: {
+    title: "Get notified even when Pharmy is in the background",
+    description:
+      "Enable browser notifications to see new prescription responses instantly — even when this tab isn't open.",
+    enable: "Enable notifications",
+    notNow: "Not now",
+    enabled: "Browser notifications enabled",
+    blocked: "Notifications are blocked in your browser settings",
+  },
   types: {
     response_received_yes: {
       title: "Medication Available",

@@ -580,6 +580,53 @@ The `entity_type` is `refresh_session` for all five. These are flushed via savep
 - `frontend/src/main.tsx` — SW registration added
 - `frontend/src/i18n/locales/en.ts` — `pwa.install.*` keys (top-level)
 
+## OS-level notifications (Windows toast / mobile banner / background sound)
+
+### Overview
+- **Frontend-only feature** — no backend, no DB, no migration. Uses the Web Notifications API from the live page; **Web Push is explicitly out of scope** (notifications fire only while the tab is alive — the SSE stream is open). `GET /notifications/stream` must keep running; there is no `notificationclick`-driven re-fetch from the SW.
+- **Delivery site**: `handleNotification` in `src/hooks/useNotificationStream.ts` — the single place every inbound SSE notification passes. It now: toast → `playNotificationSound()` → `showDesktopNotification(...)` → `window.dispatchEvent(new CustomEvent("pharmy:notification-received"))`. The dispatch signals the permission soft-prompt bridge, which decides by permission state whether any UI is warranted (no-op when granted/denied/unsupported).
+
+### Dual delivery path (`src/lib/notificationsDesktop.ts`)
+- **SW path while backgrounded** (`document.visibilityState !== "visible"`): `navigator.serviceWorker.ready.then(reg => reg.showNotification(title, options))`. Page-level `new Notification()` is silently dropped in some background contexts on Android, and the SW owns the click handler for background toasts (`notificationclick` in `public/sw.js`). On SW rejection it falls back to the direct path.
+- **Direct path while foregrounded**: `new Notification(...)` — clicking deep-links through the SPA router (`import("@/routes")` lazy, `router.navigate(link)`) without a reload. The `navigateTo` helper is a **cold path** — the dynamic import keeps the route table out of the SSE hot import graph.
+- **`silent: true` while the tab is visible** — the in-page `notification.mp3` already beeps; a second OS beep would double up. Backgrounded toasts get the audible OS notification (the OS sound is the only audible signal there).
+- **Vibration** `navigator.vibrate([200, 100, 200])` only while backgrounded and only when the API exists.
+- **Tag dedup**: `tag: "${payload.type}:${payload.id}"` — unique per notification ROW (the SSE notification `id`), so distinct events never collapse into one toast. Do NOT use the request id here.
+- **Best-effort contract**: every failure path is swallowed (same contract as `playNotificationSound`) — a notification failure must never break the SSE reaction flow.
+
+### API invariants
+- **`isDesktopNotificationSupported()` = `typeof Notification !== "undefined"` ONLY** — the service worker is NOT required. Non-SW browsers still get the direct foreground path. Do not add a `"serviceWorker" in navigator` check to the support predicate.
+- **`Notification.addEventListener` does NOT exist at runtime** — WebIDL puts the `EventTarget` members on the prototype, not the constructor, so `Notification.addEventListener("change", ...)` crashes. The permission hook (`src/hooks/useNotificationPermission.ts`) instead subscribes to `navigator.permissions.query({ name: "notifications" })`'s `PermissionStatus` `change` event, with a `window` `focus` listener as fallback for engines without the change event. State is exposed via `useSyncExternalStore`.
+- **Deep links are sanitized**: `notificationTarget(payload.type, payload.message, safeRole)` builds the target, `safeRole = role === "pharmacist" || role === "admin" ? role : "patient"` (roles outside the SPA route table must not leak into URLs). Only paths starting with `/` are navigable; anything else falls back to `/`.
+- **`window.focus()` is called before SPA navigation** on a foreground-toast click so the tab comes to front.
+
+### Service worker (`public/sw.js`, v2)
+- Cache name bumped to `pharmy-sw-v2` (notifications feature) — bump again when the SW changes.
+- `notificationclick`: `event.notification.close()` → `clients.matchAll()` → reuse an existing same-origin client (`navigate` if it can navigate, else `focus`) → else `clients.openWindow(deepLink)`. `deepLink` comes from `event.notification.data.deepLink` (sanitized server-side of the browser, i.e. by `showDesktopNotification`). Fetch is still pass-through; no precache.
+
+### Soft permission prompt (`src/components/notifications/NotificationPermissionPrompt.tsx`)
+- `NotificationPermissionBridge` mounts in `App.tsx` (side-effect only, sibling of the other bridges). Listens for `pharmy:notification-received`.
+- Permission `"default"` → full Radix `Dialog` (Enable / Not now), at most once per session. "Not now" writes the 24h cooldown key; within the cooldown a later notification fires a sonner toast re-ask (once per session) with an Enable action.
+- Cooldown key: `localStorage` `pharmy.notif-softprompt.dismissed-at.v1`. After 24h the full dialog shows again.
+- `"granted"` / `"denied"` / unsupported → no UI at all.
+- i18n keys live ONLY in `src/i18n/locales/en/notifications.ts` under `permissionPrompt.*` (fr/ar inherit via the spread). The event name is typed on `WindowEventMap` in `src/types/pwa.d.ts` as `pharmy:notification-received`.
+
+### Test invariants (31 tests: `notificationsDesktop.test.ts` 16, `useNotificationPermission.test.ts` 5, `NotificationPermissionPrompt.test.tsx` 10)
+- **jsdom `window.focus` must be spied** (`vi.spyOn(window, "focus").mockImplementation(() => {})` in `beforeEach`) or jsdom logs "Not implemented: window.focus" when a foreground toast is clicked.
+- The fake Notification is a `class` with `static permission`, `static requestPermission`, `onclick`, `close` — `vi.stubGlobal("Notification", FakeNotification)`. Instance captures (`fakeState.instances`) must be emptied in `beforeEach`. The class structurally matches the `FakeNotificationInstance` test type — push `this`, do NOT cast.
+- **Lint rules that apply to these files** (the repo's ESLint config is strict): `async` arrow functions WITHOUT an `await` inside are errors (`@typescript-eslint/require-await`) — use `(): Promise<T> => Promise.resolve(value)` instead. `await act(() => {...})` with a sync callback is an error (`@typescript-eslint/await-thenable`) — end the callback with `return Promise.resolve();` so `act` returns a promise and microtasks flush. Type assertions are unnecessary when the receiver accepts the literal type — `vi.hoisted(() => ({ permission: "default" }))` needs no `as NotificationPermission` (the `as` in `mockHookState.permission = "default" as string` is also flagged).
+- **Lint baseline**: `npm run lint` currently reports 75 errors — ALL pre-existing (verified by stashing the feature branch changes). Do not fix them as part of a feature change; do not add new ones.
+
+### File list
+- `frontend/src/lib/notificationsDesktop.ts` (+ `.test.ts`) — `showDesktopNotification`, `isDesktopNotificationSupported`, `getDesktopPermission`, `requestDesktopPermission`, dual-path delivery, `navigateTo`
+- `frontend/src/hooks/useNotificationPermission.ts` (+ `.test.ts`) — reactive permission via `useSyncExternalStore` + PermissionStatus `change` + focus fallback
+- `frontend/src/components/notifications/NotificationPermissionPrompt.tsx` (+ `.test.tsx`) — `NotificationPermissionBridge` + soft prompt + 24h cooldown
+- `frontend/public/sw.js` — v2, `notificationclick` handler
+- `frontend/src/hooks/useNotificationStream.ts` — fires desktop notification + `pharmy:notification-received` dispatch
+- `frontend/src/app/App.tsx` — mounts `<NotificationPermissionBridge />`
+- `frontend/src/i18n/locales/en/notifications.ts` — `permissionPrompt.*` keys
+- `frontend/src/types/pwa.d.ts` — `pharmy:notification-received` on `WindowEventMap`
+
 ## Tesseract.js self-hosted assets (OCR for prescription redaction)
 
 - **All Tesseract runtime assets are served same-origin** under `frontend/public/tesseract/`. This avoids CSP violations from the default `cdn.jsdelivr.net` URLs that `tesseract.js` would otherwise fetch. The production CSP (`infra/nginx/security-headers.conf:47`) allows only `'self'` in `script-src`, `worker-src`, and `connect-src` — same-origin assets satisfy all three.

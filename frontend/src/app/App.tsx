@@ -13,6 +13,7 @@ import { createQueryClient } from "@/lib/queryClient";
 import { useCrossTabInvalidator } from "@/lib/crossTab";
 import { useNotificationStream } from "@/hooks/useNotificationStream";
 import { InstallPromptBridge } from "@/components/pwa/InstallPrompt";
+import { NotificationPermissionBridge } from "@/components/notifications/NotificationPermissionPrompt";
 import { ErrorBoundary } from "@/components/feedback/error-boundary";
 import { I18nProvider, useI18n } from "@/i18n";
 import { ThemeProvider } from "@/theme";
@@ -79,6 +80,7 @@ function AppShell() {
         <HttpHandlersSetup />
         <CrossTabInvalidator />
         <NotificationStreamBridge />
+        <NotificationPermissionBridge />
         <InstallPromptBridge />
         <RouterProvider router={router} />
         <Toaster
