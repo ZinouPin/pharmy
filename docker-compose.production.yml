@@ -217,9 +217,29 @@ services:
       # uses its canonical default (nvidia -> minimaxai/minimax-m3).
       AI_PROVIDER: ${AI_PROVIDER:-}
       AI_API_KEY: ${AI_API_KEY:-}
+      # Round-robin key pool for the medication AI check (optional). When at
+      # least one AI_API_KEY_n is set, the backend rotates through them per
+      # request and the single AI_API_KEY is ignored. Number from 1, no gaps.
+      AI_API_KEY_1: ${AI_API_KEY_1:-}
+      AI_API_KEY_2: ${AI_API_KEY_2:-}
+      AI_API_KEY_3: ${AI_API_KEY_3:-}
+      AI_API_KEY_4: ${AI_API_KEY_4:-}
+      AI_API_KEY_5: ${AI_API_KEY_5:-}
+      AI_API_KEY_6: ${AI_API_KEY_6:-}
+      AI_API_KEY_7: ${AI_API_KEY_7:-}
+      AI_API_KEY_8: ${AI_API_KEY_8:-}
+      AI_API_KEY_9: ${AI_API_KEY_9:-}
+      AI_API_KEY_10: ${AI_API_KEY_10:-}
       AI_MODEL: ${AI_MODEL:-}
       COMPLIANCE_AI_PROVIDER: ${COMPLIANCE_AI_PROVIDER:-}
       COMPLIANCE_AI_API_KEY: ${COMPLIANCE_AI_API_KEY:-}
+      # Round-robin key pool for the compliance AI check (optional, same
+      # shape as the medication pool above).
+      COMPLIANCE_AI_API_KEY_1: ${COMPLIANCE_AI_API_KEY_1:-}
+      COMPLIANCE_AI_API_KEY_2: ${COMPLIANCE_AI_API_KEY_2:-}
+      COMPLIANCE_AI_API_KEY_3: ${COMPLIANCE_AI_API_KEY_3:-}
+      COMPLIANCE_AI_API_KEY_4: ${COMPLIANCE_AI_API_KEY_4:-}
+      COMPLIANCE_AI_API_KEY_5: ${COMPLIANCE_AI_API_KEY_5:-}
       COMPLIANCE_AI_MODEL: ${COMPLIANCE_AI_MODEL:-}
     secrets:
       - postgres_password

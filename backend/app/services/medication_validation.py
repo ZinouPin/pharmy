@@ -35,6 +35,7 @@ from typing import Protocol
 
 import httpx
 
+from app.core.ai_key_pool import KeyPool, build_key_pool
 from app.core.config import settings
 
 
@@ -159,23 +160,28 @@ class _OllamaProvider:
     ``minimax-m3`` is the recommended default model — it is vision-capable,
     popular on Ollama Cloud, and parallels the model previously used with
     NVIDIA NIM.
+
+    API-key pooling: the provider holds a :class:`KeyPool` (resolved from
+    ``AI_API_KEY_1..N`` with ``AI_API_KEY`` fallback) and picks the next
+    key per ``validate()`` call — see :mod:`app.core.ai_key_pool`.
     """
 
     _ENDPOINT = "https://ollama.com/api/chat"
     _DISPLAY_NAME = "Ollama"
 
-    def __init__(self, api_key: str, model: str) -> None:
-        self._api_key = api_key
+    def __init__(self, key_pool: KeyPool, model: str) -> None:
+        self._key_pool = key_pool
         self._model = model
 
     def validate(self, image_path: str) -> bool:
+        api_key = self._key_pool.next_key()
         body = self._build_body(image_path)
         try:
             resp = httpx.post(
                 self._ENDPOINT,
                 json=body,
                 headers={
-                    "Authorization": f"Bearer {self._api_key}",
+                    "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
                 },
                 timeout=settings.AI_TIMEOUT_SECONDS,
@@ -539,6 +545,27 @@ def get_provider() -> MedicationValidationProvider | None:
     name = (settings.AI_PROVIDER or "").strip().lower()
     if not name:
         return None
+    if name == "ollama":
+        # ``minimax-m3`` is a vision-capable cloud model on Ollama Cloud
+        # (https://ollama.com). Ollama is the canonical default for this
+        # validation step: native /api/chat, Bearer auth, generous free
+        # tier for cloud model inference. The per-message ``images`` array
+        # carries base64-encoded image data.
+        #
+        # Ollama supports a round-robin key pool via AI_API_KEY_1..N (with
+        # legacy AI_API_KEY as fallback) so per-key rate limits can be
+        # spread across several keys.
+        pool = build_key_pool(settings.AI_API_KEY, "AI_API_KEY")
+        if not pool:
+            logger.warning(
+                "AI_PROVIDER=%r configured but no AI API key is set "
+                "(AI_API_KEY or AI_API_KEY_n); medication AI validation "
+                "disabled.",
+                name,
+            )
+            return None
+        model = settings.AI_MODEL or "minimax-m3"
+        return _OllamaProvider(KeyPool(pool), model)
     if not settings.AI_API_KEY:
         logger.warning(
             "AI_PROVIDER=%r configured but AI_API_KEY is empty; "
@@ -546,14 +573,6 @@ def get_provider() -> MedicationValidationProvider | None:
             name,
         )
         return None
-    if name == "ollama":
-        # ``minimax-m3`` is a vision-capable cloud model on Ollama Cloud
-        # (https://ollama.com). Ollama is the canonical default for this
-        # validation step: native /api/chat, Bearer auth, generous free
-        # tier for cloud model inference. The per-message ``images`` array
-        # carries base64-encoded image data.
-        model = settings.AI_MODEL or "minimax-m3"
-        return _OllamaProvider(settings.AI_API_KEY, model)
     if name == "nvidia":
         # ``minimaxai/minimax-m3`` is a vision-capable model on NVIDIA NIM
         # (https://integrate.api.nvidia.com). OpenAI-compatible, pay-as-you-go

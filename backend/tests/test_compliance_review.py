@@ -669,3 +669,100 @@ def test_build_prompt_unknown_indicator_falls_back_to_bare_key():
     prompt = _build_prompt(["some_future_indicator"])
     assert '"some_future_indicator"' in prompt
     assert "(no description)" in prompt
+
+
+# --- round-robin key pooling ------------------------------------------------
+
+
+def test_ollama_compliance_provider_rotates_keys_in_order(monkeypatch, tmp_path):
+    """_OllamaComplianceProvider picks the next key per detect() call.
+
+    Three keys in the pool -> Authorization headers cycle k1, k2, k3,
+    k1 across four sequential calls (strict round-robin).
+    """
+    from app.core.ai_key_pool import KeyPool
+    from app.services.compliance_detection import _OllamaComplianceProvider
+
+    img = tmp_path / "rx.jpg"
+    img.write_bytes(b"\xff\xd8\xff\xe0fake-jpeg-bytes")
+
+    class _FakeStorage:
+        def exists(self, path):
+            return True
+
+        def absolute_path(self, path):
+            return str(img)
+
+    import app.core.storage as storage_mod
+
+    monkeypatch.setattr(storage_mod, "get_storage", lambda: _FakeStorage())
+
+    auth_headers = []
+
+    class _FakeResp:
+        status_code = 200
+        text = '{"message": {"content": "{}"}}'
+
+    def _fake_post(url, headers, json, timeout):
+        auth_headers.append(headers["Authorization"])
+        return _FakeResp()
+
+    monkeypatch.setattr(
+        "app.services.compliance_detection.httpx.post", _fake_post
+    )
+
+    provider = _OllamaComplianceProvider(KeyPool(["k1", "k2", "k3"]), "minimax-m3")
+    for _ in range(4):
+        provider.detect("medication_requests/abc.jpg")
+
+    assert auth_headers == [
+        "Bearer k1",
+        "Bearer k2",
+        "Bearer k3",
+        "Bearer k1",
+    ]
+
+
+def test_compliance_provider_factory_uses_numbered_key_pool(monkeypatch):
+    """COMPLIANCE_AI_API_KEY_1..N (when set) wins over the single key."""
+    from app.core import config as _config
+    from app.services.compliance_detection import (
+        _OllamaComplianceProvider,
+        get_compliance_provider,
+    )
+
+    monkeypatch.setattr(_config.settings, "COMPLIANCE_AI_PROVIDER", "ollama")
+    monkeypatch.setattr(_config.settings, "COMPLIANCE_AI_API_KEY", "")
+    monkeypatch.setenv("COMPLIANCE_AI_API_KEY_1", "numbered-1")
+    monkeypatch.setenv("COMPLIANCE_AI_API_KEY_2", "numbered-2")
+
+    provider = get_compliance_provider()
+    assert isinstance(provider, _OllamaComplianceProvider)
+    pool = provider._key_pool
+    assert [pool.next_key() for _ in range(4)] == [
+        "numbered-1",
+        "numbered-2",
+        "numbered-1",
+        "numbered-2",
+    ]
+
+
+def test_compliance_provider_factory_falls_back_to_single_key(monkeypatch):
+    """No numbered keys -> legacy COMPLIANCE_AI_API_KEY is the pool member."""
+    from app.core import config as _config
+    from app.services.compliance_detection import (
+        _OllamaComplianceProvider,
+        get_compliance_provider,
+    )
+
+    monkeypatch.setattr(_config.settings, "COMPLIANCE_AI_PROVIDER", "ollama")
+    monkeypatch.setattr(_config.settings, "COMPLIANCE_AI_API_KEY", "legacy-key")
+
+    provider = get_compliance_provider()
+    assert isinstance(provider, _OllamaComplianceProvider)
+    pool = provider._key_pool
+    assert [pool.next_key() for _ in range(3)] == [
+        "legacy-key",
+        "legacy-key",
+        "legacy-key",
+    ]

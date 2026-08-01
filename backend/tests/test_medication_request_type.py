@@ -404,6 +404,7 @@ def test_ollama_provider_build_body_uses_native_chat_shape(
     This is NOT the OpenAI chat completions shape — it uses a message-level
     ``images`` array rather than ``image_url`` in content blocks.
     """
+    from app.core.ai_key_pool import KeyPool
     from app.services.medication_validation import _OllamaProvider
 
     img = tmp_path / "rx.jpg"
@@ -420,7 +421,7 @@ def test_ollama_provider_build_body_uses_native_chat_shape(
 
     monkeypatch.setattr(storage_mod, "get_storage", lambda: _FakeStorage())
 
-    provider = _OllamaProvider(api_key="ollama-key", model="minimax-m3")
+    provider = _OllamaProvider(KeyPool(["ollama-key"]), "minimax-m3")
     body = provider._build_body("medication_requests/abc.jpg")
 
     # Model name is passed as-is (no namespace prefix like "models/").
@@ -438,6 +439,113 @@ def test_ollama_provider_build_body_uses_native_chat_shape(
     assert len(msg["images"]) == 1
     assert isinstance(msg["images"][0], str)
     assert msg["images"][0]  # non-empty base64
+
+
+def test_ollama_provider_rotates_keys_in_order(monkeypatch, tmp_path):
+    """_OllamaProvider picks the next key per validate() call.
+
+    Three keys in the pool -> Authorization headers cycle k1, k2, k3,
+    k1 across four sequential calls (strict round-robin).
+    """
+    from app.core.ai_key_pool import KeyPool
+    from app.services.medication_validation import _OllamaProvider
+
+    img = tmp_path / "rx.jpg"
+    img.write_bytes(b"\xff\xd8\xff\xe0fake-jpeg-bytes")
+
+    class _FakeStorage:
+        def exists(self, path):
+            return True
+
+        def absolute_path(self, path):
+            return str(img)
+
+    import app.core.storage as storage_mod
+
+    monkeypatch.setattr(storage_mod, "get_storage", lambda: _FakeStorage())
+
+    auth_headers = []
+
+    class _FakeResp:
+        status_code = 200
+        text = '{"message": {"content": "YES"}, "done": true}'
+
+    def _fake_post(url, headers, json, timeout):
+        auth_headers.append(headers["Authorization"])
+        return _FakeResp()
+
+    monkeypatch.setattr(
+        "app.services.medication_validation.httpx.post", _fake_post
+    )
+
+    provider = _OllamaProvider(KeyPool(["k1", "k2", "k3"]), "minimax-m3")
+    for _ in range(4):
+        assert provider.validate("medication_requests/abc.jpg") is True
+
+    assert auth_headers == [
+        "Bearer k1",
+        "Bearer k2",
+        "Bearer k3",
+        "Bearer k1",
+    ]
+
+
+def test_provider_factory_ollama_uses_numbered_key_pool(monkeypatch):
+    """AI_API_KEY_1..N (when set) wins over the legacy single AI_API_KEY."""
+    from app.core import config as _config
+    from app.services import medication_validation
+    from app.services.medication_validation import _OllamaProvider, get_provider
+
+    monkeypatch.setattr(_config.settings, "AI_PROVIDER", "ollama")
+    monkeypatch.setattr(_config.settings, "AI_API_KEY", "")
+    monkeypatch.setenv("AI_API_KEY_1", "numbered-1")
+    monkeypatch.setenv("AI_API_KEY_2", "numbered-2")
+    monkeypatch.setenv("AI_API_KEY_3", "numbered-3")
+    monkeypatch.setattr(medication_validation, "get_provider", get_provider)
+
+    provider = get_provider()
+    assert isinstance(provider, _OllamaProvider)
+    pool = provider._key_pool
+    assert [pool.next_key() for _ in range(5)] == [
+        "numbered-1",
+        "numbered-2",
+        "numbered-3",
+        "numbered-1",
+        "numbered-2",
+    ]
+
+
+def test_provider_factory_ollama_falls_back_to_single_key(monkeypatch):
+    """No numbered keys -> legacy AI_API_KEY is the single pool member."""
+    from app.core import config as _config
+    from app.services import medication_validation
+    from app.services.medication_validation import _OllamaProvider, get_provider
+
+    monkeypatch.setattr(_config.settings, "AI_PROVIDER", "ollama")
+    monkeypatch.setattr(_config.settings, "AI_API_KEY", "legacy-key")
+    # No AI_API_KEY_n in the environment.
+    monkeypatch.setattr(medication_validation, "get_provider", get_provider)
+
+    provider = get_provider()
+    assert isinstance(provider, _OllamaProvider)
+    pool = provider._key_pool
+    assert [pool.next_key() for _ in range(3)] == [
+        "legacy-key",
+        "legacy-key",
+        "legacy-key",
+    ]
+
+
+def test_provider_factory_ollama_returns_none_when_no_key_at_all(monkeypatch):
+    """AI_PROVIDER=ollama with neither AI_API_KEY nor AI_API_KEY_n -> None."""
+    from app.core import config as _config
+    from app.services import medication_validation
+    from app.services.medication_validation import get_provider
+
+    monkeypatch.setattr(_config.settings, "AI_PROVIDER", "ollama")
+    monkeypatch.setattr(_config.settings, "AI_API_KEY", "")
+    monkeypatch.setattr(medication_validation, "get_provider", get_provider)
+    assert get_provider() is None
 
 
 def test_openai_compatible_base_uses_bearer_auth(monkeypatch, tmp_path):
@@ -848,6 +956,8 @@ def test_prompt_injected_into_all_providers(monkeypatch, tmp_path):
         _PROMPT_CACHE,
     )
 
+    from app.core.ai_key_pool import KeyPool
+
     monkeypatch.setattr("app.services.medication_validation._PROMPT_CACHE", None)
     monkeypatch.setattr(_config.settings, "MEDICATION_PROMPT_CATEGORIES", "test-cat")
 
@@ -872,7 +982,7 @@ def test_prompt_injected_into_all_providers(monkeypatch, tmp_path):
     assert gemini_body["input"][0]["text"] == expected_text
 
     # Ollama (native /api/chat shape)
-    ollama = _OllamaProvider(api_key="k", model="m")
+    ollama = _OllamaProvider(KeyPool(["k"]), "m")
     ollama_body = ollama._build_body("rx.jpg")
     assert ollama_body["messages"][0]["content"] == expected_text
 

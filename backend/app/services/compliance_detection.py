@@ -35,6 +35,7 @@ from typing import Protocol
 
 import httpx
 
+from app.core.ai_key_pool import KeyPool, build_key_pool
 from app.core.config import settings
 
 
@@ -149,16 +150,22 @@ class _OllamaComplianceProvider:
 
     ``minimax-m3`` is the recommended default model (vision-capable,
     popular on Ollama Cloud).
+
+    API-key pooling: the provider holds a :class:`KeyPool` (resolved from
+    ``COMPLIANCE_AI_API_KEY_1..N`` with ``COMPLIANCE_AI_API_KEY`` fallback)
+    and picks the next key per ``detect()`` call — see
+    :mod:`app.core.ai_key_pool`.
     """
 
     _ENDPOINT = "https://ollama.com/api/chat"
     _DISPLAY_NAME = "Ollama"
 
-    def __init__(self, api_key: str, model: str) -> None:
-        self._api_key = api_key
+    def __init__(self, key_pool: KeyPool, model: str) -> None:
+        self._key_pool = key_pool
         self._model = model
 
     def detect(self, image_path: str) -> dict[str, dict]:
+        api_key = self._key_pool.next_key()
         indicators = _get_indicators()
         body = self._build_body(image_path, indicators)
         try:
@@ -166,7 +173,7 @@ class _OllamaComplianceProvider:
                 self._ENDPOINT,
                 json=body,
                 headers={
-                    "Authorization": f"Bearer {self._api_key}",
+                    "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
                 },
                 timeout=settings.COMPLIANCE_AI_TIMEOUT_SECONDS,
@@ -540,6 +547,21 @@ def get_compliance_provider() -> ComplianceDetectionProvider | None:
     name = (settings.COMPLIANCE_AI_PROVIDER or "").strip().lower()
     if not name:
         return None
+    if name == "ollama":
+        # Ollama supports a round-robin key pool via
+        # COMPLIANCE_AI_API_KEY_1..N (with legacy COMPLIANCE_AI_API_KEY
+        # as fallback) so per-key rate limits can be spread across keys.
+        pool = build_key_pool(settings.COMPLIANCE_AI_API_KEY, "COMPLIANCE_AI_API_KEY")
+        if not pool:
+            logger.warning(
+                "COMPLIANCE_AI_PROVIDER=%r configured but no API key is set "
+                "(COMPLIANCE_AI_API_KEY or COMPLIANCE_AI_API_KEY_n); "
+                "compliance detection disabled.",
+                name,
+            )
+            return None
+        model = settings.COMPLIANCE_AI_MODEL or "minimax-m3"
+        return _OllamaComplianceProvider(KeyPool(pool), model)
     if not settings.COMPLIANCE_AI_API_KEY:
         logger.warning(
             "COMPLIANCE_AI_PROVIDER=%r configured but COMPLIANCE_AI_API_KEY "
@@ -547,9 +569,6 @@ def get_compliance_provider() -> ComplianceDetectionProvider | None:
             name,
         )
         return None
-    if name == "ollama":
-        model = settings.COMPLIANCE_AI_MODEL or "minimax-m3"
-        return _OllamaComplianceProvider(settings.COMPLIANCE_AI_API_KEY, model)
     if name == "gemini":
         model = settings.COMPLIANCE_AI_MODEL or "gemini-flash-latest"
         return _GeminiComplianceProvider(settings.COMPLIANCE_AI_API_KEY, model)
