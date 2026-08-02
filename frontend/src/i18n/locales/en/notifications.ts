@@ -6,14 +6,16 @@ export const notifications = {
   open: "Open",
   unreadAria: "Notifications, {count} unread",
   noneAria: "Notifications",
-  permissionPrompt: {
-    title: "Get notified even when Pharmy is in the background",
+  gate: {
+    title: "Notifications are required",
     description:
-      "Enable browser notifications to see new prescription responses instantly — even when this tab isn't open.",
+      "Pharmy needs browser notifications to alert you the moment a prescription is posted or a pharmacy responds — even when the tab is in the background. Enable them to continue.",
     enable: "Enable notifications",
-    notNow: "Not now",
-    enabled: "Browser notifications enabled",
-    blocked: "Notifications are blocked in your browser settings",
+    enabled: "Browser notifications enabled — welcome!",
+    blockedTitle: "Notifications are blocked",
+    blockedDescription:
+      "Pharmy needs notifications to work. They were blocked in this browser, so enable them for this site in your browser settings (site permissions → Notifications → Allow), then come back and check again.",
+    retry: "Check again",
   },
   types: {
     response_received_yes: {
