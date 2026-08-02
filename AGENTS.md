@@ -584,7 +584,7 @@ The `entity_type` is `refresh_session` for all five. These are flushed via savep
 
 ### Overview
 - **Frontend-only feature** — no backend, no DB, no migration. Uses the Web Notifications API from the live page; **Web Push is explicitly out of scope** (notifications fire only while the tab is alive — the SSE stream is open). `GET /notifications/stream` must keep running; there is no `notificationclick`-driven re-fetch from the SW.
-- **Delivery site**: `handleNotification` in `src/hooks/useNotificationStream.ts` — the single place every inbound SSE notification passes. It now: toast → `playNotificationSound()` → `showDesktopNotification(...)` → `window.dispatchEvent(new CustomEvent("pharmy:notification-received"))`. The dispatch signals the permission soft-prompt bridge, which decides by permission state whether any UI is warranted (no-op when granted/denied/unsupported).
+- **Delivery site**: `handleNotification` in `src/hooks/useNotificationStream.ts` — the single place every inbound SSE notification passes. It now: toast → `playNotificationSound()` → `showDesktopNotification(...)` → `window.dispatchEvent(new CustomEvent("pharmy:notification-received"))`. The dispatch is currently INERT — no component listens to it (the old soft-prompt bridge that did was deleted when the mandatory gate landed); it is kept as a typed hook for future UI (typed on `WindowEventMap` in `src/types/pwa.d.ts`).
 
 ### Dual delivery path (`src/lib/notificationsDesktop.ts`)
 - **SW path while backgrounded** (`document.visibilityState !== "visible"`): `navigator.serviceWorker.ready.then(reg => reg.showNotification(title, options))`. Page-level `new Notification()` is silently dropped in some background contexts on Android, and the SW owns the click handler for background toasts (`notificationclick` in `public/sw.js`). On SW rejection it falls back to the direct path.
@@ -604,14 +604,15 @@ The `entity_type` is `refresh_session` for all five. These are flushed via savep
 - Cache name bumped to `pharmy-sw-v2` (notifications feature) — bump again when the SW changes.
 - `notificationclick`: `event.notification.close()` → `clients.matchAll()` → reuse an existing same-origin client (`navigate` if it can navigate, else `focus`) → else `clients.openWindow(deepLink)`. `deepLink` comes from `event.notification.data.deepLink` (sanitized server-side of the browser, i.e. by `showDesktopNotification`). Fetch is still pass-through; no precache.
 
-### Soft permission prompt (`src/components/notifications/NotificationPermissionPrompt.tsx`)
-- `NotificationPermissionBridge` mounts in `App.tsx` (side-effect only, sibling of the other bridges). Listens for `pharmy:notification-received`.
-- Permission `"default"` → full Radix `Dialog` (Enable / Not now), at most once per session. "Not now" writes the 24h cooldown key; within the cooldown a later notification fires a sonner toast re-ask (once per session) with an Enable action.
-- Cooldown key: `localStorage` `pharmy.notif-softprompt.dismissed-at.v1`. After 24h the full dialog shows again.
-- `"granted"` / `"denied"` / unsupported → no UI at all.
-- i18n keys live ONLY in `src/i18n/locales/en/notifications.ts` under `permissionPrompt.*` (fr/ar inherit via the spread). The event name is typed on `WindowEventMap` in `src/types/pwa.d.ts` as `pharmy:notification-received`.
+### Mandatory permission gate (`src/components/notifications/NotificationPermissionGate.tsx`)
+- **Notifications are REQUIRED for every authenticated user** (patient / pharmacist / admin). `NotificationPermissionGate` mounts in `App.tsx` as a full-screen splash overlay (`z-sticky` — below `z-modal` Radix dialogs and `z-toast` toasts, so the session-expired re-login dialog can still surface on top). Renders `null` (app usable) when: anonymous (`useAuth().user` is null / auth still `"loading"`), permission `"granted"`, or `"unsupported"`.
+- **`"default"` → "Enable notifications" screen.** The button is the REQUIRED user gesture that opens the browser's native permission prompt (`requestPermission()` must be called from a click; the app can never auto-ask). The gate has NO close / "Not now" — it can only be satisfied by granting.
+- **`"denied"` → "blocked" screen.** The browser will NEVER re-prompt after a deny, so the gate shows browser-settings instructions and a "Check again" button that calls `requestPermission()` — which resolves INSTANTLY, with no prompt, to the current live value. If the user unblocks the site in settings, retry returns `"granted"` and the gate unlocks.
+- **`"unsupported"` (no `Notification` API: iOS Safari without an installed PWA, some webviews/private modes) → no gate.** Notifications are physically impossible there; forcing a lock would permanently lock those users out. The existing PWA install prompt covers the iOS set-up case. This is a deliberate product decision.
+- **Button-driven state is committed to a LOCAL `effective` state**, because the permission store (`useSyncExternalStore`) only notifies on browser events (`PermissionStatus` `change` / window `focus`). The local state is re-synced from the store on every change (`useEffect`), so the gate also unlocks on its own when the store flips while e.g. backgrounded. A granted click fires `toast.success`.
+- i18n keys live ONLY in `src/i18n/locales/en/notifications.ts` under `gate.*` (fr/ar inherit via the spread). The old opt-in `permissionPrompt.*` keys were REMOVED together with the soft-prompt bridge.
 
-### Test invariants (31 tests: `notificationsDesktop.test.ts` 16, `useNotificationPermission.test.ts` 5, `NotificationPermissionPrompt.test.tsx` 10)
+### Test invariants (30 tests: `notificationsDesktop.test.ts` 16, `useNotificationPermission.test.ts` 5, `NotificationPermissionGate.test.tsx` 9)
 - **jsdom `window.focus` must be spied** (`vi.spyOn(window, "focus").mockImplementation(() => {})` in `beforeEach`) or jsdom logs "Not implemented: window.focus" when a foreground toast is clicked.
 - The fake Notification is a `class` with `static permission`, `static requestPermission`, `onclick`, `close` — `vi.stubGlobal("Notification", FakeNotification)`. Instance captures (`fakeState.instances`) must be emptied in `beforeEach`. The class structurally matches the `FakeNotificationInstance` test type — push `this`, do NOT cast.
 - **Lint rules that apply to these files** (the repo's ESLint config is strict): `async` arrow functions WITHOUT an `await` inside are errors (`@typescript-eslint/require-await`) — use `(): Promise<T> => Promise.resolve(value)` instead. `await act(() => {...})` with a sync callback is an error (`@typescript-eslint/await-thenable`) — end the callback with `return Promise.resolve();` so `act` returns a promise and microtasks flush. Type assertions are unnecessary when the receiver accepts the literal type — `vi.hoisted(() => ({ permission: "default" }))` needs no `as NotificationPermission` (the `as` in `mockHookState.permission = "default" as string` is also flagged).
@@ -620,12 +621,12 @@ The `entity_type` is `refresh_session` for all five. These are flushed via savep
 ### File list
 - `frontend/src/lib/notificationsDesktop.ts` (+ `.test.ts`) — `showDesktopNotification`, `isDesktopNotificationSupported`, `getDesktopPermission`, `requestDesktopPermission`, dual-path delivery, `navigateTo`
 - `frontend/src/hooks/useNotificationPermission.ts` (+ `.test.ts`) — reactive permission via `useSyncExternalStore` + PermissionStatus `change` + focus fallback
-- `frontend/src/components/notifications/NotificationPermissionPrompt.tsx` (+ `.test.tsx`) — `NotificationPermissionBridge` + soft prompt + 24h cooldown
+- `frontend/src/components/notifications/NotificationPermissionGate.tsx` (+ `.test.tsx`) — mandatory full-screen gate (default/denied screens, browser-settings escape hatch, skips unsupported)
 - `frontend/public/sw.js` — v2, `notificationclick` handler
-- `frontend/src/hooks/useNotificationStream.ts` — fires desktop notification + `pharmy:notification-received` dispatch
-- `frontend/src/app/App.tsx` — mounts `<NotificationPermissionBridge />`
-- `frontend/src/i18n/locales/en/notifications.ts` — `permissionPrompt.*` keys
-- `frontend/src/types/pwa.d.ts` — `pharmy:notification-received` on `WindowEventMap`
+- `frontend/src/hooks/useNotificationStream.ts` — fires desktop notification + `pharmy:notification-received` dispatch (inert, kept for future)
+- `frontend/src/app/App.tsx` — mounts `<NotificationPermissionGate />`
+- `frontend/src/i18n/locales/en/notifications.ts` — `gate.*` keys
+- `frontend/src/types/pwa.d.ts` — `pharmy:notification-received` on `WindowEventMap` (inert)
 
 ## Tesseract.js self-hosted assets (OCR for prescription redaction)
 
