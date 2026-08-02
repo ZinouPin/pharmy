@@ -5,7 +5,7 @@
     <link rel="icon" type="image/webp" href="/logo_sm.webp" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="preload" as="image" href="/bg-pharmy.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/logo-bg.webp" fetchpriority="high" />
     <link rel="preload" as="font" type="font/woff2" href="/fonts/inter-latin-wght-normal.woff2" crossorigin />
     <link rel="preload" as="font" type="font/woff2" href="/fonts/inter-latin-ext-wght-normal.woff2" crossorigin />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -64,8 +64,13 @@
     </script>
   </head>
   <body class="h-full">
-    <div id="pharmy-loading-screen" style="position:fixed;inset:0;width:100vw;height:100dvh;z-index:50;overflow:hidden;margin:0">
-      <img src="/bg-pharmy.webp" alt="" fetchpriority="high" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;pointer-events:none" />
+    <style>
+      /* Static pre-React splash: theme-aware background matching the app token. */
+      #pharmy-loading-screen { background: #FCFDFC; }
+      html.dark #pharmy-loading-screen { background: #0C1714; }
+    </style>
+    <div id="pharmy-loading-screen" style="position:fixed;inset:0;width:100vw;height:100dvh;z-index:50;overflow:hidden;margin:0;display:flex;align-items:center;justify-content:center">
+      <img src="/logo-bg.webp" alt="" fetchpriority="high" style="width:min(60vw,340px);height:auto" />
     </div>
     <div id="root" class="h-full"></div>
     <script type="module" src="/src/main.tsx"></script>

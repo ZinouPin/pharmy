@@ -1,50 +1,39 @@
-import { useRef, useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { useI18n } from "@/i18n";
 
 interface LoadingScreenProps {
   isReady: boolean;
   onComplete: () => void;
 }
 
+/**
+ * Fullscreen brand splash shown before the app mounts.
+ *
+ * Theme-aware background (uses the `--background` token so it matches the
+ * active light/dark theme), centered `logo-bg.webp`. The logo fades in, does
+ * one soft glow pulse, then holds until both the flash has finished AND the
+ * auth bootstrap has resolved (`isReady`). It then fades to the first page.
+ */
 export function LoadingScreen({ isReady, onComplete }: LoadingScreenProps) {
-  const { t } = useI18n();
-  const [progress, setProgress] = useState(0);
+  const [flashDone, setFlashDone] = useState(false);
   const [done, setDone] = useState(false);
-
-  const forceCompleteRef = useRef(false);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Start the exit animation only when the flash has finished and auth is ready
+  // (the first page must never appear before the session bootstrap resolves).
   useEffect(() => {
-    let current = 0;
+    if (flashDone && isReady) {
+      setDone(true);
+    }
+  }, [flashDone, isReady]);
 
-    intervalRef.current = setInterval(() => {
-      const step = isReady || forceCompleteRef.current ? Math.random() * 12 + 2 : Math.random() * 8;
-      current += step;
-      if (!isReady && !forceCompleteRef.current) {
-        current = Math.min(current, 90);
-      }
-      if (current >= 100) {
-        current = 100;
-        if (intervalRef.current) clearInterval(intervalRef.current);
-        // Trigger the exit animation; onExitComplete below then calls onComplete.
-        // This keeps the AnimatePresence + framer-motion dependency local to
-        // this lazy-loaded chunk instead of pulling it into the main bundle.
-        setTimeout(() => setDone(true), 400);
-      }
-      setProgress(current);
-    }, 80);
-
-    timeoutRef.current = setTimeout(() => {
-      forceCompleteRef.current = true;
-    }, 8000);
-
+  // Safety net: never leave the splash stuck — force the exit after 8s.
+  useEffect(() => {
+    timeoutRef.current = setTimeout(() => setDone(true), 8000);
     return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
     };
-  }, [isReady]);
+  }, []);
 
   return (
     <AnimatePresence mode="wait" onExitComplete={onComplete}>
@@ -52,8 +41,8 @@ export function LoadingScreen({ isReady, onComplete }: LoadingScreenProps) {
         <motion.div
           key="loader"
           initial={{ opacity: 1 }}
-          exit={{ opacity: 0, scale: 1.05 }}
-          transition={{ duration: 0.4, ease: "easeInOut" }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.5, ease: "easeInOut" }}
           style={{
             position: "fixed",
             inset: 0,
@@ -62,86 +51,30 @@ export function LoadingScreen({ isReady, onComplete }: LoadingScreenProps) {
             zIndex: 50,
             overflow: "hidden",
             margin: 0,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            background: "hsl(var(--background))",
           }}
         >
-          <img
-            src="/bg-pharmy.webp"
+          <motion.img
+            src="/logo-bg.webp"
             alt=""
-            fetchpriority="high"
+            initial={{ opacity: 1, scale: 1, filter: "brightness(1)" }}
+            animate={{
+              opacity: [1, 1, 0.92, 1, 0.92, 1],
+              scale: [1, 1, 1.06, 1, 1.06, 1],
+              // Continuous soft flash — the logo stays visible the whole time.
+              filter: ["brightness(1)", "brightness(1.25)", "brightness(1)", "brightness(1.25)", "brightness(1)", "brightness(1.2)"],
+            }}
+            transition={{ duration: 2.2, times: [0, 0.2, 0.4, 0.6, 0.8, 1], ease: "easeInOut" }}
+            onAnimationComplete={() => setFlashDone(true)}
             style={{
-              position: "absolute",
-              inset: 0,
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              objectPosition: "center",
+              width: "min(60vw, 340px)",
+              height: "auto",
               pointerEvents: "none",
             }}
           />
-
-          <div
-            style={{
-              position: "absolute",
-              bottom: "clamp(12%, 18vh, 22%)",
-              left: 0,
-              width: "100%",
-              display: "flex",
-              justifyContent: "center",
-              pointerEvents: "none",
-              padding: "0 16px",
-              boxSizing: "border-box",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                fontFamily: "system-ui, -apple-system, sans-serif",
-                background: "rgba(255, 255, 255, 0.75)",
-                padding: "clamp(8px, 1.5vh, 12px) clamp(20px, 6vw, 36px)",
-                borderRadius: 30,
-                backdropFilter: "blur(10px)",
-                WebkitBackdropFilter: "blur(10px)",
-                boxShadow: "0 4px 20px rgba(29, 78, 216, 0.15), 0 1px 3px rgba(0, 0, 0, 0.05)",
-                border: "1px solid rgba(255, 255, 255, 0.9)",
-              }}
-            >
-              <div
-                style={{
-                  fontSize: "clamp(28px, 7vw, 40px)",
-                  fontWeight: 800,
-                  color: "#1D4ED8",
-                  lineHeight: 1,
-                  letterSpacing: "-0.5px",
-                }}
-              >
-                {Math.floor(progress)}
-                <span
-                  style={{
-                    fontSize: "clamp(14px, 3.5vw, 20px)",
-                    fontWeight: 700,
-                    marginLeft: 2,
-                    color: "#0284C7",
-                  }}
-                >
-                  %
-                </span>
-              </div>
-              <div
-                style={{
-                  fontSize: "clamp(10px, 2.5vw, 12px)",
-                  textTransform: "uppercase",
-                  letterSpacing: "clamp(3px, 1vw, 5px)",
-                  fontWeight: 700,
-                  color: "#0284C7",
-                  marginTop: 4,
-                }}
-              >
-                {t("common.loading")}
-              </div>
-            </div>
-          </div>
         </motion.div>
       )}
     </AnimatePresence>

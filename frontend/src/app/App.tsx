@@ -17,7 +17,7 @@ import { NotificationPermissionGate } from "@/components/notifications/Notificat
 import { ErrorBoundary } from "@/components/feedback/error-boundary";
 import { I18nProvider, useI18n } from "@/i18n";
 import { ThemeProvider } from "@/theme";
-import { LoadingState } from "@/components/ui/spinner";
+import { SplashFallback } from "@/components/scene/SplashFallback";
 
 /**
  * App root (F1.10 / F2.4 — global API error handling).
@@ -94,7 +94,7 @@ function AppShell() {
   }
 
   return (
-    <Suspense fallback={<LoadingState />}>
+    <Suspense fallback={<SplashFallback />}>
       <LoadingScreen isReady={isReady} onComplete={handleComplete} />
     </Suspense>
   );

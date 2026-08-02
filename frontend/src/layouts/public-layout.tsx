@@ -15,7 +15,7 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
   const { t } = useI18n();
   const { pathname } = useLocation();
   const logoClass = pathname === "/"
-    ? "[&_img]:h-20"
+    ? "shrink-0 [&_img]:h-12 sm:[&_img]:h-20"
     : pathname === "/login"
       ? "[&_img]:h-40"
       : pathname === "/register" || pathname === "/register-pharmacist"
@@ -30,12 +30,12 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
       <header className="sticky top-0 z-30 border-b border-border bg-card/80 backdrop-blur">
         <Container size="full" className="flex h-16 items-center justify-between">
           <Brand className={logoClass} />
-          <nav className="flex items-center gap-3" aria-label={t("common.account")}>
-            <LanguageToggle className="h-10 w-auto px-3" />
-            <Button asChild variant="ghost" size="md">
+          <nav className="flex items-center gap-2 sm:gap-3" aria-label={t("common.account")}>
+            <LanguageToggle className="h-8 w-auto px-3 sm:h-10" />
+            <Button asChild variant="ghost" size="md" className="h-8 px-2.5 text-xs sm:h-10 sm:px-4 sm:text-sm">
               <Link to="/login">{t("landing.signIn")}</Link>
             </Button>
-            <Button asChild size="md">
+            <Button asChild size="md" className="h-8 px-2.5 text-xs sm:h-10 sm:px-4 sm:text-sm">
               <Link to="/register">{t("landing.ctaPatient")}</Link>
             </Button>
           </nav>
