@@ -339,6 +339,16 @@ production-ready:
 - **AI provider MIME mapping** (`app/services/medication_validation.py:_guess_mime`): maps `jfif` → `image/jpeg`, `heic` → `image/heic`, `heif` → `image/heif`. The Gemini API accepts HEIC/HEIF as `inline_data` input.
 - **Frontend `createRequestSchema`**: `with_chifa` is `.optional().default("without")` so the medication tab (which doesn't render the Chifa picker) doesn't silently block Zod validation. The prescription tab enforces Chifa via button-disabled logic (`!withChifa`), not the schema.
 
+## Compliance review — mandatory indicators (patient_name)
+
+- **`patient_name` is a compliance indicator, and a MANDATORY one.** `COMPLIANCE_INDICATORS` default now includes `patient_name` (the AI is asked about a visible patient name — French labels `Nom du patient` / `Nom` / `Patient`, Arabic `اسم المريض` / `الاسم` / `اللقب` / `المريض`, or any clearly readable personal name without a label).
+- **`COMPLIANCE_MANDATORY_INDICATORS` env var** (default `patient_name`) is a NEW config surface in `config.py`: any indicator in it that is confirmed (`detected=True` AND `confidence >= COMPLIANCE_MIN_CONFIDENCE`) forces the request into `compliance_review_pending` REGARDLESS of the `COMPLIANCE_MIN_INDICATORS` count. OR-combined with the count threshold in `evaluate_compliance()` (`compliance_detection.py`).
+- **Rationale**: a visible patient name on the saved image means client-side redaction missed it — a PII exposure that must be decided by a human admin even when no other indicator (yellow form, address, serials, sex) fires.
+- **Fail-closed semantics**: a mandatory key missing from the report defaults to `detected=False` (parser normalisation) AND `evaluate_compliance` additionally intersects the mandatory list with `COMPLIANCE_INDICATORS` — a key configured as mandatory but never asked about can never trigger. Both directions are defence-in-depth.
+- **Confidence gate is the SAME as the count path** (`COMPLIANCE_MIN_CONFIDENCE`, 0.80 default) — a weak patient-name signal does not spam the review queue. This was an explicit product decision.
+- **The report still stores only `{detected, confidence}`** — never the name text; the AI-content-never-leaks contract is unchanged. The admin UI (`compliance-review-detail.tsx`, `operations-detail.tsx`) renders the new key generically ("patient name") — NO frontend change was needed.
+- **Tests**: `test_compliance_review.py` — integration `test_compliance_mandatory_patient_name_forces_review` (only patient_name confirmed → `compliance_review_pending`) + `test_compliance_mandatory_patient_name_low_confidence_passes` (0.50 → active); 6 unit tests under `# --- mandatory indicators (evaluate_compliance) ---`; the prompt test now asserts the `patient_name` description (French + Arabic labels) renders in the prompt.
+
 ## Prescription mode (Ordonnance complète / Médicament spécifié)
 
 - Two-mode picker on the patient new-request form: "Ordonnance complète" (default) — patient uploads a photo, no description needed; "Médicament spécifié" — patient types a medication name (description required, non-empty after trim).

@@ -271,7 +271,14 @@ class Settings(BaseSettings):
     COMPLIANCE_MIN_INDICATORS: int = 3
     COMPLIANCE_MIN_CONFIDENCE: float = 0.80
     # Comma-separated indicator keys the AI is asked to detect.
-    COMPLIANCE_INDICATORS: str = "yellow_prescription,address,n_serie,n_ordre,sex"
+    COMPLIANCE_INDICATORS: str = "yellow_prescription,address,n_serie,n_ordre,sex,patient_name"
+    # Comma-separated indicator keys that, when confirmed (detected AND
+    # confidence >= COMPLIANCE_MIN_CONFIDENCE), force a compliance review
+    # REGARDLESS of the COMPLIANCE_MIN_INDICATORS count. OR-combined with
+    # the count threshold. A key listed here but absent from
+    # COMPLIANCE_INDICATORS simply never triggers (the report normalises
+    # missing keys to detected=False — fail-closed direction).
+    COMPLIANCE_MANDATORY_INDICATORS: str = "patient_name"
     # How long a compliance_review_pending request lives before auto-expiry.
     COMPLIANCE_REVIEW_TTL_HOURS: int = 24
     # How often the scheduler sweeps for expired compliance reviews (seconds).

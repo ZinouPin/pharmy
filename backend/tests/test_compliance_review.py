@@ -4,6 +4,7 @@ Covers:
 - Feature disabled (provider empty) → prescription goes active unchanged.
 - Feature enabled, AI below threshold → active.
 - Feature enabled, AI at/above threshold → compliance_review_pending.
+- Mandatory indicator (patient_name) forces review even below threshold.
 - AI failure (timeout/malformed) → fail-closed → compliance_review_pending.
 - Compliance NOT run for medication type.
 - Compliance NOT run when manual_review=True.
@@ -259,6 +260,71 @@ def test_compliance_low_confidence_not_counted(client, db_session):
         "n_serie": (True, 0.50),
         "n_ordre": (False, 0.20),
         "sex": (False, 0.10),
+    })
+    with patch(
+        "app.services.medication_request_service.get_compliance_provider"
+    ) as mock_provider_fn:
+        mock_provider = type("MockProvider", (), {"detect": lambda self, p: report})()
+        mock_provider_fn.return_value = mock_provider
+        r = client.post(
+            "/requests",
+            headers=h,
+            files=_png(),
+            data={
+                "description": "test",
+                "wilaya_codes": ["19"],
+                "prescription_mode": "full",
+            },
+        )
+    assert r.status_code == 201, r.text
+    assert r.json()["status"] == "active"
+
+
+def test_compliance_mandatory_patient_name_forces_review(client, db_session):
+    """patient_name confirmed at high confidence → compliance_review_pending.
+
+    A visible patient name on the prescription is a PII exposure. It must
+    force a human review even when NO other indicator is detected.
+    """
+    create, login = _helpers(client, db_session)
+    patient = create("patient", "auto-")
+    h = login(patient.phone)
+
+    report = _mock_report({"patient_name": (True, 0.95)})
+    with patch(
+        "app.services.medication_request_service.get_compliance_provider"
+    ) as mock_provider_fn:
+        mock_provider = type("MockProvider", (), {"detect": lambda self, p: report})()
+        mock_provider_fn.return_value = mock_provider
+        r = client.post(
+            "/requests",
+            headers=h,
+            files=_png(),
+            data={
+                "description": "test",
+                "wilaya_codes": ["19"],
+                "prescription_mode": "full",
+            },
+        )
+    assert r.status_code == 201, r.text
+    assert r.json()["status"] == "compliance_review_pending"
+
+
+def test_compliance_mandatory_patient_name_low_confidence_passes(client, db_session):
+    """patient_name at low confidence does NOT force review.
+
+    The mandatory trigger uses the same COMPLIANCE_MIN_CONFIDENCE gate as
+    the count threshold — 0.50 is below 0.80, so the count threshold still
+    decides (2 confirmed < 3 → active).
+    """
+    create, login = _helpers(client, db_session)
+    patient = create("patient", "auto-")
+    h = login(patient.phone)
+
+    report = _mock_report({
+        "yellow_prescription": (True, 0.95),
+        "address": (True, 0.90),
+        "patient_name": (True, 0.50),
     })
     with patch(
         "app.services.medication_request_service.get_compliance_provider"
@@ -639,7 +705,7 @@ def test_build_prompt_includes_indicator_descriptions():
     from app.services.compliance_detection import _build_prompt
 
     prompt = _build_prompt(
-        ["yellow_prescription", "address", "n_serie", "n_ordre", "sex"]
+        ["yellow_prescription", "address", "n_serie", "n_ordre", "sex", "patient_name"]
     )
     # Each configured indicator must be present in the prompt body.
     for key in (
@@ -648,12 +714,16 @@ def test_build_prompt_includes_indicator_descriptions():
         "n_serie",
         "n_ordre",
         "sex",
+        "patient_name",
     ):
         assert f'"{key}"' in prompt, f"prompt missing indicator key: {key}"
     # The descriptions must be embedded so the AI knows what to look for.
     assert "yellow" in prompt.lower()
     assert "Ordonnance" in prompt or "ordonnance" in prompt.lower()
     assert "partially visible" in prompt.lower()
+    # patient_name must carry its visual hint (French + Arabic labels).
+    assert "Nom du patient" in prompt or "nom du patient" in prompt.lower()
+    assert "اسم المريض" in prompt
     # The strict-JSON instruction must still be there.
     assert "ONLY a JSON object" in prompt
     assert "confidence" in prompt
@@ -669,6 +739,96 @@ def test_build_prompt_unknown_indicator_falls_back_to_bare_key():
     prompt = _build_prompt(["some_future_indicator"])
     assert '"some_future_indicator"' in prompt
     assert "(no description)" in prompt
+
+
+# --- mandatory indicators (evaluate_compliance) -----------------------------
+
+
+def test_evaluate_mandatory_patient_name_forces_review():
+    """patient_name confirmed with no other indicator → flagged for review."""
+    from app.services.compliance_detection import evaluate_compliance
+
+    report = {"patient_name": {"detected": True, "confidence": 0.95}}
+    assert evaluate_compliance(report) is True
+
+
+def test_evaluate_mandatory_does_not_count_toward_threshold():
+    """A confirmed mandatory indicator is a separate OR branch — the count
+    of other indicators is irrelevant when it fires."""
+    from app.services.compliance_detection import evaluate_compliance
+
+    report = {"patient_name": {"detected": True, "confidence": 0.95}}
+    # Defaults: COMPLIANCE_MIN_INDICATORS=3, so 1 confirmed cannot reach the
+    # count path; only the mandatory branch can produce True here.
+    assert evaluate_compliance(report) is True
+
+
+def test_evaluate_mandatory_low_confidence_falls_back_to_count(monkeypatch):
+    """patient_name below the confidence gate does NOT force review.
+
+    The count threshold then decides (2 confirmed < 3 → not flagged).
+    """
+    from app.services.compliance_detection import evaluate_compliance
+
+    report = {
+        "yellow_prescription": {"detected": True, "confidence": 0.95},
+        "address": {"detected": True, "confidence": 0.90},
+        "patient_name": {"detected": True, "confidence": 0.50},
+    }
+    assert evaluate_compliance(report) is False
+
+
+def test_evaluate_mandatory_not_detected_falls_back_to_count():
+    """patient_name reported detected=False never triggers the branch."""
+    from app.services.compliance_detection import evaluate_compliance
+
+    report = {
+        "yellow_prescription": {"detected": True, "confidence": 0.95},
+        "address": {"detected": True, "confidence": 0.90},
+        "patient_name": {"detected": False, "confidence": 0.99},
+    }
+    assert evaluate_compliance(report) is False
+
+
+def test_evaluate_mandatory_missing_key_is_fail_closed():
+    """A mandatory key absent from the report (normalised to detected=False
+    by the parser in the real path) never triggers the branch."""
+    from app.services.compliance_detection import evaluate_compliance
+
+    report = {
+        "yellow_prescription": {"detected": True, "confidence": 0.95},
+        "address": {"detected": True, "confidence": 0.90},
+    }
+    assert evaluate_compliance(report) is False
+
+
+def test_evaluate_mandatory_key_not_asked_is_ignored(monkeypatch):
+    """A key in COMPLIANCE_MANDATORY_INDICATORS but NOT in
+    COMPLIANCE_INDICATORS is never asked about → never triggers, even if a
+    stray report carries it (defence-in-depth)."""
+    from app.services.compliance_detection import evaluate_compliance
+
+    monkeypatch.setattr(settings, "COMPLIANCE_MANDATORY_INDICATORS", "ghost_key")
+    report = {
+        "yellow_prescription": {"detected": True, "confidence": 0.95},
+        "address": {"detected": True, "confidence": 0.90},
+        "ghost_key": {"detected": True, "confidence": 0.95},
+    }
+    assert evaluate_compliance(report) is False
+
+
+def test_evaluate_mandatory_and_count_both_apply():
+    """The OR combination: reaching the count threshold still flags review
+    when no mandatory indicator fires."""
+    from app.services.compliance_detection import evaluate_compliance
+
+    report = {
+        "yellow_prescription": {"detected": True, "confidence": 0.95},
+        "address": {"detected": True, "confidence": 0.90},
+        "n_serie": {"detected": True, "confidence": 0.85},
+        "patient_name": {"detected": False, "confidence": 0.10},
+    }
+    assert evaluate_compliance(report) is True
 
 
 # --- round-robin key pooling ------------------------------------------------

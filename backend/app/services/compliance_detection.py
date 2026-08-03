@@ -106,6 +106,12 @@ _INDICATOR_DESCRIPTIONS: dict[str, str] = {
     "sex": (
         "a patient sex/gender field, usually labeled 'Sexe', 'Sex', or 'الجنس'."
     ),
+    "patient_name": (
+        "a visible patient name written on the prescription — either a "
+        "handwritten or printed name in a field labeled 'Nom du patient', "
+        "'Nom', 'Patient', 'اسم المريض', 'الاسم', 'اللقب', or 'المريض'. "
+        "Any clearly readable personal name counts, even without a label."
+    ),
 }
 
 
@@ -403,6 +409,16 @@ def _get_indicators() -> list[str]:
     return [i.strip() for i in raw.split(",") if i.strip()]
 
 
+def _get_mandatory_indicators() -> list[str]:
+    """Parse the comma-separated ``COMPLIANCE_MANDATORY_INDICATORS`` setting.
+
+    A mandatory indicator, when confirmed, forces a compliance review
+    regardless of the count threshold (see :func:`evaluate_compliance`).
+    """
+    raw = settings.COMPLIANCE_MANDATORY_INDICATORS or ""
+    return [i.strip() for i in raw.split(",") if i.strip()]
+
+
 def _guess_mime(image_path: str) -> str:
     """Map the on-disk extension to a MIME type for the API call."""
     ext = Path(image_path).suffix.lower().lstrip(".")
@@ -515,8 +531,20 @@ def evaluate_compliance(report: dict[str, dict]) -> bool:
     """Evaluate the AI report against the configured threshold.
 
     Returns ``True`` if the request should be flagged for compliance review
-    (confirmed indicators >= ``COMPLIANCE_MIN_INDICATORS`` where "confirmed"
-    means ``detected=True`` AND ``confidence >= COMPLIANCE_MIN_CONFIDENCE``).
+    when EITHER condition holds (OR-combined):
+
+    1. **Mandatory indicator confirmed** — any indicator in
+       ``COMPLIANCE_MANDATORY_INDICATORS`` is ``detected=True`` with
+       ``confidence >= COMPLIANCE_MIN_CONFIDENCE`` (e.g. ``patient_name``:
+       a visible patient name forces a human review even when every other
+       indicator is absent).
+    2. **Count threshold reached** — confirmed indicators (``detected=True``
+       AND ``confidence >= COMPLIANCE_MIN_CONFIDENCE``) >=
+       ``COMPLIANCE_MIN_INDICATORS``.
+
+    A mandatory key missing from the report defaults to
+    ``detected=False`` (``_parse_indicator_report`` normalisation), so a
+    mis-configured mandatory indicator simply never triggers — fail-closed.
     """
     indicators = _get_indicators()
     min_confidence = settings.COMPLIANCE_MIN_CONFIDENCE
@@ -529,7 +557,20 @@ def evaluate_compliance(report: dict[str, dict]) -> bool:
             and result.get("confidence", 0.0) >= min_confidence
         ):
             confirmed += 1
-    return confirmed >= min_indicators
+    if confirmed >= min_indicators:
+        return True
+    # A mandatory indicator only counts if it is also one of the asked
+    # indicators — a key listed in COMPLIANCE_MANDATORY_INDICATORS but not
+    # in COMPLIANCE_INDICATORS is never asked about and never triggers.
+    mandatory = [i for i in _get_mandatory_indicators() if i in indicators]
+    for ind in mandatory:
+        result = report.get(ind, {})
+        if (
+            result.get("detected")
+            and result.get("confidence", 0.0) >= min_confidence
+        ):
+            return True
+    return False
 
 
 # --- factory --------------------------------------------------------------
