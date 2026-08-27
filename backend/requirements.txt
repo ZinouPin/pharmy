@@ -20,6 +20,7 @@ pyjwt[crypto]==2.13.0          # JWT encode/decode (HS256, RS256) — replaces p
 # ===== I/O =====
 email-validator==2.3.0         # RFC-5322 email syntax check (used by Pydantic)
 python-multipart==0.0.32       # Multipart form/file parsing (FastAPI dependency)
+python-dotenv==1.2.2            # exports .env into os.environ for os.getenv-based key pools
 
 # ===== Background jobs =====
 APScheduler==3.11.3            # In-process scheduler — expiry + cleanup cron

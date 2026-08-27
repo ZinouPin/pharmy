@@ -1,6 +1,8 @@
+import os
 import re
 from urllib.parse import urlparse
 
+from dotenv import load_dotenv
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -284,7 +286,7 @@ class Settings(BaseSettings):
     # How often the scheduler sweeps for expired compliance reviews (seconds).
     SCHEDULER_COMPLIANCE_REVIEW_EXPIRE_INTERVAL_SECONDS: int = 300
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(extra="ignore")
 
     @field_validator("THREADPOOL_SIZE")
     @classmethod
@@ -300,6 +302,20 @@ class Settings(BaseSettings):
             )
         return v
 
+
+# Export the .env file into os.environ (override=False keeps real env vars
+# winning). os.environ is the SINGLE configuration channel: Settings reads
+# it via pydantic-settings (no env_file= in model_config). The .env-only
+# path (pydantic's built-in dotenv loading) is deliberately NOT used because
+# it fills the Settings object but never os.environ, and
+# ai_key_pool.build_key_pool() reads numbered API keys (AI_API_KEY_1..N /
+# COMPLIANCE_AI_API_KEY_1..N) via os.getenv — with only the .env path active,
+# the numbered keys silently collapse to the single-key fallback. In the
+# container there is no .env file -> no-op. Skipped under ENVIRONMENT=test so
+# dev .env secrets never leak into the test process (conftest sets
+# ENVIRONMENT=test before any app import).
+if os.environ.get("ENVIRONMENT", "").strip().lower() != "test":
+    load_dotenv(override=False)
 
 settings = Settings()
 

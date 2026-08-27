@@ -524,6 +524,8 @@ def test_provider_factory_ollama_falls_back_to_single_key(monkeypatch):
     monkeypatch.setattr(_config.settings, "AI_PROVIDER", "ollama")
     monkeypatch.setattr(_config.settings, "AI_API_KEY", "legacy-key")
     # No AI_API_KEY_n in the environment.
+    for i in (1, 2, 3):
+        monkeypatch.delenv(f"AI_API_KEY_{i}", raising=False)
     monkeypatch.setattr(medication_validation, "get_provider", get_provider)
 
     provider = get_provider()
@@ -544,6 +546,8 @@ def test_provider_factory_ollama_returns_none_when_no_key_at_all(monkeypatch):
 
     monkeypatch.setattr(_config.settings, "AI_PROVIDER", "ollama")
     monkeypatch.setattr(_config.settings, "AI_API_KEY", "")
+    for i in (1, 2, 3):
+        monkeypatch.delenv(f"AI_API_KEY_{i}", raising=False)
     monkeypatch.setattr(medication_validation, "get_provider", get_provider)
     assert get_provider() is None
 

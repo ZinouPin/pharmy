@@ -34,6 +34,11 @@ os.environ["AI_MODEL"] = ""  # tests must not inherit dev .env model overrides
 os.environ["COMPLIANCE_AI_PROVIDER"] = ""  # compliance AI off by default
 os.environ["COMPLIANCE_AI_API_KEY"] = ""
 os.environ["COMPLIANCE_AI_MODEL"] = ""
+# Never touch the real Redis in tests: the upload/registration rate limiter
+# falls back to the per-test SQLite DB when Redis is unavailable. Without
+# this, the limiter would use the shared dev Redis and a test run's 429
+# counters leak into the next run (symptom: random 429 on /auth/register).
+os.environ["REDIS_URL"] = ""
 
 # Small brute-force limits so tests run fast.
 os.environ["LOGIN_MAX_IP_FAILURES"] = "10"

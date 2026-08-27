@@ -5,9 +5,12 @@ Covers:
   legacy single-key fallback, max-cap.
 - KeyPool rotation: strict round-robin order, thread-safety, empty guard.
 """
+import os
 import threading
 
 import pytest
+
+from dotenv import load_dotenv
 
 from app.core.ai_key_pool import KeyPool, build_key_pool
 
@@ -77,6 +80,59 @@ def test_build_uses_real_os_environ(monkeypatch):
     assert build_key_pool("", "AI_API_KEY") == ["env-k1", "env-k2"]
     monkeypatch.delenv("AI_API_KEY_1")
     monkeypatch.delenv("AI_API_KEY_2")
+
+
+def test_build_numbered_keys_from_dotenv_file_visible_to_getenv(tmp_path, monkeypatch):
+    """Regression: numbered keys that exist ONLY in a .env file must resolve.
+
+    Pydantic-settings reads .env into the Settings object but NOT into
+    os.environ, while build_key_pool scans os.getenv. config.py bridges the
+    gap with load_dotenv(override=False). This pins that a dotenv file is a
+    sufficient source — without the bridge the pool silently collapses to
+    the single-key fallback.
+    """
+    # Clear any inherited real env so the dotenv file is the only source.
+    for i in (1, 2, 3):
+        monkeypatch.delenv(f"AI_API_KEY_{i}", raising=False)
+
+    env_file = tmp_path / "keys.env"
+    env_file.write_text(
+        "AI_API_KEY_1=k1\nAI_API_KEY_2=k2\nAI_API_KEY_3=k3\n",
+        encoding="utf-8",
+    )
+    load_dotenv(dotenv_path=env_file, override=False)
+    assert build_key_pool("", "AI_API_KEY") == ["k1", "k2", "k3"]
+
+    # The vars load_dotenv CREATED are not tracked by monkeypatch — clean them
+    # up explicitly or they leak into the rest of the test process (the
+    # provider-factory tests assert "no numbered keys in the environment" and
+    # would see k1/k2/k3).
+    for i in (1, 2, 3):
+        monkeypatch.delenv(f"AI_API_KEY_{i}", raising=False)
+
+    # Contrast: an env_reader that ignores os.environ sees nothing -> the
+    # legacy single-key fallback. Demonstrates why the load_dotenv bridge
+    # exists.
+    assert build_key_pool("legacy", "AI_API_KEY", env_reader=lambda k, d: d) == [
+        "legacy"
+    ]
+
+
+def test_settings_never_read_dotenv_under_test_env():
+    """Regression: the test process must be hermetically sealed from .env.
+
+    Settings must not use pydantic-settings' built-in env_file= loading
+    (it fills Settings but not os.environ, which is what silently broke the
+    numbered-key pools — and it leaked the dev REDIS_URL into tests, making
+    the registration limiter share the live dev Redis: random 429s on
+    /auth/register across test runs). conftest forces ENVIRONMENT=test and
+    REDIS_URL="" before import; if a .env is ever loaded here, REDIS_URL
+    would be the dev value 'redis://localhost:6379/0' and this fails.
+    """
+    from app.core import config as _config
+
+    assert os.environ.get("ENVIRONMENT", "").strip().lower() == "test"
+    assert _config.settings.REDIS_URL == ""
 
 
 # --- KeyPool ----------------------------------------------------------------
