@@ -1,5 +1,6 @@
 import type { Dictionary } from "@/i18n/types";
 import { dictionary as en } from "@/i18n/locales/en";
+import { legal } from "@/i18n/locales/ar/legal";
 
 export const dictionary: Dictionary = {
   ...en,
@@ -1247,4 +1248,5 @@ export const dictionary: Dictionary = {
       cannotSuspendSelf: "لا يمكنك تعليق حسابك الخاص.",
     },
   },
+  legal,
 } satisfies Dictionary;

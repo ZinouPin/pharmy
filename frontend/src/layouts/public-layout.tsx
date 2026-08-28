@@ -46,7 +46,15 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
       </main>
       <footer className="border-t border-border py-6 text-center text-sm text-muted-foreground">
         <Container>
-          &copy; {new Date().getFullYear()} Pharmy &middot; {t("common.tagline")}
+          <div className="flex flex-col items-center gap-2 sm:flex-row sm:justify-center sm:gap-4">
+            <span>&copy; {new Date().getFullYear()} Pharmy &middot; {t("common.tagline")}</span>
+            <span className="hidden sm:inline" aria-hidden>
+              ·
+            </span>
+            <Link to="/terms" className="font-medium text-primary hover:underline">
+              {t("legal.footerLink")}
+            </Link>
+          </div>
         </Container>
       </footer>
     </div>

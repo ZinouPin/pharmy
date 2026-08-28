@@ -1,5 +1,6 @@
 import type { Dictionary } from "@/i18n/types";
 import { dictionary as en } from "@/i18n/locales/en";
+import { legal } from "@/i18n/locales/fr/legal";
 
 export const dictionary: Dictionary = {
   ...en,
@@ -1249,4 +1250,5 @@ export const dictionary: Dictionary = {
       cannotSuspendSelf: "Vous ne pouvez pas suspendre votre propre compte.",
     },
   },
+  legal,
 } satisfies Dictionary;

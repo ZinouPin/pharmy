@@ -65,6 +65,9 @@ const MaintenancePage = lazy(() =>
 const NotFoundPage = lazy(() =>
   import("@/pages/system/not-found").then((m) => ({ default: m.NotFoundPage })),
 );
+const TermsPage = lazy(() =>
+  import("@/pages/legal/TermsPage").then((m) => ({ default: m.TermsPage })),
+);
 
 // Patient
 const PatientDashboardPage = lazy(() =>
@@ -511,6 +514,16 @@ const routes: RouteObject[] = [
         ),
       },
     ],
+  },
+
+  // Legal — public, no guard
+  {
+    path: "/terms",
+    element: (
+      <RouteSuspense>
+        <TermsPage />
+      </RouteSuspense>
+    ),
   },
 
   // System

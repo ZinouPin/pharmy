@@ -16,6 +16,7 @@ import { requestType } from "./requestType";
 import { admin } from "./admin";
 import { pharmacist } from "./pharmacist";
 import { patient } from "./patient";
+import { legal } from "./legal";
 
 export const dictionary = {
   common,
@@ -36,4 +37,5 @@ export const dictionary = {
   admin,
   pharmacist,
   patient,
+  legal,
 } as const;

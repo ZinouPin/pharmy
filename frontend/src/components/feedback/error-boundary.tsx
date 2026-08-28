@@ -2,7 +2,6 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { useI18n } from "@/i18n";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -54,9 +53,13 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 }
 
-/** Default full-card fallback with a retry button. */
+/** Default full-card fallback with a retry button.
+ *  NOTE: This renders *outside* the I18nProvider (ErrorBoundary wraps it), so
+ *  it must NOT call useI18n — that would throw a second error and hide the
+ *  original crash (see TermsGate Link-outside-Router incident). Use plain
+ *  strings here; the ErrorBoundary's fallback is intentionally i18n-free.
+ */
 function DefaultFallback({ error, reset }: { error: Error; reset: () => void }) {
-  const { t } = useI18n();
   return (
     <div
       role="alert"
@@ -66,9 +69,9 @@ function DefaultFallback({ error, reset }: { error: Error; reset: () => void }) 
         <AlertTriangle className="h-7 w-7" aria-hidden />
       </span>
       <div className="flex flex-col gap-1">
-        <h2 className="text-lg font-semibold text-foreground">{t("errors.renderingTitle")}</h2>
+        <h2 className="text-lg font-semibold text-foreground">Something went wrong</h2>
         <p className="mx-auto max-w-md text-sm text-muted-foreground">
-          {t("errors.renderingBody")}
+          An unexpected error occurred while rendering this page.
         </p>
       </div>
       {import.meta.env.DEV ? (
@@ -77,7 +80,7 @@ function DefaultFallback({ error, reset }: { error: Error; reset: () => void }) 
         </pre>
       ) : null}
       <Button variant="outline" leftIcon={<RefreshCw className="h-4 w-4" />} onClick={reset}>
-        {t("common.retry")}
+        Try again
       </Button>
     </div>
   );

@@ -19,14 +19,14 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Che
   ref,
 ) {
   return (
-    <span className={cn("relative inline-flex", className)}>
+    <span className={cn("relative inline-flex shrink-0", className)}>
       <input
         ref={ref}
         type="checkbox"
         disabled={disabled}
         aria-invalid={invalid ? true : undefined}
         className={cn(
-          "peer absolute inset-0 z-base m-0 h-5 w-5 cursor-pointer appearance-none rounded-button opacity-0",
+          "peer absolute inset-0 z-base m-0 h-6 w-6 cursor-pointer appearance-none rounded-button opacity-0",
           "disabled:cursor-not-allowed",
         )}
         {...props}
@@ -36,8 +36,8 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Che
       <span
         aria-hidden
         className={cn(
-          "flex h-5 w-5 items-center justify-center rounded-button border-2 border-input bg-card transition-colors duration-fast ease-standard",
-          "peer-checked:border-primary peer-checked:bg-primary",
+          "flex h-6 w-6 items-center justify-center rounded-button border-2 border-muted-foreground/50 bg-card shadow-sm transition-colors duration-fast ease-standard",
+          "peer-checked:border-primary peer-checked:bg-primary peer-checked:shadow-none",
           "peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background",
           // Show the check when the peer input is checked.
           "[&>svg]:opacity-0 peer-checked:[&>svg]:opacity-100",
@@ -45,7 +45,7 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Che
           disabled && "opacity-50",
         )}
       >
-        <Check className="h-3.5 w-3.5 text-primary-foreground" />
+        <Check className="h-4 w-4 text-primary-foreground" strokeWidth={3} />
       </span>
     </span>
   );
