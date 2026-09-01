@@ -370,11 +370,11 @@ def test_provider_factory_returns_ollama_with_default_model(monkeypatch):
     monkeypatch.setattr(medication_validation, "get_provider", get_provider)
     provider = get_provider()
     assert isinstance(provider, _OllamaProvider)
-    assert provider._model == "minimax-m3"
+    assert provider._model == "gemma4:31b"
 
 
 def test_provider_factory_ollama_respects_explicit_model(monkeypatch):
-    """Setting AI_MODEL should override the default minimax-m3."""
+    """Setting AI_MODEL should override the default gemma4:31b."""
     from app.core import config as _config
     from app.services import medication_validation
     from app.services.medication_validation import get_provider

@@ -154,7 +154,7 @@ class _OllamaComplianceProvider:
     different prompt + parser. Uses ``format: "json"`` in the request body
     to enforce structured JSON output from the model.
 
-    ``minimax-m3`` is the recommended default model (vision-capable,
+    ``gemma4:31b`` is the recommended default model (vision-capable,
     popular on Ollama Cloud).
 
     API-key pooling: the provider holds a :class:`KeyPool` (resolved from
@@ -601,7 +601,7 @@ def get_compliance_provider() -> ComplianceDetectionProvider | None:
                 name,
             )
             return None
-        model = settings.COMPLIANCE_AI_MODEL or "minimax-m3"
+        model = settings.COMPLIANCE_AI_MODEL or "gemma4:31b"
         return _OllamaComplianceProvider(KeyPool(pool), model)
     if not settings.COMPLIANCE_AI_API_KEY:
         logger.warning(

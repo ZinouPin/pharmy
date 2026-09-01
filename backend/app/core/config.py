@@ -218,7 +218,7 @@ class Settings(BaseSettings):
     # non-empty; the startup validator will refuse to boot otherwise.
     AI_API_KEY: str = ""
     # Model id forwarded to the provider. Empty falls back to:
-    #   ollama     -> "minimax-m3"
+    #   ollama     -> "gemma4:31b"
     #   gemini     -> "gemini-flash-latest"
     #   openrouter -> "google/gemini-2.0-flash-001"
     #   nvidia     -> "minimaxai/minimax-m3"
@@ -260,7 +260,7 @@ class Settings(BaseSettings):
     # API key for the configured compliance provider.
     COMPLIANCE_AI_API_KEY: str = ""
     # Model id forwarded to the provider. Default per provider:
-    #   ollama     -> "minimax-m3"
+    #   ollama     -> "gemma4:31b"
     #   gemini     -> "gemini-flash-latest"
     #   openrouter -> "google/gemini-2.0-flash-001"
     #   nvidia     -> "minimaxai/minimax-m3"

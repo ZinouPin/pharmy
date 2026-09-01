@@ -193,7 +193,7 @@ class _OllamaProvider:
     NOT the OpenAI chat-completions shape. The request body is::
 
         {
-            "model": "minimax-m3",
+            "model": "gemma4:31b",
             "messages": [
                 {
                     "role": "user",
@@ -212,7 +212,7 @@ class _OllamaProvider:
     NOT as ``image_url`` data URLs in the content blocks (unlike the OpenAI-
     compatible providers).
 
-    ``minimax-m3`` is the recommended default model — it is vision-capable,
+    ``gemma4:31b`` is the recommended default model — it is vision-capable,
     popular on Ollama Cloud, and parallels the model previously used with
     NVIDIA NIM.
 
@@ -776,7 +776,7 @@ def get_provider() -> MedicationValidationProvider | None:
     if not name:
         return None
     if name == "ollama":
-        # ``minimax-m3`` is a vision-capable cloud model on Ollama Cloud
+        # ``gemma4:31b`` is a vision-capable cloud model on Ollama Cloud
         # (https://ollama.com). Ollama is the canonical default for this
         # validation step: native /api/chat, Bearer auth, generous free
         # tier for cloud model inference. The per-message ``images`` array
@@ -794,7 +794,7 @@ def get_provider() -> MedicationValidationProvider | None:
                 name,
             )
             return None
-        model = settings.AI_MODEL or "minimax-m3"
+        model = settings.AI_MODEL or "gemma4:31b"
         return _OllamaProvider(KeyPool(pool), model)
     if not settings.AI_API_KEY:
         logger.warning(
