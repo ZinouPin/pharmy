@@ -156,19 +156,18 @@ def _contains_prohibited(norm: str) -> bool:
     """Check if normalized string contains any prohibited DCI as a word/phrase.
 
     Applied to ALL 16 DCIs (plus aliases) so the AI cannot evade by
-    returning a single word of a multi-word DCI (e.g. "clorazepate" for
-    "clorazepate dipotassique") or a dosage-suffixed form
-    ("bromazepam 6 mg"). Uses word boundaries to avoid false positives.
+    returning a dosage-suffixed form ("bromazepam 6 mg"). Uses word
+    boundaries to avoid false positives. For the single multi-word DCI
+    "clorazepate dipotassique" (and its alias "clorazepate dipotassium"),
+    only the full phrase or the base word "clorazepate" is considered
+    prohibited — the salt "dipotassique"/"dipotassium" alone must NOT block
+    per product requirement.
     """
-    # Tokenize norm into words for word-level checks
     norm_words = set(re.findall(r"[a-z0-9]+", norm))
-    # Also keep stripped variants of norm words for trailing e/a tolerance
     norm_words_stripped = { _strip_trailing_e_a(w) for w in norm_words }
     padded = f" {norm} "
     for prohibited in _ALL_PROHIBITED:
         if prohibited in norm:
-            # Direct phrase substring — covers "clorazepate dipotassique" in
-            # "clorazepate dipotassique 10 mg"
             if " " in prohibited:
                 return True
             else:
@@ -176,25 +175,20 @@ def _contains_prohibited(norm: str) -> bool:
                     return True
                 if re.search(rf"\b{re.escape(prohibited)}\b", norm):
                     return True
-        # Word-level for multi-word DCIs: if any word of the prohibited
-        # appears as a word in the AI output, consider it a match.
-        # e.g. prohibited "clorazepate dipotassique" -> words ["clorazepate",
-        # "dipotassique"]; AI returns "clorazepate 50mg" -> contains "clorazepate"
+        # For multi-word, also allow the base word alone (clorazepate) but
+        # NOT the salt alone (dipotassique/dipotassium).
         if " " in prohibited:
-            for w in prohibited.split():
-                w_stripped = _strip_trailing_e_a(w)
-                if w in norm_words or w_stripped in norm_words or w_stripped in norm_words_stripped:
-                    return True
-                # Also handle dipotassique/dipotassium variant via stripped
-                if re.search(rf"\b{re.escape(w)}\b", norm) or re.search(rf"\b{re.escape(w_stripped)}\b", norm):
-                    return True
+            base = prohibited.split()[0]
+            base_stripped = _strip_trailing_e_a(base)
+            if base in norm_words or base_stripped in norm_words or base_stripped in norm_words_stripped:
+                return True
+            if re.search(rf"\b{re.escape(base)}\b", norm) or re.search(rf"\b{re.escape(base_stripped)}\b", norm):
+                return True
         else:
-            # Single-word: also check stripped variant (pregabaline vs pregabalin)
             p_stripped = _strip_trailing_e_a(prohibited)
             if p_stripped in norm_words or p_stripped in norm_words_stripped:
                 return True
             if re.search(rf"\b{re.escape(prohibited)}\b", norm) or re.search(rf"\b{re.escape(p_stripped)}\b", norm):
-                # Already handled above for single-word, but keep for alias tolerance
                 if prohibited in norm or p_stripped in norm:
                     return True
     return False
