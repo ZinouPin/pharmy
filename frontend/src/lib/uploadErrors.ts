@@ -79,14 +79,14 @@ export function mapUploadError(
     case 415:
       return copy.unsupported;
     case 422:
-      // The create-request flow uses 422 for two distinct outcomes:
+      // The create-request flow uses 422 for several distinct outcomes:
       //  (a) medication AI validation rejected the image (server returns
-      //      a friendly "doesn't look like a medication" detail), or
-      //  (b) the patient request schema failed (e.g. wilaya missing,
+      //      a friendly "doesn't look like a medication" detail),
+      //  (b) medication prohibited DCI (server returns "not accepted"),
+      //  (c) the patient request schema failed (e.g. wilaya missing,
       //      invalid prescription_mode) — the server's `message` is the
       //      safe-to-show field error.
-      // We can disambiguate by `message`: the AI rejection starts with
-      // "The image you uploaded doesn't look like a medication product."
+      // We can disambiguate by `message`.
       if (
         context === "create-request" &&
         typeof message === "string" &&
@@ -95,6 +95,16 @@ export function mapUploadError(
         return {
           title: "Photo not recognized",
           body: "Please upload a clear photo of a medication box, bottle, package, or blister pack.",
+        };
+      }
+      if (
+        context === "create-request" &&
+        typeof message === "string" &&
+        message.toLowerCase().includes("not accepted")
+      ) {
+        return {
+          title: "Medication not accepted",
+          body: "This medication is not accepted by Pharmy, so the request cannot be submitted.",
         };
       }
       return { title: message || copy.generic };

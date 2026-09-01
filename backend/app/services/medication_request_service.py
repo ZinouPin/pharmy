@@ -919,6 +919,70 @@ class MedicationRequestService:
                     "box, bottle, package, or blister pack."
                 ),
             )
+        # --- Prohibited DCI check (Medication mode ONLY) ----------------
+        # Flow: AI detects box name -> resolves DCI -> normalize -> compare
+        # against prohibited list. The DCI is authoritative, not the brand
+        # name. This runs only after the YES/NO validation passed, so
+        # non-medication images are already rejected with the friendlier
+        # message above. A second AI call extracts the DCI; if the DCI
+        # matches the prohibited list, the request is rejected with a
+        # distinct 422 message that the frontend surfaces as
+        # "not accepted".
+        self._check_prohibited_dci(image_path, provider)
+
+    def _check_prohibited_dci(self, image_path: str, provider) -> None:
+        """Check the medication's DCI against the prohibited list.
+
+        Uses the same provider that passed the YES/NO validation to ask
+        for the DCI. If the DCI is prohibited, the file is cleaned up
+        and a 422 is raised with the business-rule message. If the AI
+        cannot determine the DCI (UNKNOWN/empty) the request is allowed
+        through — fail-open for unknown, consistent with the off-mode.
+
+        Provider errors (timeout, transport) are surfaced as 503, same
+        as the validation step, and the file is cleaned up.
+        """
+        # Acquire semaphore for the second AI call as well, to keep the
+        # concurrency cap accurate across both validation and DCI steps.
+        acquired = _AI_SEMAPHORE.acquire(timeout=settings.AI_TIMEOUT_SECONDS)
+        if not acquired:
+            logger.warning(
+                "AI validation concurrency limit reached during DCI check; "
+                "all %d slots are busy.",
+                settings.AI_CONCURRENCY_LIMIT or "unlimited",
+            )
+            self._safe_unlink_relative(image_path)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=(
+                    "We couldn't verify your medication photo right now. "
+                    "Please try again in a moment."
+                ),
+            )
+        try:
+            dci_raw = provider.detect_dci(image_path)
+        except MedicationValidationError as exc:
+            self._safe_unlink_relative(image_path)
+            logger.warning("Medication DCI detection failed: %s", exc)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=(
+                    "We couldn't verify your medication photo right now. "
+                    "Please try again in a moment."
+                ),
+            ) from exc
+        finally:
+            _AI_SEMAPHORE.release()
+        # Normalize and check against the prohibited set. The
+        # prohibited_dcis module is the single source of truth.
+        from app.core.prohibited_dcis import is_prohibited_dci
+
+        if is_prohibited_dci(dci_raw):
+            self._safe_unlink_relative(image_path)
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="This medication is not accepted by Pharmy, so the request cannot be submitted.",
+            )
 
     def _run_compliance_check(
         self, image_path: str

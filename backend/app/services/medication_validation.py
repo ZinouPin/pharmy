@@ -77,6 +77,16 @@ class MedicationValidationProvider(Protocol):
         """
         ...
 
+    def detect_dci(self, image_path: str) -> str:
+        """Return the DCI (active ingredient) for the medication in the image.
+
+        Returns a raw string (possibly "UNKNOWN" or empty) — the caller
+        normalizes and checks against the prohibited list. Implementations
+        MUST raise :class:`MedicationValidationError` on transport/timeout
+        errors, same as :meth:`validate`.
+        """
+        ...
+
 
 # --- provider implementations -------------------------------------------
 
@@ -86,6 +96,51 @@ class MedicationValidationProvider(Protocol):
 # that lists the accepted pharmacy-stock categories. Empty categories
 # falls back to the original "medication only" wording.
 _PROMPT_CACHE: str | None = None
+_DCI_PROMPT_CACHE: str | None = None
+
+
+def _build_dci_prompt() -> str:
+    """Build the AI prompt for DCI extraction.
+
+    The prompt asks the model to return ONLY the DCI (active ingredient)
+    in lowercase, or UNKNOWN if not determinable. This is cached separately
+    from the YES/NO validation prompt.
+    """
+    global _DCI_PROMPT_CACHE
+    if _DCI_PROMPT_CACHE is not None:
+        return _DCI_PROMPT_CACHE
+    prompt = (
+        "You are a pharmacy expert. Look at the medication box in this image. "
+        "What is its active ingredient's DCI (Denomination Commune Internationale / "
+        "International Nonproprietary Name)? "
+        "Return ONLY the DCI name in lowercase (e.g., 'diazepam' or 'clorazepate dipotassique'). "
+        "If you cannot determine the DCI or the image is not a medication, return 'UNKNOWN'. "
+        "Do not return brand or commercial names, only the DCI. No other text."
+    )
+    _DCI_PROMPT_CACHE = prompt
+    return prompt
+
+
+def _parse_dci(text: str) -> str:
+    """Extract a normalized DCI string from the AI's raw response.
+
+    Takes the first non-empty line, strips surrounding quotes/punctuation,
+    lowercases via the caller. Returns empty string if the response is
+    UNKNOWN or cannot be parsed.
+    """
+    if not text:
+        return ""
+    # Take first non-empty line
+    for raw_line in text.splitlines():
+        line = raw_line.strip().strip('"\'`').strip()
+        if not line:
+            continue
+        # Remove trailing punctuation like period
+        line = line.strip().rstrip(".,!?;:")
+        if line.lower() == "unknown":
+            return ""
+        return line
+    return ""
 
 
 def _build_prompt() -> str:
@@ -212,6 +267,68 @@ class _OllamaProvider:
             ) from exc
         return _parse_yes_no(str(text))
 
+    def detect_dci(self, image_path: str) -> str:
+        api_key = self._key_pool.next_key()
+        body = self._build_dci_body(image_path)
+        try:
+            resp = httpx.post(
+                self._ENDPOINT,
+                json=body,
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                timeout=settings.AI_TIMEOUT_SECONDS,
+            )
+        except httpx.TimeoutException as exc:
+            raise MedicationValidationError(
+                f"{self._DISPLAY_NAME} request timed out."
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise MedicationValidationError(
+                f"{self._DISPLAY_NAME} transport error."
+            ) from exc
+        if resp.status_code != 200:
+            raise MedicationValidationError(
+                f"{self._DISPLAY_NAME} returned status {resp.status_code}."
+            )
+        try:
+            parsed = json.loads(resp.text)
+        except json.JSONDecodeError as exc:
+            raise MedicationValidationError(
+                f"{self._DISPLAY_NAME} returned non-JSON."
+            ) from exc
+        try:
+            text = parsed["message"]["content"]
+        except (KeyError, TypeError) as exc:
+            raise MedicationValidationError(
+                f"{self._DISPLAY_NAME} response missing expected fields."
+            ) from exc
+        return _parse_dci(str(text))
+
+    def _build_dci_body(self, image_path: str) -> dict:
+        from app.core.storage import get_storage
+
+        storage = get_storage()
+        if not storage.exists(image_path):
+            raise MedicationValidationError("Stored image no longer exists.")
+        abs_path = storage.absolute_path(image_path)
+        if abs_path is None:
+            raise MedicationValidationError("Provider requires local storage.")
+        data = Path(abs_path).read_bytes()
+        b64 = base64.b64encode(data).decode("ascii")
+        return {
+            "model": self._model,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": _build_dci_prompt(),
+                    "images": [b64],
+                }
+            ],
+            "stream": False,
+        }
+
     def _build_body(self, image_path: str) -> dict:
         from app.core.storage import get_storage  # local import: avoids cycle
 
@@ -283,6 +400,56 @@ class _GeminiProvider:
                 f"Gemini returned status {resp.status_code}."
             )
         return _parse_yes_no(_extract_interaction_text(resp.text))
+
+    def detect_dci(self, image_path: str) -> str:
+        body = self._build_dci_body(image_path)
+        try:
+            resp = httpx.post(
+                self._ENDPOINT,
+                json=body,
+                headers={
+                    "X-goog-api-key": self._api_key,
+                    "Content-Type": "application/json",
+                },
+                timeout=settings.AI_TIMEOUT_SECONDS,
+            )
+        except httpx.TimeoutException as exc:
+            raise MedicationValidationError("Gemini request timed out.") from exc
+        except httpx.HTTPError as exc:
+            raise MedicationValidationError("Gemini transport error.") from exc
+        if resp.status_code != 200:
+            raise MedicationValidationError(
+                f"Gemini returned status {resp.status_code}."
+            )
+        return _parse_dci(_extract_interaction_text(resp.text))
+
+    def _build_dci_body(self, image_path: str) -> dict:
+        from app.core.storage import get_storage
+
+        storage = get_storage()
+        if not storage.exists(image_path):
+            raise MedicationValidationError("Stored image no longer exists.")
+        abs_path = storage.absolute_path(image_path)
+        if abs_path is None:
+            raise MedicationValidationError("Provider requires local storage.")
+        data = Path(abs_path).read_bytes()
+        b64 = base64.b64encode(data).decode("ascii")
+        model_ref = (
+            self._model
+            if self._model.startswith("models/")
+            else f"models/{self._model}"
+        )
+        return {
+            "model": model_ref,
+            "input": [
+                {"type": "text", "text": _build_dci_prompt()},
+                {
+                    "type": "image",
+                    "data": b64,
+                    "mime_type": _guess_mime(image_path),
+                },
+            ],
+        }
 
     def _build_body(self, image_path: str) -> dict:
         from app.core.storage import get_storage  # local import: avoids cycle
@@ -378,6 +545,69 @@ class _OpenAICompatibleProvider:
                 f"{self._DISPLAY_NAME} response missing expected fields."
             ) from exc
         return _parse_yes_no(str(text))
+
+    def detect_dci(self, image_path: str) -> str:
+        body = self._build_dci_body(image_path)
+        try:
+            resp = httpx.post(
+                self._ENDPOINT,
+                headers={
+                    "Authorization": f"Bearer {self._api_key}",
+                    "Content-Type": "application/json",
+                },
+                json=body,
+                timeout=settings.AI_TIMEOUT_SECONDS,
+            )
+        except httpx.TimeoutException as exc:
+            raise MedicationValidationError(
+                f"{self._DISPLAY_NAME} request timed out."
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise MedicationValidationError(
+                f"{self._DISPLAY_NAME} transport error."
+            ) from exc
+        if resp.status_code != 200:
+            raise MedicationValidationError(
+                f"{self._DISPLAY_NAME} returned status {resp.status_code}."
+            )
+        try:
+            parsed = json.loads(resp.text)
+        except json.JSONDecodeError as exc:
+            raise MedicationValidationError(
+                f"{self._DISPLAY_NAME} returned non-JSON."
+            ) from exc
+        try:
+            text = parsed["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError) as exc:
+            raise MedicationValidationError(
+                f"{self._DISPLAY_NAME} response missing expected fields."
+            ) from exc
+        return _parse_dci(str(text))
+
+    def _build_dci_body(self, image_path: str) -> dict:
+        from app.core.storage import get_storage
+
+        storage = get_storage()
+        if not storage.exists(image_path):
+            raise MedicationValidationError("Stored image no longer exists.")
+        abs_path = storage.absolute_path(image_path)
+        if abs_path is None:
+            raise MedicationValidationError("Provider requires local storage.")
+        data = Path(abs_path).read_bytes()
+        b64 = base64.b64encode(data).decode("ascii")
+        data_url = f"data:{_guess_mime(image_path)};base64,{b64}"
+        return {
+            "model": self._model,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": _build_dci_prompt()},
+                        {"type": "image_url", "image_url": {"url": data_url}},
+                    ],
+                }
+            ],
+        }
 
     def _build_body(self, image_path: str) -> dict:
         from app.core.storage import get_storage  # local import: avoids cycle
