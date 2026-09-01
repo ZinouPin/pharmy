@@ -32,6 +32,7 @@ from app.routers import (
     analytics,
     auth,
     dashboard,
+    exchange,
     maintenance,
     medication_requests,
     meta,
@@ -394,6 +395,7 @@ app.include_router(auth.router)
 app.include_router(medication_requests.router)
 app.include_router(pharmacy_responses.router)
 app.include_router(my_requests.router)
+app.include_router(exchange.router)
 app.include_router(admin.router)
 app.include_router(admin_manual_reviews.router)
 app.include_router(admin_compliance_reviews.router)

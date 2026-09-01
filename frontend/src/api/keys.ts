@@ -96,6 +96,14 @@ export const keys = {
     unreadCount: () => ["notifications", "unread-count"] as const,
   },
 
+  exchange: {
+    all: ["exchange"] as const,
+    marketplace: (params: Record<string,any>) => ["exchange","marketplace", params] as const,
+    my: (params: Record<string,any>) => ["exchange","my", params] as const,
+    detail: (id:string) => ["exchange","detail", id] as const,
+    offers: (id:string) => ["exchange","offers", id] as const,
+  },
+
   /* admin */
   admin: {
     dashboard: () => ["admin", "dashboard"] as const,

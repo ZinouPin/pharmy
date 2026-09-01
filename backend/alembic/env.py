@@ -17,6 +17,7 @@ from app.models import notification  # noqa: F401
 from app.models import audit_log  # noqa: F401
 from app.models import login_attempt  # noqa: F401
 from app.models import system_settings  # noqa: F401
+from app.models import exchange  # noqa: F401
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

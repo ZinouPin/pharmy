@@ -126,6 +126,18 @@ def _expire_compliance_reviews_job() -> None:
     _run_with_metrics("expire_compliance_reviews", _expire_compliance_reviews_impl)
 
 
+def _expire_exchanges_impl(db) -> None:
+    from app.services.exchange_service import ExchangeService
+
+    count = ExchangeService(db).expire_sweep()
+    if count:
+        logger.info("scheduler: expired %d exchanges", count)
+
+
+def _expire_exchanges_job() -> None:
+    _run_with_metrics("expire_exchanges", _expire_exchanges_impl)
+
+
 def start_scheduler() -> BackgroundScheduler | None:
     """Start the background scheduler if either job is enabled.
 
@@ -145,7 +157,7 @@ def start_scheduler() -> BackgroundScheduler | None:
         not manual_review_interval or manual_review_interval <= 0
     ) and (
         not compliance_review_interval or compliance_review_interval <= 0
-    ):
+    ) and not (expire_interval and expire_interval > 0):
         logger.info("scheduler: disabled (all intervals <=0)")
         _current_scheduler = None
         return None
@@ -181,6 +193,17 @@ def start_scheduler() -> BackgroundScheduler | None:
             _expire_compliance_reviews_job,
             trigger=IntervalTrigger(seconds=compliance_review_interval),
             id="expire_compliance_reviews",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=300,
+        )
+        jobs += 1
+    if expire_interval and expire_interval > 0:
+        scheduler.add_job(
+            _expire_exchanges_job,
+            trigger=IntervalTrigger(seconds=expire_interval),
+            id="expire_exchanges",
             replace_existing=True,
             max_instances=1,
             coalesce=True,

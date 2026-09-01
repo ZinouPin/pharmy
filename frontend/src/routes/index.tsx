@@ -104,6 +104,12 @@ const PharmacistResponsesPage = lazy(() =>
 const PharmacistAnalyticsPage = lazy(() =>
   import("@/pages/pharmacist/analytics").then((m) => ({ default: m.PharmacistAnalyticsPage })),
 );
+const PharmacistExchangePage = lazy(() =>
+  import("@/pages/pharmacist/exchange").then((m) => ({ default: m.PharmacistExchangePage })),
+);
+const PharmacistExchangeDetailPage = lazy(() =>
+  import("@/pages/pharmacist/exchange-detail").then((m) => ({ default: m.PharmacistExchangeDetailPage })),
+);
 
 // Admin — Phase P2: each page lazy-imported individually so each admin route
 // loads ONLY its own chunk, not the 14-page admin barrel.
@@ -380,6 +386,22 @@ const routes: RouteObject[] = [
             element: (
               <RouteSuspense>
                 <PharmacistAnalyticsPage />
+              </RouteSuspense>
+            ),
+          },
+          {
+            path: "exchange",
+            element: (
+              <RouteSuspense>
+                <PharmacistExchangePage />
+              </RouteSuspense>
+            ),
+          },
+          {
+            path: "exchange/:id",
+            element: (
+              <RouteSuspense>
+                <PharmacistExchangeDetailPage />
               </RouteSuspense>
             ),
           },

@@ -17,6 +17,7 @@ import { admin } from "./admin";
 import { pharmacist } from "./pharmacist";
 import { patient } from "./patient";
 import { legal } from "./legal";
+import { exchange } from "./exchange";
 
 export const dictionary = {
   common,
@@ -37,5 +38,6 @@ export const dictionary = {
   admin,
   pharmacist,
   patient,
+  exchange,
   legal,
 } as const;

@@ -104,6 +104,7 @@ export type NavLabelKey =
   | "nav.feed"
   | "nav.responses"
   | "nav.analytics"
+  | "nav.exchange"
   | "nav.profile"
   | "nav.settings"
   | "nav.approvals"
@@ -152,6 +153,7 @@ export const ROLE_NAV: Record<UserRole, NavItem[]> = {
   pharmacist: [
     { labelKey: "nav.feed", to: "/pharmacist/feed", icon: "feed" },
     { labelKey: "nav.responses", to: "/pharmacist/responses", icon: "check-check" },
+    { labelKey: "nav.exchange", to: "/pharmacist/exchange", icon: "building" },
     { labelKey: "nav.analytics", to: "/pharmacist/analytics", icon: "bar-chart" },
     { labelKey: "nav.profile", to: "/pharmacist/profile", icon: "settings" },
   ],

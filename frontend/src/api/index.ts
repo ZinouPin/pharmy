@@ -31,6 +31,7 @@ export type {
   AdminEventFilters,
   TopPharmaciesFilters,
 } from "@/api/adminOperations";
+export { exchangeApi } from "@/api/exchange";
 export { fetchBlobUrl, looksLikeImage } from "@/api/media";
 export { uploadFile } from "@/api/upload";
 export type {
