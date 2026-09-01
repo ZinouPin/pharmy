@@ -71,6 +71,24 @@ def normalize_dci(dci: str) -> str:
 # Normalized authoritative set — single source of truth.
 PROHIBITED_DCIS: frozenset[str] = frozenset(normalize_dci(x) for x in _RAW_PROHIBITED_DCIS)
 
+# Language variants that the AI may return instead of the French DCI
+# (Lyrica boxes show Pregabalin/PREGABALINA, not pregabaline). These are
+# not added to _RAW_PROHIBITED_DCIS (which must stay exactly 16 per spec)
+# but are treated as prohibited via alias check in is_prohibited_dci.
+_PROHIBITED_ALIASES: frozenset[str] = frozenset(
+    normalize_dci(x)
+    for x in [
+        "pregabalin",  # English INN for pregabaline (Lyrica EN box)
+        "pregabalina",  # Spanish (Lyrica ES box: PREGABALINA)
+        "trihexyphenidyl",  # English for trihexyphenidyle
+        "clorazepate dipotassium",  # English for clorazepate dipotassique
+    ]
+)
+
+# Combined set for internal checks (includes aliases), but PROHIBITED_DCIS
+# remains exactly 16 per spec for external / test assertions.
+_ALL_PROHIBITED: frozenset[str] = PROHIBITED_DCIS | _PROHIBITED_ALIASES
+
 # Also expose a set of normalized strings for direct use in tests/docs.
 # This is the same as PROHIBITED_DCIS, kept for explicit re-export.
 __all__ = ["PROHIBITED_DCIS", "normalize_dci", "is_prohibited_dci"]
@@ -102,7 +120,7 @@ def is_prohibited_dci(dci: str) -> bool:
     norm = normalize_dci(dci)
     if not norm or norm == "unknown":
         return False
-    if norm in PROHIBITED_DCIS:
+    if norm in _ALL_PROHIBITED:
         return True
     # Handle combination products: split on common separators and check
     # each DCI component individually. We split on comma, slash, plus,
@@ -110,7 +128,7 @@ def is_prohibited_dci(dci: str) -> bool:
     for sep in [",", "/", "+", ";", "|"]:
         if sep in norm:
             parts = [normalize_dci(p) for p in norm.split(sep)]
-            if any(p in PROHIBITED_DCIS for p in parts):
+            if any(p in _ALL_PROHIBITED for p in parts):
                 return True
             # Also check each part via substring (for dosage inside part)
             if any(_contains_prohibited(p) for p in parts):
@@ -128,7 +146,7 @@ def _contains_prohibited(norm: str) -> bool:
     # Pad with spaces to enforce word boundaries for single-word DCIs,
     # and direct substring for multi-word DCIs (which already contain space).
     padded = f" {norm} "
-    for prohibited in PROHIBITED_DCIS:
+    for prohibited in _ALL_PROHIBITED:
         if prohibited in norm:
             # For single-word, ensure word boundary to avoid false positive
             # like "diazepam" inside "diazepamum" (unlikely but safe).
