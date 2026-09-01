@@ -975,7 +975,14 @@ class MedicationRequestService:
             _AI_SEMAPHORE.release()
         # Normalize and check against the prohibited set. The
         # prohibited_dcis module is the single source of truth.
-        from app.core.prohibited_dcis import is_prohibited_dci
+        from app.core.prohibited_dcis import is_prohibited_dci, normalize_dci
+
+        logger.info(
+            "Medication DCI detected: raw=%r normalized=%r prohibited=%s",
+            dci_raw,
+            normalize_dci(dci_raw) if dci_raw else "",
+            is_prohibited_dci(dci_raw),
+        )
 
         if is_prohibited_dci(dci_raw):
             self._safe_unlink_relative(image_path)

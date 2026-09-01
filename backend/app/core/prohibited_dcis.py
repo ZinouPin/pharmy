@@ -10,6 +10,7 @@ Prescription mode is NEVER affected by this list.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 # Raw list as specified in the product requirement — 16 entries, lowercased
 # for readability but normalized at import time for comparison.
@@ -35,27 +36,36 @@ _RAW_PROHIBITED_DCIS: list[str] = [
 _WHITESPACE_RE = re.compile(r"\s+")
 
 
+def _strip_accents(s: str) -> str:
+    """Strip combining diacritics (é → e, è → e) for accent-insensitive compare."""
+    return "".join(
+        c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn"
+    )
+
+
 def normalize_dci(dci: str) -> str:
     """Normalize a DCI string for comparison.
 
     - Strip leading/trailing whitespace
     - Lowercase (case-insensitive per requirement)
+    - Strip accents (bromazépam → bromazepam) — boxes often print with accents
     - Collapse internal whitespace to single space
-    - No aggressive fuzzy matching (e.g., no accent stripping, no substring)
+    - Remove surrounding punctuation but keep internal hyphens/spaces
 
     Examples:
         " Diazepam " -> "diazepam"
         "DIAZEPAM" -> "diazepam"
         "clorazepate   dipotassique " -> "clorazepate dipotassique"
+        "Bromazépam 6 mg" -> "bromazepam 6 mg"
     """
     if not isinstance(dci, str):
         return ""
-    # Strip and lower, then collapse whitespace. Keep only a-z, spaces, and
-    # hyphens? But we keep as-is for exact match — the prohibited list uses
-    # only a-z and spaces, so normalization is minimal.
     s = dci.strip().lower()
+    s = _strip_accents(s)
     s = _WHITESPACE_RE.sub(" ", s)
-    return s
+    # Strip surrounding punctuation/brackets but keep internal content
+    s = s.strip(" \"'`()[]{}.,!?;:")
+    return s.strip()
 
 
 # Normalized authoritative set — single source of truth.
@@ -69,20 +79,26 @@ __all__ = ["PROHIBITED_DCIS", "normalize_dci", "is_prohibited_dci"]
 def is_prohibited_dci(dci: str) -> bool:
     """Return True iff the normalized DCI is in the prohibited set.
 
-    Handles comma/slash/plus separated multi-DCI strings by checking each
-    component. If any component matches a prohibited DCI, the whole
-    medication is considered prohibited (fail-closed for combination products).
+    Handles:
+    - Exact match after normalization
+    - Comma/slash/plus separated multi-DCI strings
+    - Substring with dosage/form: "bromazepam 6 mg" contains "bromazepam"
+      (the AI often returns "bromazepam 6 mg" as printed on the box)
+    - Accent-insensitive via normalize_dci
+
+    If any component matches a prohibited DCI, the whole medication is
+    considered prohibited (fail-closed for combination products).
 
     - "diazepam" -> True
     - " Diazepam " -> True (normalization)
     - "paracetamol, diazepam" -> True (one component matches)
+    - "bromazepam 6 mg" -> True (contains prohibited as word)
+    - "Bromazépam" -> True (accent stripped)
     - "paracetamol" -> False
     - "UNKNOWN" or "" -> False
     """
     if not dci or not isinstance(dci, str):
         return False
-    # Quick exact check first (covers most single-DCI cases and the
-    # already-normalized path without splitting).
     norm = normalize_dci(dci)
     if not norm or norm == "unknown":
         return False
@@ -90,10 +106,47 @@ def is_prohibited_dci(dci: str) -> bool:
         return True
     # Handle combination products: split on common separators and check
     # each DCI component individually. We split on comma, slash, plus,
-    # semicolon, and pipe. We do NOT do substring matching.
+    # semicolon, and pipe.
     for sep in [",", "/", "+", ";", "|"]:
         if sep in norm:
             parts = [normalize_dci(p) for p in norm.split(sep)]
             if any(p in PROHIBITED_DCIS for p in parts):
                 return True
+            # Also check each part via substring (for dosage inside part)
+            if any(_contains_prohibited(p) for p in parts):
+                return True
+    # Substring word-boundary check: does the returned string contain any
+    # prohibited DCI as a standalone word/phrase? Handles "bromazepam 6 mg"
+    # or "Kietyl (bromazepam)".
+    if _contains_prohibited(norm):
+        return True
+    return False
+
+
+def _contains_prohibited(norm: str) -> bool:
+    """Check if normalized string contains any prohibited DCI as a word/phrase."""
+    # Pad with spaces to enforce word boundaries for single-word DCIs,
+    # and direct substring for multi-word DCIs (which already contain space).
+    padded = f" {norm} "
+    for prohibited in PROHIBITED_DCIS:
+        if prohibited in norm:
+            # For single-word, ensure word boundary to avoid false positive
+            # like "diazepam" inside "diazepamum" (unlikely but safe).
+            # For multi-word, direct substring is sufficient (contains space).
+            if " " in prohibited:
+                if prohibited in norm:
+                    return True
+            else:
+                # Single word: check with word boundaries using regex or padded
+                # We use padded check to avoid regex overhead per call.
+                if f" {prohibited} " in padded or norm == prohibited or norm.startswith(prohibited + " ") or norm.endswith(" " + prohibited):
+                    return True
+                # Also handle punctuation boundaries: "bromazepam," or "(bromazepam)"
+                # The padded string already covers spaces, but we also check
+                # if prohibited appears with non-alphanumeric boundaries by
+                # simple in-string check as fallback for "bromazepam, 6mg"
+                if prohibited in norm:
+                    # Use regex word boundary for safety
+                    if re.search(rf"\b{re.escape(prohibited)}\b", norm):
+                        return True
     return False
