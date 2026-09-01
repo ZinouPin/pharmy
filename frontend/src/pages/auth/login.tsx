@@ -65,7 +65,6 @@ export function LoginPage() {
   const onSubmit = async (values: FormValues) => {
     try {
       const user = await login(values.phone, values.password);
-      toast.success(t("auth.register.success"));
       navigate(from ?? ROLE_HOME[user.role], { replace: true });
     } catch (err) {
       if (err instanceof LoginError) {

@@ -40,9 +40,11 @@ COPY . .
 ARG VITE_API_URL=/api
 ARG VITE_SENTRY_DSN=""
 ARG VITE_SENTRY_ENVIRONMENT=production
+ARG VITE_PRESCRIPTION_ENABLED=true
 ENV VITE_API_URL=${VITE_API_URL} \
     VITE_SENTRY_DSN=${VITE_SENTRY_DSN} \
-    VITE_SENTRY_ENVIRONMENT=${VITE_SENTRY_ENVIRONMENT}
+    VITE_SENTRY_ENVIRONMENT=${VITE_SENTRY_ENVIRONMENT} \
+    VITE_PRESCRIPTION_ENABLED=${VITE_PRESCRIPTION_ENABLED}
 
 # `npm run build` runs `tsc -b && vite build`. A failure here is non-zero and
 # fails the image build — there is no "degraded" production image.

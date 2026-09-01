@@ -274,6 +274,7 @@ services:
         VITE_API_URL: ${VITE_API_URL:-/api}
         VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
         VITE_SENTRY_ENVIRONMENT: ${VITE_SENTRY_ENVIRONMENT:-production}
+        VITE_PRESCRIPTION_ENABLED: ${VITE_PRESCRIPTION_ENABLED:-true}
     <<: *default-restart
     # Phase F9 Part 6: read-only rootfs prevents tampering at runtime;
     # tmpfs provides the few writable dirs nginx needs.

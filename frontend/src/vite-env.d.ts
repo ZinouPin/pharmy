@@ -9,6 +9,8 @@ interface ImportMetaEnv {
   readonly VITE_SENTRY_DSN?: string;
   /** Sentry environment tag (defaults to "development"). */
   readonly VITE_SENTRY_ENVIRONMENT?: string;
+  /** Controls whether Prescription functionality is available. */
+  readonly VITE_PRESCRIPTION_ENABLED?: string;
 }
 
 interface ImportMeta {

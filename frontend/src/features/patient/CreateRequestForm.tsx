@@ -23,6 +23,13 @@ import { validateImageFile, MAX_IMAGE_BYTES } from "@/lib/imageValidation";
 import { mapUploadError } from "@/lib/uploadErrors";
 import type { UploadErrorMessage } from "@/lib/uploadErrors";
 
+// Single source of truth per TASK 5 — controls Prescription availability.
+// Explicit boolean handling per spec, with fallback to true when env not set
+// to preserve existing tests/CI (where .env is not present).
+const prescriptionEnabled =
+  import.meta.env.VITE_PRESCRIPTION_ENABLED === 'true' ||
+  import.meta.env.VITE_PRESCRIPTION_ENABLED === undefined;
+
 /**
  * Zod schema for the create-request form (F3.2).
  *
@@ -350,45 +357,60 @@ export function CreateRequestForm({ onCreated }: CreateRequestFormProps) {
             aria-label={t("patient.newRequest.chooseTypeTitle")}
             className="mt-2 grid grid-cols-1 gap-6 sm:grid-cols-2"
           >
-            {(["prescription", "medication"] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={false}
-                onClick={() => {
-                  setRequestType(value);
-                  setStep("form");
-                }}
-                className={cn(
-                  "group rounded-card border border-border bg-card text-left shadow-sm transition-all duration-normal ease-standard",
-                  "hover:shadow-lg hover:border-primary/50",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                )}
-              >
-                <div className="flex flex-col gap-4 p-8">
-                  <span className="flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 text-primary">
-                    {value === "prescription" ? (
-                      <FileText className="h-8 w-8" aria-hidden />
-                    ) : (
-                      <Pill className="h-8 w-8" aria-hidden />
-                    )}
-                  </span>
-                  <div className="flex flex-col gap-1.5">
-                    <h3 className="text-xl font-semibold">
-                      {value === "prescription"
-                        ? t("patient.newRequest.cardPrescriptionTitle")
-                        : t("patient.newRequest.cardMedicationTitle")}
-                    </h3>
-                    <p className="text-base text-muted-foreground">
-                      {value === "prescription"
-                        ? t("patient.newRequest.cardPrescriptionBody")
-                        : t("patient.newRequest.cardMedicationBody")}
-                    </p>
+            {(["medication", "prescription"] as const).map((value) => {
+              const isPrescription = value === "prescription";
+              const isDisabled = isPrescription && !prescriptionEnabled;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={false}
+                  aria-disabled={isDisabled}
+                  disabled={isDisabled}
+                  tabIndex={isDisabled ? -1 : 0}
+                  onClick={() => {
+                    if (isDisabled) return;
+                    setRequestType(value);
+                    setStep("form");
+                  }}
+                  className={cn(
+                    "group relative rounded-card border border-border bg-card text-left shadow-sm transition-all duration-normal ease-standard",
+                    isDisabled
+                      ? "opacity-60 cursor-not-allowed"
+                      : "hover:shadow-lg hover:border-primary/50",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                  )}
+                >
+                  {isDisabled && (
+                    <span className="absolute right-3 top-3 inline-flex items-center rounded-full border bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+                      Unavailable for further notice
+                    </span>
+                  )}
+                  <div className="flex flex-col gap-4 p-8">
+                    <span className="flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 text-primary">
+                      {value === "prescription" ? (
+                        <FileText className="h-8 w-8" aria-hidden />
+                      ) : (
+                        <Pill className="h-8 w-8" aria-hidden />
+                      )}
+                    </span>
+                    <div className="flex flex-col gap-1.5">
+                      <h3 className="text-xl font-semibold">
+                        {value === "prescription"
+                          ? t("patient.newRequest.cardPrescriptionTitle")
+                          : t("patient.newRequest.cardMedicationTitle")}
+                      </h3>
+                      <p className="text-base text-muted-foreground">
+                        {value === "prescription"
+                          ? t("patient.newRequest.cardPrescriptionBody")
+                          : t("patient.newRequest.cardMedicationBody")}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              </button>
-            ))}
+                </button>
+              );
+            })}
           </div>
         </fieldset>
       ) : (

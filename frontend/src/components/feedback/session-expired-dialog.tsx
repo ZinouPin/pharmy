@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { toast } from "sonner";
 import { Lock, Phone, ShieldAlert } from "lucide-react";
 
 import { sessionExpiry } from "@/auth/sessionExpiry";
@@ -69,7 +68,6 @@ export function SessionExpiredDialog() {
       const user = await login(values.phone, values.password);
       const { returnTo } = sessionExpiry.get();
       close();
-      toast.success(t("auth.register.success"));
       // Return the user to where they were — or their role home as a fallback.
       navigate(returnTo ?? ROLE_HOME[user.role], { replace: true });
     } catch (err) {
