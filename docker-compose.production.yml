@@ -241,6 +241,14 @@ services:
       COMPLIANCE_AI_API_KEY_4: ${COMPLIANCE_AI_API_KEY_4:-}
       COMPLIANCE_AI_API_KEY_5: ${COMPLIANCE_AI_API_KEY_5:-}
       COMPLIANCE_AI_MODEL: ${COMPLIANCE_AI_MODEL:-}
+      # --- Web Push background notifications (VAPID, RFC 8292) ---
+      # Empty (default) = Web Push disabled; the foreground SSE path keeps
+      # working. Generate once with `python scripts/generate_vapid_keys.py`
+      # (run from backend/) and set the two keys + contact below.
+      # The private key is server-side ONLY (never a VITE_ variable).
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@example.com}
     secrets:
       - postgres_password
       - redis_password

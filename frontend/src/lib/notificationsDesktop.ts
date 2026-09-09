@@ -7,8 +7,10 @@
  *  - Android Chrome / iOS Safari 16.4+ (installed PWA): a native banner with
  *    vibration while the tab is backgrounded.
  *
- * The tab must be alive for this to fire (SSE is open). Web Push (notifications
- * when the browser is fully closed) is deliberately out of scope.
+ * The tab must be alive for this to fire (SSE is open). Fully-background
+ * delivery (no open tab) is covered by Web Push: the backend POSTs to the
+ * browser push service, which wakes `public/sw.js` (`push` event) to show
+ * the native notification with the system sound.
  *
  * Design decisions:
  *  - The service-worker path (`registration.showNotification`) is used while

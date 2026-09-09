@@ -40,6 +40,7 @@ from app.routers import (
     notifications,
     pharmacy_responses,
     profile,
+    push,
 )
 from app.scheduler import start_scheduler, stop_scheduler
 from app.services.health_service import liveness, readiness
@@ -403,6 +404,7 @@ app.include_router(admin_operations.router)
 app.include_router(dashboard.router)
 app.include_router(analytics.router)
 app.include_router(notifications.router)
+app.include_router(push.router)
 app.include_router(maintenance.router)
 app.include_router(meta.router)
 app.include_router(profile.router)

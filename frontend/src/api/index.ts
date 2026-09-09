@@ -18,6 +18,7 @@ export type {
   PharmacistProfileUpdate,
 } from "@/api/profile";
 export { notificationsApi } from "@/api/notifications";
+export { pushApi } from "@/api/push";
 export { dashboardApi, analyticsApi } from "@/api/dashboard";
 export { adminApi } from "@/api/admin";
 export type { AdminUserFilters } from "@/api/admin";

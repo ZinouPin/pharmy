@@ -113,6 +113,22 @@ class Settings(BaseSettings):
     LOGIN_ATTEMPT_RETENTION_SECONDS: int = 30 * 24 * 3600  # 30 days
     # Purge read notifications older than this (seconds). 0 disables.
     NOTIFICATION_RETENTION_SECONDS: int = 90 * 24 * 3600  # 90 days
+
+    # --- Web Push (background notifications) ---
+    # VAPID keys for the Web Push protocol (RFC 8292 + RFC 8291 aes128gcm).
+    # Both keys are base64url-encoded (no padding):
+    #   VAPID_PUBLIC_KEY  — 65-byte uncompressed P-256 point (sent to browsers
+    #     as `applicationServerKey` and via GET /push/vapid-key).
+    #   VAPID_PRIVATE_KEY — 32-byte P-256 scalar (server-side ONLY, signs the
+    #     per-request VAPID JWT; never exposed to any client).
+    # Empty = Web Push disabled (push fan-out becomes a no-op; subscriptions
+    # endpoints return 503). Generate with:
+    #   python scripts/generate_vapid_keys.py
+    VAPID_PUBLIC_KEY: str = ""
+    VAPID_PRIVATE_KEY: str = ""
+    # Contact URL included in the VAPID JWT `sub` claim (RFC 8292 requires a
+    # URL or mailto: so a push service can contact the operator).
+    VAPID_SUBJECT: str = "mailto:admin@example.com"
     # Run the data-retention cleanup job every N seconds. 0 disables.
     SCHEDULER_CLEANUP_INTERVAL_SECONDS: int = 86400  # daily
     # --- Prescription image retention (Phase F9.2) ---

@@ -12,6 +12,7 @@ import { configureHttp, type HttpError } from "@/api/client";
 import { createQueryClient } from "@/lib/queryClient";
 import { useCrossTabInvalidator } from "@/lib/crossTab";
 import { useNotificationStream } from "@/hooks/useNotificationStream";
+import { useWebPushSubscription } from "@/hooks/useWebPushSubscription";
 import { InstallPromptBridge } from "@/components/pwa/InstallPrompt";
 import { NotificationPermissionGate } from "@/components/notifications/NotificationPermissionGate";
 import { TermsGate } from "@/components/legal/TermsGate";
@@ -81,6 +82,7 @@ function AppShell() {
         <HttpHandlersSetup />
         <CrossTabInvalidator />
         <NotificationStreamBridge />
+        <WebPushBridge />
         <TermsGate />
         <NotificationPermissionGate />
         <InstallPromptBridge />
@@ -126,6 +128,17 @@ function CrossTabInvalidator() {
  */
 function NotificationStreamBridge() {
   useNotificationStream();
+  return null;
+}
+
+/**
+ * Confirms the browser's Web Push subscription with the backend so native
+ * notifications keep arriving when no Pharmy tab is open (minimised Chrome,
+ * backgrounded phone browser, closed tab). Best-effort side effect only;
+ * the foreground SSE path is unaffected.
+ */
+function WebPushBridge() {
+  useWebPushSubscription();
   return null;
 }
 

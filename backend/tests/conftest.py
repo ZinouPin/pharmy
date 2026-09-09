@@ -69,6 +69,7 @@ import app.models.pharmacist_profile  # noqa: E402, F401
 import app.models.medication_request  # noqa: E402, F401
 import app.models.pharmacy_response  # noqa: E402, F401
 import app.models.notification  # noqa: E402, F401
+import app.models.push_subscription  # noqa: E402, F401
 import app.models.audit_log  # noqa: E402, F401
 import app.models.login_attempt  # noqa: E402, F401
 import app.models.upload_attempt  # noqa: E402, F401

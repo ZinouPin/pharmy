@@ -268,6 +268,26 @@ class InAppProvider:
             except Exception:  # noqa: BLE001
                 pass
 
+        # Background delivery (Web Push): the SSE publish above only reaches
+        # open tabs. A browser with no Pharmy page alive (minimised,
+        # backgrounded, or closed tab) still receives this notification via
+        # its push service -> SW `push` event -> native OS toast with the
+        # system sound. Best-effort: failures never affect the in-app row.
+        # The SW skips showing the push when a Pharmy tab is visibly open
+        # (dedup — the foreground SSE path already toasted + beeped).
+        try:
+            from app.services.webpush_service import WebPushService
+
+            WebPushService(self._db).push_to_user(
+                str(payload.recipient_id),
+                str(created.id),
+                created.type,
+                created.title,
+                created.message,
+            )
+        except Exception as exc:  # noqa: BLE001 — best-effort
+            logger.warning("Web Push fan-out failed: %s", exc)
+
         return NotificationResult(
             delivered=True, provider=self.name, notification=created
         )
