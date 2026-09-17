@@ -63,6 +63,8 @@ vitest_output*.txt
 sse_test_output.txt
 infra/security/reports/
 
+# Local dev-server stdout redirect (never commit process logs).
+dev-server.log
 # Agent scratch / debug captures (stdout/stderr dumps from earlier sessions)
 _*.out
 _*.txt
