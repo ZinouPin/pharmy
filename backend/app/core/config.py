@@ -202,6 +202,15 @@ class Settings(BaseSettings):
     # How often the scheduler sweeps for expired manual reviews (seconds). 0 disables.
     SCHEDULER_MANUAL_REVIEW_EXPIRE_INTERVAL_SECONDS: int = 300
 
+    # --- Open Services pharmacy presence ---
+    # A pharmacy counts as "application connected" while its
+    # ``pharmacist_profiles.last_seen_at`` is within this many seconds of
+    # now. The pharmacist app beats every 30s (foreground) / ~60s
+    # (throttled background tab); 180s tolerates throttling while still
+    # closing stale rows minutes after a real disconnect. Evaluated
+    # lazily at read time — no sweep job.
+    PRESENCE_THRESHOLD_SECONDS: int = 180
+
     # --- Prometheus metrics (Phase F9.1 Part 1) ---
     # Master switch for the /metrics endpoint.  When False the endpoint is
     # not mounted and any request to /metrics returns 404.  The metric

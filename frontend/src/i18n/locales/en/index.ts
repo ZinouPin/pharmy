@@ -18,6 +18,7 @@ import { pharmacist } from "./pharmacist";
 import { patient } from "./patient";
 import { legal } from "./legal";
 import { exchange } from "./exchange";
+import { openServices } from "./openServices";
 
 export const dictionary = {
   common,
@@ -40,4 +41,5 @@ export const dictionary = {
   patient,
   exchange,
   legal,
+  openServices,
 } as const;

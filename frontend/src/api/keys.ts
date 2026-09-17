@@ -104,6 +104,27 @@ export const keys = {
     offers: (id:string) => ["exchange","offers", id] as const,
   },
 
+  /* open services directory */
+  openServices: {
+    all: ["open-services"] as const,
+    status: () => ["open-services", "status"] as const,
+    pharmacies: (filters: {
+      wilaya: string;
+      patientLatitude?: number;
+      patientLongitude?: number;
+      search?: string;
+    }) => ["open-services", "pharmacies", filters] as const,
+    entries: (filters: {
+      kind?: string;
+      wilaya?: string;
+      search?: string;
+      patientLatitude?: number;
+      patientLongitude?: number;
+    }) => ["open-services", "entries", filters] as const,
+    adminEntries: (filters: { kind?: string; wilaya?: string }) =>
+      ["open-services", "admin", "entries", filters] as const,
+  },
+
   /* admin */
   admin: {
     dashboard: () => ["admin", "dashboard"] as const,

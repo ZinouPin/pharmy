@@ -85,6 +85,9 @@ const PatientRequestDetailPage = lazy(() =>
 const PatientNotificationsPage = lazy(() =>
   import("@/pages/patient/notifications").then((m) => ({ default: m.PatientNotificationsPage })),
 );
+const PatientOpenServicesPage = lazy(() =>
+  import("@/pages/patient/open-services").then((m) => ({ default: m.PatientOpenServicesPage })),
+);
 
 // Pharmacist
 const PharmacistPendingPage = lazy(() =>
@@ -115,6 +118,9 @@ const PharmacistExchangeDetailPage = lazy(() =>
 // loads ONLY its own chunk, not the 14-page admin barrel.
 const AdminDashboardPage = lazy(() =>
   import("@/pages/admin/dashboard").then((m) => ({ default: m.AdminDashboardPage })),
+);
+const AdminOpenServicesPage = lazy(() =>
+  import("@/pages/admin/open-services").then((m) => ({ default: m.AdminOpenServicesPage })),
 );
 const AdminOperationsPage = lazy(() =>
   import("@/pages/admin/operations").then((m) => ({ default: m.AdminOperationsPage })),
@@ -337,6 +343,14 @@ const routes: RouteObject[] = [
           </RouteSuspense>
         ),
       },
+      {
+        path: "open-services",
+        element: (
+          <RouteSuspense>
+            <PatientOpenServicesPage />
+          </RouteSuspense>
+        ),
+      },
       { path: "profile", element: <PatientPage pick={(m) => m.PatientProfilePage} /> },
     ],
   },
@@ -484,6 +498,12 @@ const routes: RouteObject[] = [
       { path: "pharmacies", element: (
           <RouteSuspense>
             <AdminPharmaciesPage />
+          </RouteSuspense>
+        ),
+      },
+      { path: "open-services", element: (
+          <RouteSuspense>
+            <AdminOpenServicesPage />
           </RouteSuspense>
         ),
       },

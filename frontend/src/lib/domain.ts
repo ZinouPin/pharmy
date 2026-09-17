@@ -115,7 +115,8 @@ export type NavLabelKey =
   | "nav.system"
   | "nav.users"
   | "nav.audit"
-  | "nav.photos";
+  | "nav.photos"
+  | "nav.openServices";
 
 /** Ordered navigation item — consumed by layout nav renderers (sidebar, mobile tab bar). */
 export interface NavItem {
@@ -149,6 +150,9 @@ export const ROLE_NAV: Record<UserRole, NavItem[]> = {
     { labelKey: "nav.history", to: "/patient/requests", icon: "history" },
     { labelKey: "nav.inbox", to: "/patient/notifications", icon: "bell", badgeKey: "unread" },
     { labelKey: "nav.profile", to: "/patient/profile", icon: "settings" },
+    // Last on purpose: the mobile bottom bar renders slice(0, 5), so
+    // appending keeps every existing mobile tab in place.
+    { labelKey: "nav.openServices", to: "/patient/open-services", icon: "building" },
   ],
   pharmacist: [
     { labelKey: "nav.feed", to: "/pharmacist/feed", icon: "feed" },
@@ -162,6 +166,7 @@ export const ROLE_NAV: Record<UserRole, NavItem[]> = {
     { labelKey: "nav.operations", to: "/admin/operations", icon: "bar-chart" },
     { labelKey: "nav.approvals", to: "/admin/approvals", icon: "user-check", badgeKey: "pending" },
     { labelKey: "nav.pharmacies", to: "/admin/pharmacies", icon: "building" },
+    { labelKey: "nav.openServices", to: "/admin/open-services", icon: "feed" },
     { labelKey: "nav.photos", to: "/admin/photos", icon: "image" },
     { labelKey: "nav.manualReviews", to: "/admin/manual-reviews", icon: "eye" },
     { labelKey: "nav.complianceReviews", to: "/admin/compliance-reviews", icon: "shield-check" },

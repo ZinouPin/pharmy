@@ -57,6 +57,20 @@ class PharmacistProfile(Base):
     # to geocoding the visible address).
     gps_latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     gps_longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Open Services presence — manual flag + heartbeat timestamp.
+    # Effective OPEN = approved AND is_open AND last_seen_at within
+    # PRESENCE_THRESHOLD_SECONDS (evaluated lazily at read time).
+    # Both fail closed: pre-feature rows are CLOSED / never-seen until
+    # the pharmacist opts in (PUT /me/open-status) and the app beats
+    # (POST /me/presence/heartbeat). ``default=False`` alongside the
+    # server default keeps SQLite (tests) working — same pattern as the
+    # perk flags above.
+    is_open: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=func.false()
+    )
+    last_seen_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

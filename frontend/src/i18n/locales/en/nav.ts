@@ -22,4 +22,5 @@ export const nav = {
   exchange: "Exchange",
   openMenu: "Open navigation menu",
   menuSection: "Menu",
+  openServices: "Open Services",
 } as const;

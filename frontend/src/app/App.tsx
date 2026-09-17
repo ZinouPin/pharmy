@@ -13,6 +13,7 @@ import { createQueryClient } from "@/lib/queryClient";
 import { useCrossTabInvalidator } from "@/lib/crossTab";
 import { useNativePush } from "@/hooks/useNativePush";
 import { useNotificationStream } from "@/hooks/useNotificationStream";
+import { usePresenceHeartbeat } from "@/hooks/usePresenceHeartbeat";
 import { useWebPushSubscription } from "@/hooks/useWebPushSubscription";
 import { InstallPromptBridge } from "@/components/pwa/InstallPrompt";
 import { NotificationPermissionGate } from "@/components/notifications/NotificationPermissionGate";
@@ -82,6 +83,7 @@ function AppShell() {
         <HttpHandlersSetup />
         <CrossTabInvalidator />
         <NotificationStreamBridge />
+        <PresenceHeartbeatBridge />
         <NativePushBridge />
         <WebPushBridge />
         <NotificationPermissionGate />
@@ -128,6 +130,15 @@ function CrossTabInvalidator() {
  */
 function NotificationStreamBridge() {
   useNotificationStream();
+  return null;
+}
+
+/**
+ * Pharmacist presence heartbeat for Open Services. No-op for every
+ * other role; the hook itself gates on approved-pharmacist status.
+ */
+function PresenceHeartbeatBridge() {
+  usePresenceHeartbeat();
   return null;
 }
 

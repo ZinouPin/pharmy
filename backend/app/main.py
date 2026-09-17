@@ -28,6 +28,7 @@ from app.routers import (
     admin,
     admin_compliance_reviews,
     admin_manual_reviews,
+    admin_open_services,
     admin_operations,
     analytics,
     auth,
@@ -39,7 +40,9 @@ from app.routers import (
     my_requests,
     devices,
     notifications,
+    open_services,
     pharmacy_responses,
+    presence,
     profile,
     push,
 )
@@ -383,7 +386,9 @@ app.add_middleware(
     # Tighten the method/header wildcards now that credentials are allowed.
     # With allow_credentials=True Starlette reflects the Origin rather than
     # echoing "*", but the wildcard still grants more than any route uses.
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    # PATCH is required by the admin Open Services partial-update
+    # endpoint (PATCH /admin/open-services/entries/{id}).
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-ID"],
 )
 
@@ -410,6 +415,9 @@ app.include_router(devices.router)
 app.include_router(maintenance.router)
 app.include_router(meta.router)
 app.include_router(profile.router)
+app.include_router(presence.router)
+app.include_router(open_services.router)
+app.include_router(admin_open_services.router)
 
 # --- Phase 12 O6: Prometheus metrics ---
 mount_metrics(app)
