@@ -26,6 +26,8 @@ class Exchange(Base):
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     price_per_box: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
     total_price: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    # Optional manufacturer batch/lot identifier for the offered stock.
+    lot_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # comma-separated wilaya codes snapshot from creator profile at creation time
     wilaya_codes: Mapped[str] = mapped_column(String(200), nullable=False, default="", server_default="")
     valid_until: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -35,6 +37,7 @@ class Exchange(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
     expirations: Mapped[list["ExchangeExpiration"]] = relationship("ExchangeExpiration", back_populates="exchange", cascade="all, delete-orphan", lazy="selectin")
+    lines: Mapped[list["ExchangeLine"]] = relationship("ExchangeLine", back_populates="exchange", cascade="all, delete-orphan", lazy="selectin")
     offers: Mapped[list["ExchangeOffer"]] = relationship("ExchangeOffer", back_populates="exchange", cascade="all, delete-orphan", lazy="selectin", foreign_keys="ExchangeOffer.exchange_id")
 
 
@@ -50,6 +53,34 @@ class ExchangeExpiration(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     exchange: Mapped[Exchange] = relationship("Exchange", back_populates="expirations")
+
+
+class ExchangeLine(Base):
+    """One medication line inside a multi-medication exchange.
+
+    Each line carries its own product, quantity, prices, lot and
+    expiration date. The header row keeps aggregate/summary values
+    (first line's medication name, summed quantity, grand total) so
+    legacy list views keep working; ``lines`` carries the detail.
+    """
+
+    __tablename__ = "exchange_lines"
+    __table_args__ = (
+        Index("ix_exchange_lines_exchange", "exchange_id"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    exchange_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("exchanges.id", ondelete="CASCADE"), nullable=False)
+    medication_code: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    medication_name: Mapped[str] = mapped_column(String(300), nullable=False)
+    medication_dci: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    price_per_box: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    total_price: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    lot_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    expiration_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    exchange: Mapped[Exchange] = relationship("Exchange", back_populates="lines")
 
 
 class ExchangeOffer(Base):

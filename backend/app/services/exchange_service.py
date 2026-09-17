@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.algeria import codes_to_csv, csv_to_codes, has_intersection, normalise_wilaya_codes
 from app.core.medications import get_medication_by_code, is_valid_medication_code
 from app.core.timeutil import to_aware_utc, utcnow
-from app.models.exchange import Exchange, ExchangeExpiration, ExchangeOffer
+from app.models.exchange import Exchange, ExchangeExpiration, ExchangeLine, ExchangeOffer
 from app.models.user import User
 from app.repositories.exchange_repository import ExchangeRepository, ExchangeOfferRepository
 from app.repositories.pharmacist_profile_repository import PharmacistProfileRepository
@@ -26,8 +26,9 @@ def _to_read(db: Session, ex: Exchange, offers_count: int = 0):
     name, addr, _ = _pharmacy_info(db, ex.creator_id)
     data = {c.name: getattr(ex, c.name) for c in ex.__table__.columns}
     data["wilaya_codes"] = csv_to_codes(data.get("wilaya_codes"))
-    # attach expirations already loaded via selectin
+    # attach expirations + lines already loaded via selectin
     data["expirations"] = ex.expirations if hasattr(ex, "expirations") else []
+    data["lines"] = ex.lines if hasattr(ex, "lines") else []
     data["pharmacy_name"] = name
     data["pharmacy_address"] = addr
     data["offers_count"] = offers_count
@@ -95,6 +96,10 @@ class ExchangeService:
         if description and len(description) > 2000:
             raise HTTPException(status_code=422, detail="description too long")
 
+        lot_number = (payload.lot_number or "").strip() or None
+        if lot_number and len(lot_number) > 64:
+            raise HTTPException(status_code=422, detail="lot_number too long")
+
         ex = Exchange(
             creator_id=creator.id,
             intent=intent,
@@ -104,6 +109,7 @@ class ExchangeService:
             quantity=payload.quantity,
             price_per_box=ppb,
             total_price=tp,
+            lot_number=lot_number,
             wilaya_codes=wilaya_csv,
             valid_until=vu,
             status="active",
@@ -121,6 +127,50 @@ class ExchangeService:
                     ed = ed.replace(tzinfo=timezone.utc)
                 ee = ExchangeExpiration(exchange_id=created.id, quantity=exp.quantity, expiration_date=ed)
                 self.db.add(ee)
+            self.db.flush()
+        # medication lines (multi-medication request). Each line carries
+        # its own product/prices/lot/expiration; header columns keep the
+        # client-sent summary values. Absent lines = legacy single-med flow.
+        if payload.lines:
+            for line in payload.lines:
+                lcode = line.medication_code
+                lname = line.medication_name
+                ldci = None
+                if lcode:
+                    if not is_valid_medication_code(lcode):
+                        raise HTTPException(status_code=422, detail="Invalid medication code")
+                    med = get_medication_by_code(lcode)
+                    lname = med.name if med else lname
+                    ldci = med.dci if med else None
+                if not lname or not lname.strip():
+                    raise HTTPException(status_code=422, detail="Medication name or code required")
+                if line.quantity is None or line.quantity <= 0:
+                    raise HTTPException(status_code=422, detail="Line quantity must be >0")
+                if line.quantity > 100000:
+                    raise HTTPException(status_code=422, detail="Line quantity too large")
+                lppb = line.price_per_box
+                ltp = line.total_price
+                if lppb is not None and lppb < 0:
+                    raise HTTPException(status_code=422, detail="Line price_per_box must be >=0")
+                if ltp is not None and ltp < 0:
+                    raise HTTPException(status_code=422, detail="Line total_price must be >=0")
+                lot = (line.lot_number or "").strip() or None
+                if lot and len(lot) > 64:
+                    raise HTTPException(status_code=422, detail="Line lot_number too long")
+                led = line.expiration_date
+                if led is not None and led.tzinfo is None:
+                    led = led.replace(tzinfo=timezone.utc)
+                self.db.add(ExchangeLine(
+                    exchange_id=created.id,
+                    medication_code=lcode,
+                    medication_name=lname.strip(),
+                    medication_dci=ldci,
+                    quantity=line.quantity,
+                    price_per_box=lppb,
+                    total_price=ltp,
+                    lot_number=lot,
+                    expiration_date=led,
+                ))
             self.db.flush()
         self.db.commit()
         self.db.refresh(created)

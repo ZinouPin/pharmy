@@ -1,6 +1,15 @@
 import { http } from "@/api/client";
 
 export interface ExchangeExpirationPayload { quantity: number; expiration_date: string }
+export interface ExchangeLinePayload {
+  medication_code?: string | null;
+  medication_name?: string | null;
+  quantity: number;
+  price_per_box?: number | null;
+  total_price?: number | null;
+  lot_number?: string | null;
+  expiration_date?: string | null;
+}
 export interface ExchangeCreatePayload {
   intent: "GIVE" | "NEED";
   medication_code?: string | null;
@@ -8,10 +17,12 @@ export interface ExchangeCreatePayload {
   quantity: number;
   price_per_box?: number | null;
   total_price?: number | null;
+  lot_number?: string | null;
   valid_until: string;
   description?: string | null;
   wilaya_codes?: string[];
   expirations?: ExchangeExpirationPayload[];
+  lines?: ExchangeLinePayload[];
 }
 export interface ExchangeOfferPayload {
   quantity?: number | null;

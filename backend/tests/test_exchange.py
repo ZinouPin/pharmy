@@ -51,6 +51,66 @@ def test_create_need_exchange(client, db_session):
     assert r.status_code==200, r.text
     assert r.json()["intent"]=="NEED"
 
+def test_create_exchange_with_lot_number(client, db_session):
+    _, h = _create_pharmacist(client, db_session)
+    r = client.post("/exchanges", json={"intent":"GIVE","medication_code":"DZ-0001","quantity":10,"lot_number":"AB1234","valid_until":_future_iso()}, headers=h)
+    assert r.status_code==200, r.text
+    assert r.json()["lot_number"]=="AB1234"
+    eid=r.json()["id"]
+    # visible on list + detail
+    items=client.get("/exchanges/my", headers=h).json()["items"]
+    assert [x for x in items if x["id"]==eid][0]["lot_number"]=="AB1234"
+    assert client.get(f"/exchanges/{eid}", headers=h).json()["lot_number"]=="AB1234"
+
+def test_create_exchange_without_lot_number_defaults_null(client, db_session):
+    _, h = _create_pharmacist(client, db_session)
+    r = client.post("/exchanges", json={"intent":"NEED","medication_name":"Aspirine","quantity":100,"valid_until":_future_iso()}, headers=h)
+    assert r.status_code==200, r.text
+    assert r.json()["lot_number"] is None
+
+def test_create_exchange_rejects_long_lot_number(client, db_session):
+    _, h = _create_pharmacist(client, db_session)
+    r = client.post("/exchanges", json={"intent":"GIVE","medication_code":"DZ-0001","quantity":10,"lot_number":"X"*65,"valid_until":_future_iso()}, headers=h)
+    assert r.status_code==422
+
+def test_create_exchange_with_lines(client, db_session):
+    _, h = _create_pharmacist(client, db_session)
+    r = client.post("/exchanges", json={
+        "intent":"GIVE","medication_code":"DZ-0001","medication_name":"Amoxicillin",
+        "quantity":70,"price_per_box":100,"total_price":7000,
+        "valid_until":_future_iso(),
+        "description":"Call before pickup",
+        "lines":[
+            {"medication_code":"DZ-0001","medication_name":"Amoxicillin","quantity":50,"price_per_box":100,"total_price":5000,"lot_number":"AB1","expiration_date":_future_iso(72)},
+            {"medication_name":"Paracetamol","quantity":20,"price_per_box":100,"total_price":2000,"lot_number":"CD2","expiration_date":_future_iso(100)},
+        ]}, headers=h)
+    assert r.status_code==200, r.text
+    data=r.json()
+    assert len(data["lines"])==2
+    assert data["lines"][0]["lot_number"]=="AB1"
+    assert data["lines"][1]["medication_name"]=="Paracetamol"
+    assert data["description"]=="Call before pickup"
+    # header summary preserved as sent
+    assert data["quantity"]==70 and data["total_price"]==7000
+    # visible on detail too
+    assert len(client.get(f"/exchanges/{data['id']}", headers=h).json()["lines"])==2
+
+def test_create_exchange_without_lines_has_empty_lines(client, db_session):
+    _, h = _create_pharmacist(client, db_session)
+    r = client.post("/exchanges", json={"intent":"NEED","medication_name":"Aspirine","quantity":100,"valid_until":_future_iso()}, headers=h)
+    assert r.status_code==200, r.text
+    assert r.json()["lines"]==[]
+
+def test_create_exchange_rejects_invalid_line(client, db_session):
+    _, h = _create_pharmacist(client, db_session)
+    base={"intent":"GIVE","medication_code":"DZ-0001","medication_name":"Amoxicillin","quantity":10,"valid_until":_future_iso()}
+    r = client.post("/exchanges", json={**base, "lines":[{"medication_name":"X","quantity":0}]}, headers=h)
+    assert r.status_code==422
+    r = client.post("/exchanges", json={**base, "lines":[{"quantity":5}]}, headers=h)
+    assert r.status_code==422
+    r = client.post("/exchanges", json={**base, "lines":[{"medication_name":"X","quantity":5,"lot_number":"Y"*65}]}, headers=h)
+    assert r.status_code==422
+
 def test_medication_search(client, db_session):
     _, h = _create_pharmacist(client, db_session)
     r = client.get("/exchanges/medications/search?q=doli", headers=h)

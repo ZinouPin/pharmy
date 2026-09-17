@@ -49,6 +49,16 @@ describe("ExchangeOfferCard", () => {
     expect(view).toHaveAttribute("href", "/pharmacist/exchange/ex-1");
   });
 
+  it("shows the lot number when present, hidden otherwise", () => {
+    renderCard(makeItem({ lot_number: "AB1234" }));
+    expect(screen.getByText(/Lot: AB1234/)).toBeInTheDocument();
+  });
+
+  it("hides the lot line when absent", () => {
+    renderCard(makeItem({ lot_number: null }));
+    expect(screen.queryByText(/Lot:/)).not.toBeInTheDocument();
+  });
+
   it("marks NEED intent distinctly from GIVE", () => {
     renderCard(makeItem({ intent: "NEED" }));
     expect(screen.getByText("NEED")).toBeInTheDocument();

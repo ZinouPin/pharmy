@@ -17,6 +17,30 @@ class ExchangeExpirationRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class ExchangeLineCreate(BaseModel):
+    medication_code: str | None = None
+    medication_name: str | None = None
+    quantity: int
+    price_per_box: float | None = None
+    total_price: float | None = None
+    lot_number: str | None = None
+    expiration_date: datetime | None = None
+
+
+class ExchangeLineRead(BaseModel):
+    id: uuid.UUID
+    medication_code: str | None
+    medication_name: str
+    medication_dci: str | None
+    quantity: int
+    price_per_box: float | None
+    total_price: float | None
+    lot_number: str | None
+    expiration_date: datetime | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class ExchangeCreate(BaseModel):
     intent: str  # GIVE or NEED
     medication_code: str | None = None
@@ -24,10 +48,15 @@ class ExchangeCreate(BaseModel):
     quantity: int
     price_per_box: float | None = None
     total_price: float | None = None
+    lot_number: str | None = None
     valid_until: datetime
     description: str | None = None
     wilaya_codes: list[str] | None = None
     expirations: list[ExchangeExpirationCreate] | None = None
+    # Optional medication lines. When present, each line carries its own
+    # product/prices/lot/expiration; the header columns keep summary values.
+    # When absent, the legacy single-medication flow applies unchanged.
+    lines: list[ExchangeLineCreate] | None = None
 
     @field_validator("intent")
     @classmethod
@@ -47,11 +76,13 @@ class ExchangeRead(BaseModel):
     quantity: int
     price_per_box: float | None
     total_price: float | None
+    lot_number: str | None = None
     wilaya_codes: list[str]
     valid_until: datetime
     status: str
     description: str | None
     expirations: list[ExchangeExpirationRead] = []
+    lines: list[ExchangeLineRead] = []
     pharmacy_name: str | None = None
     pharmacy_address: str | None = None
     wilaya_display: str | None = None

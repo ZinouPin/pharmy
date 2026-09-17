@@ -39,6 +39,11 @@ EXPECTED_ONDELETE = {
     ("refresh_sessions", "user_id"): "CASCADE",
     ("push_subscriptions", "user_id"): "CASCADE",
     ("device_tokens", "user_id"): "CASCADE",
+    ("exchanges", "creator_id"): "CASCADE",
+    ("exchange_expirations", "exchange_id"): "CASCADE",
+    ("exchange_lines", "exchange_id"): "CASCADE",
+    ("exchange_offers", "exchange_id"): "CASCADE",
+    ("exchange_offers", "creator_id"): "CASCADE",
     # SET NULL — preserve history when the referenced row is removed.
     ("medication_requests", "accepted_response_id"): "SET NULL",
     ("medication_requests", "fulfilled_by_response_id"): "SET NULL",
@@ -46,6 +51,7 @@ EXPECTED_ONDELETE = {
     ("audit_logs", "actor_user_id"): "SET NULL",
     ("system_settings", "updated_by"): "SET NULL",
     ("medication_requests", "manual_review_locked_by"): "SET NULL",
+    ("exchange_offers", "parent_offer_id"): "SET NULL",
 }
 
 

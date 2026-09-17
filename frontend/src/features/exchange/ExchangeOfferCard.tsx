@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, CalendarClock, MapPin, PackageCheck, PackageSearch } from "lucide-react";
+import { ArrowRight, CalendarClock, Hash, MapPin, PackageCheck, PackageSearch } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -46,6 +46,8 @@ export function ExchangeOfferCard({ exchange: ex, showCancel, onCancel, cancelPe
   const IntentIcon = isGive ? PackageCheck : PackageSearch;
   const expirations = ex.expirations ?? [];
   const visibleExpirations = expanded ? expirations : expirations.slice(0, 2);
+  const lines = ex.lines ?? [];
+  const visibleLines = expanded ? lines : lines.slice(0, 2);
   const pharmacyLine = [ex.pharmacy_name, ex.wilaya_display ?? ex.pharmacy_address]
     .filter(Boolean)
     .join(" · ");
@@ -68,15 +70,60 @@ export function ExchangeOfferCard({ exchange: ex, showCancel, onCancel, cancelPe
           ) : null}
         </div>
 
-        <div>
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            {t("exchange.medication")}
-          </p>
-          <p className="text-lg font-semibold leading-snug text-foreground">{ex.medication_name}</p>
-          {ex.medication_dci ? (
-            <p className="text-sm text-muted-foreground">{ex.medication_dci}</p>
-          ) : null}
-        </div>
+        {lines.length > 0 ? (
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              {t("exchange.medication")} · {lines.length}
+            </p>
+            <ul className="mt-1 flex flex-col gap-1.5">
+              {visibleLines.map((l) => (
+                <li key={l.id} className="text-sm">
+                  <span className="font-semibold text-foreground">{l.medication_name}</span>
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · {l.quantity.toLocaleString()} {t("exchange.boxes")}
+                    {typeof l.total_price === "number" ? ` · ${formatDzd(l.total_price)}` : null}
+                  </span>
+                  {l.lot_number || l.expiration_date ? (
+                    <span className="block text-xs text-muted-foreground">
+                      {l.lot_number ? `${t("exchange.lot")}: ${l.lot_number}` : null}
+                      {l.lot_number && l.expiration_date ? " · " : null}
+                      {l.expiration_date ? formatDate(l.expiration_date) : null}
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            {lines.length > 2 ? (
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                aria-expanded={expanded}
+                className="mt-1 text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {expanded
+                  ? t("exchange.showLess")
+                  : t("exchange.moreMedications", { count: lines.length - 2 })}
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              {t("exchange.medication")}
+            </p>
+            <p className="text-lg font-semibold leading-snug text-foreground">{ex.medication_name}</p>
+            {ex.medication_dci ? (
+              <p className="text-sm text-muted-foreground">{ex.medication_dci}</p>
+            ) : null}
+            {ex.lot_number ? (
+              <p className="mt-1 flex items-center gap-1 text-sm text-muted-foreground">
+                <Hash className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                {t("exchange.lot")}: {ex.lot_number}
+              </p>
+            ) : null}
+          </div>
+        )}
 
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
           <div>

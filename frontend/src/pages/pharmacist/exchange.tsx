@@ -64,6 +64,7 @@ export function PharmacistExchangePage() {
   });
 
   const hasMarketplaceFilter = search.trim() !== "" || intent !== "ALL";
+  const marketplaceItems = toItems(marketplace.data as ExchangeListResponse | undefined);
 
   return (
     <div className="flex flex-col gap-6">
@@ -78,7 +79,7 @@ export function PharmacistExchangePage() {
       />
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as ExchangeTab)}>
-        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
+        <TabsList className="no-scrollbar w-full justify-start overflow-x-auto sm:w-auto">
           <TabsTrigger value="marketplace">{t("exchange.marketplace")}</TabsTrigger>
           <TabsTrigger value="my">{t("exchange.myExchanges")}</TabsTrigger>
           <TabsTrigger value="history">{t("exchange.history")}</TabsTrigger>
@@ -91,19 +92,37 @@ export function PharmacistExchangePage() {
             intent={intent}
             onIntentChange={setIntent}
           />
+          {!marketplace.isLoading && !marketplace.isError && marketplaceItems.length > 0 ? (
+            <p className="text-xs text-muted-foreground" aria-live="polite">
+              {t("exchange.showingCount", { count: marketplaceItems.length })}
+            </p>
+          ) : null}
           <div aria-live="polite" className="flex flex-col gap-3">
             <ExchangeListState
               isLoading={marketplace.isLoading}
               isError={marketplace.isError}
               errorMessage={marketplace.isError ? toHttpError(marketplace.error).message : ""}
               onRetry={() => void marketplace.refetch()}
-              items={toItems(marketplace.data as ExchangeListResponse | undefined)}
+              items={marketplaceItems}
               empty={
                 <EmptyState
                   icon={PackageSearch}
                   title={t("exchange.emptyMarketplaceTitle")}
                   description={
-                    hasMarketplaceFilter ? undefined : t("exchange.emptyMarketplaceDescription")
+                    hasMarketplaceFilter
+                      ? t("exchange.emptyMarketplaceDescription")
+                      : t("exchange.emptyMarketplaceEmptyDescription")
+                  }
+                  action={
+                    hasMarketplaceFilter ? undefined : (
+                      <Button
+                        variant="outline"
+                        onClick={() => setCreateOpen(true)}
+                        leftIcon={<Plus className="h-4 w-4" aria-hidden />}
+                      >
+                        {t("exchange.create")}
+                      </Button>
+                    )
                   }
                 />
               }
