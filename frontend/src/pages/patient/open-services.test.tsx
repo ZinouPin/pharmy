@@ -30,14 +30,22 @@ vi.mock("@/lib/algeria", async (importOriginal) => {
     ...mod,
     useWilayas: () => ({
       wilayas: [
-        { code: "16", name: "Alger" },
-        { code: "31", name: "Oran" },
+        { code: "16", name_fr: "Alger", region: 1 },
+        { code: "31", name_fr: "Oran", region: 2 },
       ],
       isLoading: false,
       error: null,
     }),
   };
 });
+
+vi.mock("@/hooks/useProfile", () => ({
+  usePatientProfile: () => ({ data: { default_wilaya_code: "16" } }),
+}));
+
+vi.mock("@/auth", () => ({
+  useAuth: () => ({ role: "patient" }),
+}));
 
 const PHARMACY: OpenPharmacy = {
   pharmacy_name: "Pharmacie X",
@@ -82,12 +90,18 @@ describe("PatientOpenServicesPage", () => {
     mockEntries.mockReturnValue([]);
   });
 
-  it("asks for a wilaya before showing anything", () => {
+  it("preselects the patient's saved default wilaya", () => {
+    mockPharmacies.mockReturnValue([PHARMACY]);
     renderPage();
-    expect(
-      screen.getByRole("heading", { name: /select a wilaya/i }),
-    ).toBeInTheDocument();
-    expect(mockPharmacies).toHaveBeenCalledTimes(0);
+    // The mocked profile carries default_wilaya_code "16".
+    expect(screen.getByLabelText(/wilaya/i)).toHaveValue("16");
+    expect(screen.getByText("Pharmacie X")).toBeInTheDocument();
+  });
+
+  it("renders wilaya names (not bare codes) in the selector", () => {
+    renderPage();
+    expect(screen.getByRole("option", { name: "16 — Alger" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "31 — Oran" })).toBeInTheDocument();
   });
 
   it("lists open pharmacies with phone/address and no coordinates", () => {

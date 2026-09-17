@@ -56,6 +56,7 @@ export const openServices = {
   adminActiveLabel: "Enabled",
   adminSave: "Save",
   formIncomplete: "Name, phone, address and wilaya are required.",
+  formBadGps: "GPS coordinates are invalid (latitude −90…90, longitude −180…180).",
   adminSaved: "Entry saved.",
   adminSaveError: "Couldn't save the entry.",
   adminDisabled: "Entry disabled.",

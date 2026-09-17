@@ -24,7 +24,7 @@ vi.mock("@/lib/algeria", async (importOriginal) => {
   return {
     ...mod,
     useWilayas: () => ({
-      wilayas: [{ code: "16", name: "Alger" }],
+      wilayas: [{ code: "16", name_fr: "Alger", region: 1 }],
       isLoading: false,
       error: null,
     }),
@@ -73,7 +73,12 @@ describe("AdminOpenServicesPage", () => {
   it("lists entries with open state and GPS marker", () => {
     renderPage();
     expect(screen.getByText("Dr. Benali")).toBeInTheDocument();
-    expect(screen.getByText(/^open$/i)).toBeInTheDocument();
+    // "Open" appears twice: the status badge and the card toggle switch.
+    expect(screen.getAllByText(/^open$/i)).toHaveLength(2);
+    expect(screen.getByRole("switch", { name: /^open$/i })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
     expect(screen.getByText("GPS")).toBeInTheDocument();
   });
 
@@ -91,6 +96,29 @@ describe("AdminOpenServicesPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /edit entry/i }));
     expect(await screen.findByText(/visible address/i)).toBeInTheDocument();
     expect(screen.getByDisplayValue("Dr. Benali")).toBeInTheDocument();
+  });
+
+  it("toggles open/closed directly from the card", () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("switch", { name: /^open$/i }));
+    expect(mockSave).toHaveBeenCalledWith({
+      mode: "update",
+      id: ENTRY.id,
+      payload: { is_open: false },
+    });
+  });
+
+  it("shows editable latitude/longitude fields seeded from GPS", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /edit entry/i }));
+    expect(await screen.findByDisplayValue("36.7")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("3.06")).toBeInTheDocument();
+  });
+
+  it("renders wilaya names in the dialog selector", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /edit entry/i }));
+    expect(await screen.findByRole("option", { name: "16 — Alger" })).toBeInTheDocument();
   });
 
   it("disables an entry after confirmation", async () => {

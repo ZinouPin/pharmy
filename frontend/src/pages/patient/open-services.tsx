@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Building2, Crosshair, Search, Stethoscope, UserRound } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -17,6 +17,8 @@ import {
   usePatientLocation,
 } from "@/hooks/useOpenServices";
 import type { OpenEntryPatient, OpenPharmacy } from "@/api/openServices";
+import { usePatientProfile } from "@/hooks/useProfile";
+import { useAuth } from "@/auth";
 import { useWilayas } from "@/lib/algeria";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/i18n";
@@ -35,10 +37,23 @@ type Tab = "pharmacies" | "dentists" | "doctors";
 export function PatientOpenServicesPage() {
   const { t } = useI18n();
   const { wilayas } = useWilayas();
+  const { role } = useAuth();
   const [tab, setTab] = useState<Tab>("pharmacies");
   const [wilaya, setWilaya] = useState("");
   const [search, setSearch] = useState("");
   const location = usePatientLocation();
+
+  // Preselect the patient's saved default wilaya once (one-shot: never
+  // clobbers a user choice — the touched ref pins the field to user
+  // input after the first manual edit).
+  const profile = usePatientProfile(role);
+  const touchedWilaya = useRef(false);
+  useEffect(() => {
+    const saved = profile.data?.default_wilaya_code;
+    if (!touchedWilaya.current && wilaya === "" && saved) {
+      setWilaya(saved);
+    }
+  }, [profile.data, wilaya]);
 
   // Stable filter objects for React Query keys (fresh object identity
   // per render would discard cached data — see the operations page
@@ -148,13 +163,16 @@ export function PatientOpenServicesPage() {
           <span>{t("openServices.wilayaLabel")}</span>
           <Select
             value={wilaya}
-            onChange={(e) => setWilaya(e.target.value)}
+            onChange={(e) => {
+              touchedWilaya.current = true;
+              setWilaya(e.target.value);
+            }}
             aria-label={t("openServices.wilayaLabel")}
           >
             <option value="">{t("openServices.wilayaPlaceholder")}</option>
             {wilayas.map((w) => (
               <option key={w.code} value={w.code}>
-                {w.code} — {w.name}
+                {w.code} — {w.name_fr}
               </option>
             ))}
           </Select>

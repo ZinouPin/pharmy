@@ -175,6 +175,7 @@ function EntryRow({
   onDisable: () => void;
 }) {
   const { t } = useI18n();
+  const save = useSaveOpenEntry();
   return (
     <Card>
       <CardContent className="flex flex-col gap-2 p-4">
@@ -195,7 +196,35 @@ function EntryRow({
             ) : null}
           </div>
         </div>
-        <div className="flex items-center gap-2 pt-1">
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={entry.is_open}
+            disabled={save.isPending}
+            onClick={() =>
+              save.mutate({
+                mode: "update",
+                id: entry.id,
+                payload: { is_open: !entry.is_open },
+              })
+            }
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-button border px-3 py-1.5 text-xs font-medium transition-colors",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "disabled:opacity-50",
+              entry.is_open
+                ? "border-success bg-success/10 text-success"
+                : "border-border text-muted-foreground hover:border-muted-foreground/40",
+            )}
+          >
+            {entry.is_open ? (
+              <Power className="h-3.5 w-3.5" aria-hidden />
+            ) : (
+              <PowerOff className="h-3.5 w-3.5" aria-hidden />
+            )}
+            {entry.is_open ? t("openServices.open") : t("openServices.closed")}
+          </button>
           <Button size="sm" variant="outline" onClick={onEdit} leftIcon={<Pencil className="h-3.5 w-3.5" aria-hidden />}>
             {t("openServices.adminEdit")}
           </Button>
@@ -223,6 +252,16 @@ function AdminListSkeleton() {
 
 /* ---------------------------------------------------------------- dialog */
 
+/** Parse GPS text fields; null when blank (no GPS) or invalid. */
+function parseGpsPoint(latText: string, lngText: string): GpsPoint | null {
+  if (latText.trim() === "" && lngText.trim() === "") return null;
+  const lat = Number(latText);
+  const lng = Number(lngText);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+  return { lat, lng };
+}
+
 interface EntryForm {
   name: string;
   phone: string;
@@ -249,8 +288,14 @@ function EntryDialog({
   const { wilayas } = useWilayas();
   const save = useSaveOpenEntry();
   const [form, setForm] = useState<EntryForm | null>(null);
-  const [point, setPoint] = useState<GpsPoint | null>(null);
-  const [gpsCleared, setGpsCleared] = useState(false);
+  // GPS text fields are the single source of truth (remount-per-target
+  // keeps them fresh): map picks write here, typing here moves the map.
+  const [latText, setLatText] = useState(
+    entry?.gps_latitude != null ? String(entry.gps_latitude) : "",
+  );
+  const [lngText, setLngText] = useState(
+    entry?.gps_longitude != null ? String(entry.gps_longitude) : "",
+  );
   const [formError, setFormError] = useState<string | null>(null);
 
   const draft: EntryForm =
@@ -276,13 +321,9 @@ function EntryDialog({
           wilaya: "",
           is_open: false,
         });
-  // Remount-per-target (parent `key`) keeps this fresh: `point` is a
-  // newly-picked marker, `gpsCleared` an explicit admin clear.
-  const entryPoint: GpsPoint | null =
-    entry && entry.gps_latitude !== null && entry.gps_longitude !== null
-      ? { lat: entry.gps_latitude, lng: entry.gps_longitude }
-      : null;
-  const gps: GpsPoint | null = gpsCleared ? null : (point ?? entryPoint);
+  const coordsTyped = latText.trim() !== "" || lngText.trim() !== "";
+  const gps: GpsPoint | null = parseGpsPoint(latText, lngText);
+  const coordsValid = !coordsTyped || gps !== null;
 
   function patch(p: Partial<EntryForm>) {
     setForm({ ...draft, ...p });
@@ -292,6 +333,10 @@ function EntryDialog({
   function handleSubmit() {
     if (!draft.name.trim() || !draft.phone.trim() || !draft.address.trim() || !draft.wilaya) {
       setFormError(t("openServices.formIncomplete"));
+      return;
+    }
+    if (coordsTyped && !coordsValid) {
+      setFormError(t("openServices.formBadGps"));
       return;
     }
     const payload = {
@@ -310,12 +355,12 @@ function EntryDialog({
     if (entry) {
       save.mutate(
         { mode: "update", id: entry.id, payload },
-        { onSuccess: () => { setForm(null); setPoint(null); onClose(); } },
+        { onSuccess: () => onClose() },
       );
     } else {
       save.mutate(
         { mode: "create", payload },
-        { onSuccess: () => { setForm(null); setPoint(null); onClose(); } },
+        { onSuccess: () => onClose() },
       );
     }
   }
@@ -326,8 +371,6 @@ function EntryDialog({
       onOpenChange={(o) => {
         if (!o) {
           setForm(null);
-          setPoint(null);
-          setGpsCleared(false);
           setFormError(null);
           onClose();
         }
@@ -372,7 +415,7 @@ function EntryDialog({
                 <option value="">{t("openServices.wilayaPlaceholder")}</option>
                 {wilayas.map((w) => (
                   <option key={w.code} value={w.code}>
-                    {w.code} — {w.name}
+                    {w.code} — {w.name_fr}
                   </option>
                 ))}
               </Select>
@@ -403,18 +446,48 @@ function EntryDialog({
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-medium text-muted-foreground">
               {t("openServices.adminGpsLabel")}
-              {gps ? (
-                <span className="ms-2 font-mono" dir="ltr">
-                  {gps.lat.toFixed(5)}, {gps.lng.toFixed(5)}
-                </span>
-              ) : null}
             </span>
+            <div className="grid grid-cols-2 gap-2" dir="ltr">
+              <label htmlFor="entry-gps-lat" className="flex flex-col gap-1 text-xs text-muted-foreground">
+                Latitude
+                <Input
+                  id="entry-gps-lat"
+                  type="number"
+                  step="any"
+                  min={-90}
+                  max={90}
+                  placeholder="36.71"
+                  value={latText}
+                  onChange={(e) => {
+                    setLatText(e.target.value);
+                    setFormError(null);
+                  }}
+                />
+              </label>
+              <label htmlFor="entry-gps-lng" className="flex flex-col gap-1 text-xs text-muted-foreground">
+                Longitude
+                <Input
+                  id="entry-gps-lng"
+                  type="number"
+                  step="any"
+                  min={-180}
+                  max={180}
+                  placeholder="3.06"
+                  value={lngText}
+                  onChange={(e) => {
+                    setLngText(e.target.value);
+                    setFormError(null);
+                  }}
+                />
+              </label>
+            </div>
             <Suspense fallback={<Skeleton className="h-64 w-full" />}>
               <GpsMapPicker
                 value={gps}
                 onChange={(p) => {
-                  setPoint(p);
-                  setGpsCleared(false);
+                  setLatText(String(p.lat));
+                  setLngText(String(p.lng));
+                  setFormError(null);
                 }}
               />
             </Suspense>
@@ -425,8 +498,8 @@ function EntryDialog({
                 variant="ghost"
                 className="self-start"
                 onClick={() => {
-                  setPoint(null);
-                  setGpsCleared(true);
+                  setLatText("");
+                  setLngText("");
                 }}
               >
                 {t("openServices.adminClearGps")}
