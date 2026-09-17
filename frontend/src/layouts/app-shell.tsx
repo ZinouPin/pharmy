@@ -165,22 +165,33 @@ function MobileNavItem({
       end={item.to === "/admin"}
       className={({ isActive }) =>
         cn(
-          "flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors duration-fast ease-standard",
+          "relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors duration-fast ease-standard",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           isActive ? "text-primary" : "text-muted-foreground",
         )
       }
       aria-label={label}
     >
-      <span className="relative">
-        <NavIcon name={item.icon} className="h-5 w-5" />
-        {badge ? (
-          <span className="absolute -right-2 -top-1.5 flex h-4 min-w-[1rem] items-center justify-center rounded-badge bg-danger px-1 text-[9px] font-semibold text-danger-foreground">
-            {badge > 9 ? "9+" : badge}
+      {({ isActive }) => (
+        <>
+          <span
+            aria-hidden
+            className={cn(
+              "absolute top-1 h-1 w-10 rounded-full bg-primary transition-all duration-normal ease-emphasized",
+              isActive ? "opacity-100 scale-x-100" : "opacity-0 scale-x-0",
+            )}
+          />
+          <span className="relative">
+            <NavIcon name={item.icon} className="h-5 w-5" />
+            {badge ? (
+              <span className="absolute -right-2 -top-1.5 flex h-4 min-w-[1rem] items-center justify-center rounded-badge bg-danger px-1 text-[9px] font-semibold text-danger-foreground">
+                {badge > 9 ? "9+" : badge}
+              </span>
+            ) : null}
           </span>
-        ) : null}
-      </span>
-      <span>{label}</span>
+          <span>{label}</span>
+        </>
+      )}
     </NavLink>
   );
 }

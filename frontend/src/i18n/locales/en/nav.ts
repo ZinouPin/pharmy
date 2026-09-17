@@ -21,4 +21,5 @@ export const nav = {
   system: "System",
   exchange: "Exchange",
   openMenu: "Open navigation menu",
+  menuSection: "Menu",
 } as const;

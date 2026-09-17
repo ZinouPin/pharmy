@@ -6,6 +6,7 @@ import { Brand } from "@/components/layout/brand";
 import { SidebarNavItem } from "@/components/layout/sidebar-nav-item";
 import { UserMenu } from "@/components/layout/user-menu";
 import { LanguageToggle } from "@/components/layout/language-toggle";
+import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 
 export interface SidebarProps {
@@ -20,59 +21,39 @@ export function Sidebar({ navRole: role }: SidebarProps) {
 
   return (
     <aside
-      className="relative hidden w-[260px] shrink-0 overflow-hidden lg:flex lg:flex-col"
+      className="relative hidden w-[260px] shrink-0 overflow-hidden border-e border-border bg-card lg:flex lg:flex-col"
       aria-label="Primary"
     >
-      {/* Background layers — stacked below content */}
-      {/* 1. Subtle vertical gradient */}
+      {/* Background layers — theme tokens only (no hardcoded light colors),
+          stacked below content. The mint radial glows use the primary token
+          at low opacity so they adapt to dark mode. */}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-b from-white to-[#F8FCFB]"
+        className="pointer-events-none absolute inset-x-0 top-0 z-0 h-48 bg-[radial-gradient(60%_100%_at_50%_0%,hsl(var(--primary)/0.08)_0%,transparent_70%)]"
       />
-      {/* 2. Mint radial glow behind the logo area */}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 z-0 h-48"
-        style={{
-          background: "radial-gradient(60% 100% at 50% 0%, rgba(16,185,129,0.08) 0%, transparent 70%)",
-        }}
-      />
-      {/* 3. Soft blue radial glow near the bottom-left */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute bottom-0 left-0 z-0 h-72 w-56"
-        style={{
-          background: "radial-gradient(100% 100% at 0% 100%, rgba(59,130,246,0.05) 0%, transparent 65%)",
-        }}
-      />
-      {/* 4. Very light right-edge highlight for depth */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-y-0 right-0 z-0 w-px"
-        style={{
-          background: "linear-gradient(to bottom, transparent, rgba(17,24,39,0.06), transparent)",
-        }}
-      />
-      {/* 5. Subtle glass top-edge highlight */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 z-0 h-px bg-white/60"
+        className="pointer-events-none absolute bottom-0 start-0 z-0 h-72 w-56 bg-[radial-gradient(100%_100%_at_0%_100%,hsl(var(--primary)/0.05)_0%,transparent_65%)]"
       />
 
       {/* Foreground content */}
-      <div className="relative z-10 flex flex-1 flex-col px-6 pt-7 pb-5">
-        {/* Logo block */}
-        <div className="relative mb-6">
-          {/* Ambient mint glow behind the logo */}
-          <div
-            aria-hidden
-            className="pointer-events-none absolute left-1/2 top-2 h-16 w-32 -translate-x-1/2 rounded-full bg-emerald-400/10 blur-2xl"
-          />
-          <Brand subtitle={t(USER_ROLE_LABEL_KEY[role])} />
+      <div className="relative z-10 flex flex-1 flex-col px-4 pb-5 pt-6">
+        {/* Logo block + role badge */}
+        <div className="mb-6 flex items-center gap-2 px-2">
+          <Brand />
+          <Badge tone="primary" className="ms-auto">
+            {t(USER_ROLE_LABEL_KEY[role])}
+          </Badge>
         </div>
 
         {/* Navigation */}
-        <nav className="flex flex-1 flex-col gap-1.5" aria-label="Primary navigation">
+        <p
+          aria-hidden
+          className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-widest text-muted-foreground/70"
+        >
+          {t("nav.menuSection")}
+        </p>
+        <nav className="flex flex-1 flex-col gap-1" aria-label="Primary navigation">
           {nav.map((item) => (
             <SidebarNavItem
               key={item.to}
@@ -82,13 +63,15 @@ export function Sidebar({ navRole: role }: SidebarProps) {
           ))}
         </nav>
 
-        {/* Bottom-anchored user menu */}
+        {/* Bottom-anchored user card */}
         <div className="mt-auto pt-4">
           <Separator subtle className="mb-4" />
           <div className="mb-2">
-            <LanguageToggle />
+            <LanguageToggle className="w-full" />
           </div>
-          <UserMenu />
+          <div className="rounded-xl border border-border bg-muted/40 p-1">
+            <UserMenu />
+          </div>
         </div>
       </div>
     </aside>
