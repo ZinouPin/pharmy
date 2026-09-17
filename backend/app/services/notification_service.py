@@ -77,12 +77,19 @@ class NotificationService:
         type_: str,
         title: str,
         message: str,
+        data: dict | None = None,
     ) -> Notification | None:
         """Fan the notification out to every configured provider.
 
         Returns the in-app :class:`Notification` ORM (when the in-app
         provider delivered) or ``None`` if every provider failed. The
         return value is unchanged from the pre-F8.6 contract.
+
+        ``data`` carries entity-targeting context (e.g.
+        ``{"request_id": "<uuid>"}``): persisted on the row as a JSON
+        string and surfaced as a dict in the owner's SSE frame so the
+        client can invalidate exactly the affected queries. Never
+        rendered; never sent to any other user.
 
         Best-effort: the method NEVER raises. Provider failures are
         logged + returned in the result. The caller's transaction is
@@ -95,6 +102,7 @@ class NotificationService:
             kind=type_,
             title=title,
             body=message,
+            data=data,
         )
         try:
             result: NotificationResult = get_providers(

@@ -31,6 +31,11 @@ class Notification(Base):
     is_read: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=func.false()
     )
+    # Opaque JSON string for entity targeting (e.g. ``{"request_id":
+    # "<uuid>"}``). NULL = untargeted (legacy rows + types without an
+    # entity). Surfaced ONLY in the owner's SSE frame — never on any
+    # REST payload or to any other user.
+    data: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

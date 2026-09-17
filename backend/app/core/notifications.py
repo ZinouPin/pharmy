@@ -180,11 +180,17 @@ class InAppProvider:
             import uuid as _uuid
 
             user_uuid = _uuid.UUID(str(payload.recipient_id))
+            target_json: str | None = None
+            if payload.data is not None:
+                import json as _json
+
+                target_json = _json.dumps(payload.data, default=str)
             notification = Notification(
                 user_id=user_uuid,
                 type=payload.kind,
                 title=payload.title,
                 message=payload.body,
+                data=target_json,
             )
             notification.created_at = utcnow()
             # The savepoint pattern from the pre-F8.6 service is kept
@@ -233,6 +239,18 @@ class InAppProvider:
             if created.created_at
             else None,
         }
+        # Entity targeting for precise client invalidation (e.g.
+        # {"request_id": ...}). Parsed defensively — a corrupt stored
+        # string degrades to "untargeted", never breaks delivery.
+        if created.data:
+            try:
+                import json as _json
+
+                parsed = _json.loads(created.data)
+                if isinstance(parsed, dict):
+                    sse_payload["data"] = parsed
+            except Exception:  # noqa: BLE001
+                pass
         try:
             from app.core.notification_bus import NotificationEvent
 

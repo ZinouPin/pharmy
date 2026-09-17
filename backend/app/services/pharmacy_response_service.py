@@ -110,17 +110,32 @@ class PharmacyResponseService:
                 detail="You have already responded to this request",
             )
 
-        # 7. Side-effect: notify the request owner when a pharmacist responds.
+        # 7. Commit the response row FIRST, before any notification
+        #    fan-out. The patient's SSE-triggered refetch must never read
+        #    pre-commit state: the notification (and its SSE frame) fires
+        #    below, and any refetch it triggers has to see this row.
+        #    Failure semantics are strictly safer than the old
+        #    notify-then-commit order (which could emit a ghost
+        #    notification for a rolled-back response): a crash after
+        #    this commit leaves a durable response whose notification
+        #    is healed by the client's existing polling safety net.
+        self.db.commit()
+
+        # 8. Side-effect: notify the request owner when a pharmacist responds.
         #    Best-effort (never breaks the response if the notifications table
         #    is unavailable); see NotificationService.notify_user. The title and
         #    message reflect the pharmacist's answer (YES vs NO).
+        #    ``data.request_id`` lets the client invalidate exactly this
+        #    request's queries instead of the whole request cache.
         notifier = NotificationService(self.db)
+        target = {"request_id": str(request.id)}
         if response_status == "YES":
             notifier.notify_user(
                 user_id=request.patient_id,
                 type_=TYPE_RESPONSE_RECEIVED,
                 title="Medication Available",
                 message="A pharmacy responded YES to your request.",
+                data=target,
             )
         else:  # response_status == "NO"
             notifier.notify_user(
@@ -128,9 +143,10 @@ class PharmacyResponseService:
                 type_=TYPE_RESPONSE_RECEIVED,
                 title="Medication Unavailable",
                 message="A pharmacy responded NO to your request.",
+                data=target,
             )
 
-        # 8. Audit (best-effort; never breaks the response) + admin
+        # 9. Audit (best-effort; never breaks the response) + admin
         # event publish (F10 — Live Operations Feed).
         self.audit.log_action_and_publish(
             action="response_submitted",
@@ -140,8 +156,8 @@ class PharmacyResponseService:
             details=f"Pharmacist submitted a '{response_status}' response.",
         )
 
-        # Single commit of the response + notification + audit (repos are
-        # transaction-neutral; they flush only).
+        # Second commit for the notification + audit rows (repos are
+        # transaction-neutral; they flush only — services own commits).
         self.db.commit()
 
         # Phase F9.1 Part 3: business metric — the response was

@@ -30,6 +30,17 @@ interface SseNotificationPayload {
   message: string;
   is_read: boolean;
   created_at: string | null;
+  /** Entity targeting (e.g. { request_id }) — present on request-lifecycle events. */
+  data?: { request_id?: string } | null;
+}
+
+/** UUID-shaped guard for a server-sent request id (defence in depth —
+ *  a malformed id would just 404 a refetch, but we skip it outright). */
+function asRequestId(value: unknown): string | null {
+  if (typeof value !== "string" || value.length === 0) return null;
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+    ? value
+    : null;
 }
 
 interface SseEvent {
@@ -129,11 +140,51 @@ function handleNotification(
   // whether any UI is warranted — no-op when granted/denied/unsupported).
   window.dispatchEvent(new CustomEvent("pharmy:notification-received"));
 
-  // 4. Invalidate related non-notification caches.
+  // 4. Synchronize the request caches.
+  //    When the frame targets a request (data.request_id), invalidate
+  //    EXACTLY that request's queries — never the whole request cache,
+  //    so an event for request A never refetches request B. The backend
+  //    commits before notifying, so these refetches read durable rows.
+  //    Frames without a request id keep the existing prefix fallback.
   //    DO NOT invalidate the notification list itself here,
   //    as that could trigger a background refetch that returns
   //    stale data before the DB transaction commits.
-  invalidateRelatedQueries(queryClient, role);
+  const requestId = asRequestId(payload.data?.request_id);
+  if (requestId) {
+    invalidateRequestCaches(queryClient, role, requestId);
+  } else {
+    invalidateRelatedQueries(queryClient, role);
+  }
+}
+
+/**
+ * Targeted invalidation for one request id (exact keys only).
+ * Idempotent by construction: invalidation just marks stale, and the
+ * refetch reads server truth — duplicate frames collapse, and other
+ * requests' caches are never touched.
+ */
+function invalidateRequestCaches(
+  queryClient: ReturnType<typeof useQueryClient>,
+  role: string | undefined,
+  requestId: string,
+): void {
+  if (role === "patient") {
+    void queryClient.invalidateQueries({ queryKey: keys.requests.detail(requestId) });
+    void queryClient.invalidateQueries({ queryKey: keys.requests.responses(requestId) });
+    // Lists carry per-request counts/badges derived from the same data.
+    void queryClient.invalidateQueries({ queryKey: keys.requests.mine() });
+    void queryClient.invalidateQueries({ queryKey: keys.requests.history("patient") });
+    void queryClient.invalidateQueries({ queryKey: keys.dashboard.patient() });
+  } else if (role === "pharmacist") {
+    void queryClient.invalidateQueries({
+      queryKey: keys.requests.pharmacistDetail(requestId),
+    });
+    void queryClient.invalidateQueries({
+      queryKey: keys.responses.pharmacistHistory(),
+    });
+    void queryClient.invalidateQueries({ queryKey: keys.analytics.pharmacist() });
+    void queryClient.invalidateQueries({ queryKey: keys.dashboard.pharmacist() });
+  }
 }
 
 function parseEventData(data: string): SseEvent | null {

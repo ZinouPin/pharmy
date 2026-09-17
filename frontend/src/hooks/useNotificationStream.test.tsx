@@ -7,6 +7,7 @@ import { keys } from "@/api";
 import { tokenStore } from "@/auth/tokenStore";
 import { sessionExpiry } from "@/auth/sessionExpiry";
 import { useNotificationStream } from "@/hooks/useNotificationStream";
+import { useRequestResponses } from "@/hooks/usePatientRequests";
 import type { AuthUser } from "@/types/domain";
 import { toast } from "sonner";
 
@@ -40,6 +41,29 @@ vi.mock("sonner", () => ({
 vi.mock("@/lib/sound", () => ({
   playNotificationSound: vi.fn(),
 }));
+
+const { mockMyRequestResponses, mockRequestDetail } = vi.hoisted(() => ({
+  mockMyRequestResponses: vi.fn(),
+  mockRequestDetail: vi.fn(),
+}));
+
+// The SSE hook only invalidates; the actual refetch goes through these
+// API modules. Mocking them lets the targeted-invalidation tests observe
+// end-to-end cache sync (frame → invalidate → refetch → fresh data).
+vi.mock("@/api", async (importOriginal) => {
+  const mod = await importOriginal<typeof import("@/api")>();
+  return {
+    ...mod,
+    responsesApi: {
+      ...mod.responsesApi,
+      myRequestResponses: (...args: unknown[]) => mockMyRequestResponses(...args),
+    },
+    requestsApi: {
+      ...mod.requestsApi,
+      detail: (...args: unknown[]) => mockRequestDetail(...args),
+    },
+  };
+});
 
 interface FakeHandle {
   events: Map<string, Set<(ev: { type: string; data: string }) => void>>;
@@ -118,6 +142,10 @@ function wrapper(client: QueryClient, user: AuthUser | null = mockUser) {
 
 let currentMockUser: AuthUser | null = mockUser;
 
+// Targeted frames carry real UUIDs (the asRequestId guard rejects anything else).
+const REQ_A = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
+const REQ_B = "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb";
+
 vi.mock("@/auth", () => ({
   useAuth: () => ({
     user: currentMockUser,
@@ -137,6 +165,11 @@ describe("useNotificationStream (F7 SSE hardening)", () => {
     tokenStore.set("test-token-abc");
     vi.mocked(toast.success).mockReset();
     vi.mocked(toast.error).mockReset();
+    // Default API stubs so no test can touch the network if a refetch fires.
+    mockMyRequestResponses.mockReset();
+    mockRequestDetail.mockReset();
+    mockMyRequestResponses.mockResolvedValue({ responses: [] });
+    mockRequestDetail.mockResolvedValue({ id: REQ_A, status: "active" });
   });
 
   afterEach(() => {
@@ -240,6 +273,154 @@ describe("useNotificationStream (F7 SSE hardening)", () => {
     expect(client.getQueryState(keys.requests.responses("abc-123"))?.isInvalidated).toBe(true);
 
     unmount();
+  });
+
+  it("on targeted `response_received`: invalidates exactly that request's keys, not the whole cache", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // Two requests cached; only A is affected by the frame.
+    client.setQueryData(keys.requests.detail(REQ_A), { id: REQ_A });
+    client.setQueryData(keys.requests.responses(REQ_A), { responses: [] });
+    client.setQueryData(keys.requests.detail(REQ_B), { id: REQ_B });
+    client.setQueryData(keys.requests.responses(REQ_B), { responses: [] });
+
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
+
+    const { unmount } = renderHook(() => useNotificationStream(), {
+      wrapper: wrapper(client),
+    });
+    await waitFor(() => expect(openSseStreamSpy).toHaveBeenCalled());
+
+    act(() => {
+      emit(handle, "notification", JSON.stringify({
+        type: "notification",
+        payload: {
+          id: "n-9",
+          type: "response_received",
+          title: "Medication Available",
+          message: "A pharmacy responded YES to your request.",
+          is_read: false,
+          created_at: "2026-06-01T00:00:00Z",
+          data: { request_id: REQ_A },
+        },
+      }));
+    });
+
+    // Exact keys for A are invalidated…
+    await waitFor(() => {
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: keys.requests.detail(REQ_A),
+      });
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: keys.requests.responses(REQ_A),
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.requests.mine() });
+    // …the broad prefix is NOT used when the frame carries a request id…
+    expect(invalidateSpy).not.toHaveBeenCalledWith({
+      queryKey: keys.requests.all,
+      exact: false,
+    });
+    // …and B's queries are never touched.
+    expect(invalidateSpy).not.toHaveBeenCalledWith({
+      queryKey: keys.requests.detail(REQ_B),
+    });
+    expect(invalidateSpy).not.toHaveBeenCalledWith({
+      queryKey: keys.requests.responses(REQ_B),
+    });
+    expect(client.getQueryState(keys.requests.detail(REQ_B))?.isInvalidated).not.toBe(true);
+    expect(client.getQueryState(keys.requests.responses(REQ_B))?.isInvalidated).not.toBe(true);
+
+    unmount();
+  });
+
+  it("malformed data.request_id falls back to the broad prefix invalidation", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
+
+    const { unmount } = renderHook(() => useNotificationStream(), {
+      wrapper: wrapper(client),
+    });
+    await waitFor(() => expect(openSseStreamSpy).toHaveBeenCalled());
+
+    act(() => {
+      emit(handle, "notification", JSON.stringify({
+        type: "notification",
+        payload: {
+          id: "n-10",
+          type: "response_received",
+          title: "Medication Available",
+          message: "A pharmacy responded YES to your request.",
+          is_read: false,
+          created_at: "2026-06-01T00:00:00Z",
+          data: { request_id: "not-a-uuid" },
+        },
+      }));
+    });
+
+    await waitFor(() => {
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: keys.requests.all,
+        exact: false,
+      });
+    });
+    unmount();
+  });
+
+  it("duplicate frames collapse: server truth refetch, no duplicate rows", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const serverResponses = {
+      responses: [
+        { id: "resp-1", response_status: "YES", created_at: "2026-06-01T00:00:00Z" },
+      ],
+    };
+    mockMyRequestResponses.mockReset();
+    mockMyRequestResponses.mockResolvedValue(serverResponses);
+    mockRequestDetail.mockReset();
+    mockRequestDetail.mockResolvedValue({ id: REQ_A, status: "active" });
+
+    // Active observers, like the open detail page (responses + detail).
+    const { unmount: unmountStream } = renderHook(() => useNotificationStream(), {
+      wrapper: wrapper(client),
+    });
+    const { unmount: unmountQuery } = renderHook(() => useRequestResponses(REQ_A), {
+      wrapper: wrapper(client),
+    });
+    await waitFor(() => expect(openSseStreamSpy).toHaveBeenCalled());
+    await waitFor(() => expect(mockMyRequestResponses).toHaveBeenCalled());
+
+    const frame = JSON.stringify({
+      type: "notification",
+      payload: {
+        id: "n-11",
+        type: "response_received",
+        title: "Medication Available",
+        message: "A pharmacy responded YES to your request.",
+        is_read: false,
+        created_at: "2026-06-01T00:00:00Z",
+        data: { request_id: REQ_A },
+      },
+    });
+    act(() => {
+      emit(handle, "notification", frame);
+    });
+    act(() => {
+      emit(handle, "notification", frame);
+    });
+
+    // Both frames invalidate; every refetch resolves to the same single
+    // server row — no duplicate cards can materialise.
+    await waitFor(() => {
+      expect(mockMyRequestResponses.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+    await waitFor(() => {
+      const data = client.getQueryData<{ responses: { id: string }[] }>(
+        keys.requests.responses(REQ_A),
+      );
+      expect(data?.responses).toHaveLength(1);
+    });
+
+    unmountQuery();
+    unmountStream();
   });
 
   it("on `auth_expired` event: clears the token and triggers the session-expired dialog", async () => {

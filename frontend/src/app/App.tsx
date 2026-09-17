@@ -128,7 +128,7 @@ function CrossTabInvalidator() {
  * remains the safety net for tab-hibernation / proxy-disconnect
  * scenarios where SSE may have dropped silently.
  */
-function NotificationStreamBridge() {
+export function NotificationStreamBridge() {
   useNotificationStream();
   return null;
 }

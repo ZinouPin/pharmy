@@ -1600,14 +1600,21 @@ class MedicationRequestService:
         self.db.flush()
         accepted = self.repo.get_by_id(str(request.id))
 
+        # 9b. Commit the transition FIRST (same commit-before-notify
+        #     ordering as respond_to_request): any SSE-triggered refetch
+        #     must read the new state, never pre-commit rows.
+        self.db.commit()
+
         # 10. Side-effects (best-effort, savepoint-protected).
         notifier = NotificationService(self.db)
+        target = {"request_id": str(request.id)}
         # Notify the accepted pharmacist — they need to confirm fulfilment.
         notifier.notify_user(
             user_id=response.pharmacist_id,
             type_=TYPE_ACCEPTANCE_PENDING,
             title=ACCEPTANCE_PENDING_TITLE,
             message=ACCEPTANCE_PENDING_PHARMACIST_MESSAGE,
+            data=target,
         )
         # Notify the patient — confirm the acceptance and what happens next.
         notifier.notify_user(
@@ -1615,6 +1622,7 @@ class MedicationRequestService:
             type_=TYPE_ACCEPTANCE_PENDING,
             title=ACCEPTANCE_PENDING_TITLE,
             message=ACCEPTANCE_PENDING_PATIENT_MESSAGE,
+            data=target,
         )
 
         # 11. Audit (best-effort).
@@ -1629,7 +1637,7 @@ class MedicationRequestService:
             ),
         )
 
-        # 12. Single commit of the transition + notifications + audit.
+        # 12. Second commit for the notifications + audit.
         self.db.commit()
         return accepted
 
@@ -1774,14 +1782,21 @@ class MedicationRequestService:
         self.db.flush()
         fulfilled = self.repo.get_by_id(str(request.id))
 
+        # 5b. Commit the transition FIRST (commit-before-notify — see
+        #     respond_to_request): SSE-triggered refetches must read the
+        #     new state, never pre-commit rows.
+        self.db.commit()
+
         # 6. Side-effects (best-effort).
         notifier = NotificationService(self.db)
+        target = {"request_id": str(request.id)}
         # Patient learns their prescription is fulfilled.
         notifier.notify_user(
             user_id=fulfilled.patient_id,
             type_=TYPE_FULFILLMENT_CONFIRMED,
             title=FULFILLMENT_CONFIRMED_TITLE,
             message=FULFILLMENT_CONFIRMED_PATIENT_MESSAGE,
+            data=target,
         )
         # Responding pharmacist always gets a confirmation of fulfilment —
         # when the patient confirmed, this is the notification the
@@ -1791,6 +1806,7 @@ class MedicationRequestService:
             type_=TYPE_FULFILLMENT_CONFIRMED,
             title=FULFILLMENT_CONFIRMED_TITLE,
             message=FULFILLMENT_CONFIRMED_PHARMACIST_MESSAGE,
+            data=target,
         )
 
         # 7. Audit (best-effort). The actor_role is recorded so analytics
@@ -1810,7 +1826,7 @@ class MedicationRequestService:
             ),
         )
 
-        # 8. Single commit.
+        # 8. Second commit for the notifications + audit.
         self.db.commit()
         return fulfilled
 
@@ -1930,11 +1946,17 @@ class MedicationRequestService:
         self.db.flush()
         reopened = self.repo.get_by_id(str(request.id))
 
+        # 5b. Commit the transition FIRST (commit-before-notify — see
+        #     respond_to_request): SSE-triggered refetches must read the
+        #     new state, never pre-commit rows.
+        self.db.commit()
+
         # 6. Side-effects (best-effort). The OTHER party gets a
         #    "fulfillment_reversed" notification so they're not left
         #    wondering why a fulfilled request re-opened. The actor does
         #    NOT get a notification (they just clicked the button).
         notifier = NotificationService(self.db)
+        target = {"request_id": str(request.id)}
         if actor_role == "patient":
             # Actor was the patient — notify the responding pharmacist.
             notifier.notify_user(
@@ -1942,6 +1964,7 @@ class MedicationRequestService:
                 type_=TYPE_FULFILLMENT_REVERSED,
                 title=FULFILLMENT_REVERSED_TITLE,
                 message=FULFILLMENT_REVERSED_PHARMACIST_MESSAGE,
+                data=target,
             )
         else:
             # Actor was the responding pharmacist — notify the patient.
@@ -1950,6 +1973,7 @@ class MedicationRequestService:
                 type_=TYPE_FULFILLMENT_REVERSED,
                 title=FULFILLMENT_REVERSED_TITLE,
                 message=FULFILLMENT_REVERSED_PATIENT_MESSAGE,
+                data=target,
             )
 
         # 7. Audit (best-effort).
@@ -1967,7 +1991,7 @@ class MedicationRequestService:
             ),
         )
 
-        # 8. Single commit.
+        # 8. Second commit for the notification + audit.
         self.db.commit()
         return reopened
 
@@ -2050,6 +2074,11 @@ class MedicationRequestService:
         self.db.flush()
         cancelled = self.repo.get_by_id(str(request.id))
 
+        # 6b. Commit the transition FIRST (commit-before-notify — see
+        #     respond_to_request): SSE-triggered refetches must read the
+        #     new state, never pre-commit rows.
+        self.db.commit()
+
         # 7. Side-effects (best-effort).
         if previously_accepted_pharmacist_id is not None:
             NotificationService(self.db).notify_user(
@@ -2057,6 +2086,7 @@ class MedicationRequestService:
                 type_=TYPE_ACCEPTANCE_CANCELLED,
                 title=ACCEPTANCE_CANCELLED_TITLE,
                 message=ACCEPTANCE_CANCELLED_PHARMACIST_MESSAGE,
+                data={"request_id": str(request.id)},
             )
 
         # 8. Audit (best-effort).
@@ -2073,7 +2103,7 @@ class MedicationRequestService:
             ),
         )
 
-        # 9. Single commit.
+        # 9. Second commit for the notification + audit.
         self.db.commit()
         return cancelled
 
@@ -2156,16 +2186,19 @@ class MedicationRequestService:
     def expire_requests(self) -> int:
         """Expire all active requests whose expiry has passed, in one batch.
 
-        Single-transaction design (Phase 8 — one operation = one transaction):
+        Commit-before-notify design (see respond_to_request): the bulk
+        UPDATE commits FIRST so SSE-triggered refetches read expired
+        rows, then notifications + audit commit second:
 
           1. DB-filtered candidate set (id + patient_id only).
           2. Single atomic bulk UPDATE to status='expired', guarded by current
-             DB state (status='active' AND expires_at < now at UPDATE time).
+             DB state (status='active' AND expires_at < now at UPDATE time),
+             committed immediately.
           3. Best-effort per-patient notifications — each flushed inside its own
              SAVEPOINT and swallowed on failure, so a notification problem can
              neither abort the expiration nor leak as an orphan commit.
           4. One batch audit record (also savepoint-protected / best-effort).
-          5. Exactly ONE commit of the whole transaction.
+          5. Second commit of the notifications + audit.
 
         No actor — this runs unattended (scheduler/CLI), so actor_user_id=None.
         Returns the number of requests expired.
@@ -2180,9 +2213,20 @@ class MedicationRequestService:
         request_ids = [str(r.id) for r in candidates]
 
         try:
-            # 2. Single atomic bulk UPDATE (flush only — no commit here).
+            # 2. Single atomic bulk UPDATE.
             count = self.repo.bulk_expire_requests(request_ids, now)
 
+            # 2b. Commit the expirations FIRST (commit-before-notify —
+            #     see respond_to_request): SSE-triggered refetches must
+            #     read the new state, never pre-commit rows.
+            self.db.commit()
+        except Exception:
+            # Only a bulk-UPDATE DB failure reaches here. Roll back so
+            # nothing partially persists.
+            self.db.rollback()
+            raise
+
+        try:
             # 3. Best-effort notifications. Each notify_user opens its own
             #    SAVEPOINT and swallows any failure, so these cannot raise into
             #    this transaction or roll it back.
@@ -2193,6 +2237,7 @@ class MedicationRequestService:
                     type_=TYPE_REQUEST_EXPIRED,
                     title=EXPIRED_TITLE,
                     message=EXPIRED_MESSAGE,
+                    data={"request_id": str(request.id)},
                 )
 
             # 4. One batch audit record (best-effort; savepoint-protected).
@@ -2212,12 +2257,14 @@ class MedicationRequestService:
                 details=f"Expired {count} requests",
             )
 
-            # 5. Single commit of the expiration + notifications + audit.
+            # 5. Second commit for the notifications + audit. The
+            #    expirations themselves are already durable (step 2b);
+            #    a failure here only loses best-effort side effects.
             self.db.commit()
         except Exception:
-            # Only a bulk-UPDATE DB failure reaches here (notifications/audit
-            # failures are swallowed inside their savepoints). Roll back the
-            # whole transaction so nothing partially persists.
+            # Notifications/audit failures are swallowed inside their
+            # savepoints, so only this final commit itself can raise.
+            # The expirations stay durable (committed in step 2b).
             self.db.rollback()
             raise
 
