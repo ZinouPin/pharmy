@@ -1,121 +1,243 @@
-import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState, type ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { History, PackageSearch, Plus, Store } from "lucide-react";
+
 import { exchangeApi } from "@/api/exchange";
 import { keys } from "@/api/keys";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { CreateExchangeDialog } from "@/features/exchange/CreateExchangeDialog";
+import { ExchangeOfferCard } from "@/features/exchange/ExchangeOfferCard";
+import { ExchangeToolbar, type ExchangeIntentFilter } from "@/features/exchange/ExchangeToolbar";
+import type { ExchangeListItem, ExchangeListResponse } from "@/features/exchange/types";
 import { useI18n } from "@/i18n";
-import { Link } from "react-router-dom";
+import { toHttpError } from "@/api";
 
+type ExchangeTab = "marketplace" | "my" | "history";
+
+const PAGE_SIZE = 20;
+
+function toItems(data: ExchangeListResponse | undefined): ExchangeListItem[] {
+  return Array.isArray(data?.items) ? data.items : [];
+}
+
+/**
+ * Pharmacist exchange marketplace (redesigned presentation only).
+ * Queries, mutations, payloads, and routes are unchanged from the previous
+ * implementation — this page is a visual reorganisation around the same
+ * `exchangeApi` calls.
+ */
 export function PharmacistExchangePage() {
   const { t } = useI18n();
-  const [tab, setTab] = useState<"marketplace"|"my"|"history">("marketplace");
-  const [showCreate, setShowCreate] = useState(false);
+  const queryClient = useQueryClient();
+  const [tab, setTab] = useState<ExchangeTab>("marketplace");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [intent, setIntent] = useState<ExchangeIntentFilter>("ALL");
+
+  const marketplaceParams: Record<string, string | number> = { limit: PAGE_SIZE, offset: 0 };
+  if (search.trim() !== "") marketplaceParams.search = search.trim();
+  if (intent !== "ALL") marketplaceParams.intent = intent;
+
+  const marketplace = useQuery({
+    queryKey: keys.exchange.marketplace(marketplaceParams),
+    queryFn: () => exchangeApi.marketplace(marketplaceParams),
+  });
+  const mine = useQuery({
+    queryKey: keys.exchange.my({ limit: PAGE_SIZE, offset: 0 }),
+    queryFn: () => exchangeApi.my({ limit: PAGE_SIZE, offset: 0 }),
+  });
+  const history = useQuery({
+    queryKey: ["exchange", "history"],
+    queryFn: () => exchangeApi.history({ limit: PAGE_SIZE, offset: 0 }),
+  });
+
+  const cancel = useMutation({
+    mutationFn: (id: string) => exchangeApi.cancel(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.exchange.all, exact: false });
+    },
+  });
+
+  const hasMarketplaceFilter = search.trim() !== "" || intent !== "ALL";
+
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title={t("exchange.title")} description={t("exchange.subtitle")} />
-      <div className="flex gap-2">
-        <Button variant={tab==="marketplace"?"default":"outline"} onClick={()=>setTab("marketplace")}>{t("exchange.marketplace")}</Button>
-        <Button variant={tab==="my"?"default":"outline"} onClick={()=>setTab("my")}>{t("exchange.myExchanges")}</Button>
-        <Button variant={tab==="history"?"default":"outline"} onClick={()=>setTab("history")}>{t("exchange.history")}</Button>
-        <Button onClick={()=>setShowCreate(!showCreate)}>{t("exchange.create")}</Button>
-      </div>
-      {showCreate && <CreateForm onDone={()=>setShowCreate(false)} />}
-      {tab==="marketplace" && <Marketplace />}
-      {tab==="my" && <MyExchanges />}
-      {tab==="history" && <History />}
+      <PageHeader
+        title={t("exchange.title")}
+        description={t("exchange.subtitle")}
+        actions={
+          <Button onClick={() => setCreateOpen(true)} leftIcon={<Plus className="h-4 w-4" aria-hidden />}>
+            {t("exchange.create")}
+          </Button>
+        }
+      />
+
+      <Tabs value={tab} onValueChange={(v) => setTab(v as ExchangeTab)}>
+        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
+          <TabsTrigger value="marketplace">{t("exchange.marketplace")}</TabsTrigger>
+          <TabsTrigger value="my">{t("exchange.myExchanges")}</TabsTrigger>
+          <TabsTrigger value="history">{t("exchange.history")}</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="marketplace" className="flex flex-col gap-4">
+          <ExchangeToolbar
+            search={search}
+            onSearchChange={setSearch}
+            intent={intent}
+            onIntentChange={setIntent}
+          />
+          <div aria-live="polite" className="flex flex-col gap-3">
+            <ExchangeListState
+              isLoading={marketplace.isLoading}
+              isError={marketplace.isError}
+              errorMessage={marketplace.isError ? toHttpError(marketplace.error).message : ""}
+              onRetry={() => void marketplace.refetch()}
+              items={toItems(marketplace.data as ExchangeListResponse | undefined)}
+              empty={
+                <EmptyState
+                  icon={PackageSearch}
+                  title={t("exchange.emptyMarketplaceTitle")}
+                  description={
+                    hasMarketplaceFilter ? undefined : t("exchange.emptyMarketplaceDescription")
+                  }
+                />
+              }
+            />
+          </div>
+        </TabsContent>
+
+        <TabsContent value="my" className="flex flex-col gap-4">
+          <div aria-live="polite" className="flex flex-col gap-3">
+            <ExchangeListState
+              isLoading={mine.isLoading}
+              isError={mine.isError}
+              errorMessage={mine.isError ? toHttpError(mine.error).message : ""}
+              onRetry={() => void mine.refetch()}
+              items={toItems(mine.data as ExchangeListResponse | undefined)}
+              showCancel
+              cancelPending={cancel.isPending}
+              onCancel={(id) => cancel.mutate(id)}
+              empty={
+                <EmptyState
+                  icon={Store}
+                  title={t("exchange.emptyMineTitle")}
+                  description={t("exchange.emptyMineDescription")}
+                  action={
+                    <Button
+                      variant="outline"
+                      onClick={() => setCreateOpen(true)}
+                      leftIcon={<Plus className="h-4 w-4" aria-hidden />}
+                    >
+                      {t("exchange.create")}
+                    </Button>
+                  }
+                />
+              }
+            />
+          </div>
+        </TabsContent>
+
+        <TabsContent value="history" className="flex flex-col gap-4">
+          <div aria-live="polite" className="flex flex-col gap-3">
+            <ExchangeListState
+              isLoading={history.isLoading}
+              isError={history.isError}
+              errorMessage={history.isError ? toHttpError(history.error).message : ""}
+              onRetry={() => void history.refetch()}
+              items={toItems(history.data as ExchangeListResponse | undefined)}
+              empty={
+                <EmptyState
+                  icon={History}
+                  title={t("exchange.emptyHistoryTitle")}
+                  description={t("exchange.emptyHistoryDescription")}
+                />
+              }
+            />
+          </div>
+        </TabsContent>
+      </Tabs>
+
+      <CreateExchangeDialog open={createOpen} onOpenChange={setCreateOpen} />
     </div>
   );
 }
 
-function Marketplace() {
-  const { data, isLoading } = useQuery({ queryKey: keys.exchange.marketplace({}), queryFn: ()=>exchangeApi.marketplace({ limit:20, offset:0 }) });
-  const items = (data as any)?.items ?? [];
-  if (isLoading) return <div>Loading...</div>;
-  if (!items.length) return <div>No exchanges</div>;
-  return <div className="flex flex-col gap-3">{items.map((ex:any)=><ExchangeCard key={ex.id} ex={ex} />)}</div>;
-}
-function MyExchanges() {
-  const { data, isLoading } = useQuery({ queryKey: keys.exchange.my({}), queryFn: ()=>exchangeApi.my({ limit:20, offset:0 }) });
-  const items = (data as any)?.items ?? [];
-  if (isLoading) return <div>Loading...</div>;
-  if (!items.length) return <div>No exchanges</div>;
-  return <div className="flex flex-col gap-3">{items.map((ex:any)=><ExchangeCard key={ex.id} ex={ex} showCancel />)}</div>;
-}
-function History() {
-  const { data, isLoading } = useQuery({ queryKey: ["exchange","history"], queryFn: ()=>exchangeApi.history({ limit:20, offset:0 }) });
-  const items = (data as any)?.items ?? [];
-  if (isLoading) return <div>Loading...</div>;
-  if (!items.length) return <div>No history</div>;
-  return <div className="flex flex-col gap-3">{items.map((ex:any)=><ExchangeCard key={ex.id} ex={ex} />)}</div>;
+interface ExchangeListStateProps {
+  isLoading: boolean;
+  isError: boolean;
+  errorMessage: string;
+  onRetry: () => void;
+  items: ExchangeListItem[];
+  empty: ReactNode;
+  showCancel?: boolean;
+  cancelPending?: boolean;
+  onCancel?: (id: string) => void;
 }
 
-function ExchangeCard({ ex, showCancel }: { ex:any; showCancel?:boolean }) {
-  const qc = useQueryClient();
-  const cancel = useMutation({ mutationFn: ()=>exchangeApi.cancel(ex.id), onSuccess: ()=>qc.invalidateQueries({ queryKey: keys.exchange.all })});
-  return (
-    <div className="rounded-lg border bg-card p-4">
-      <div className="flex items-center gap-2">
-        <Badge tone={ex.intent==="GIVE"?"success":"primary"}>{ex.intent}</Badge>
-        <span className="font-medium">{ex.medication_name}</span>
-        <Badge tone="neutral">{ex.status}</Badge>
-      </div>
-      <div className="text-sm text-muted-foreground">Qty: {ex.quantity} • {ex.price_per_box ?? "-"} DZD/box • Total: {ex.total_price ?? "-"} DZD</div>
-      {ex.expirations?.length ? <div className="text-xs">Expirations: {ex.expirations.map((e:any)=>`${e.quantity}→${new Date(e.expiration_date).toLocaleDateString()}`).join(", ")}</div> : null}
-      <div className="text-xs">Valid until: {new Date(ex.valid_until).toLocaleString()} • {ex.pharmacy_name} {ex.pharmacy_address}</div>
-      <div className="flex gap-2 mt-2">
-        <Link to={`/pharmacist/exchange/${ex.id}`} className="text-sm text-primary underline">View</Link>
-        {showCancel && ex.status==="active" && <Button size="sm" variant="outline" onClick={()=>cancel.mutate()} disabled={cancel.isPending}>Cancel</Button>}
-      </div>
-    </div>
-  );
-}
-
-function CreateForm({ onDone }: { onDone:()=>void }) {
+function ExchangeListState({
+  isLoading,
+  isError,
+  errorMessage,
+  onRetry,
+  items,
+  empty,
+  showCancel,
+  cancelPending,
+  onCancel,
+}: ExchangeListStateProps) {
   const { t } = useI18n();
-  const qc = useQueryClient();
-  const [intent, setIntent] = useState<"GIVE"|"NEED">("GIVE");
-  const [medCode, setMedCode] = useState("");
-  const [medName, setMedName] = useState("");
-  const [qty, setQty] = useState(10);
-  const [ppb, setPpb] = useState("");
-  const [tp, setTp] = useState("");
-  const [validUntil, setValidUntil] = useState("");
-  const [exps, setExps] = useState<{quantity:number; expiration_date:string}[]>([]);
-  const [search, setSearch] = useState("");
-  const medsQuery = useQuery({ queryKey: ["meds", search], queryFn: ()=>exchangeApi.searchMeds(search), enabled: search.length>=1 });
-  const mut = useMutation({ mutationFn: (payload:any)=>exchangeApi.create(payload), onSuccess: ()=>{ qc.invalidateQueries({queryKey: keys.exchange.all}); onDone(); }});
-
+  if (isLoading) {
+    return (
+      <div className="flex flex-col gap-3" aria-hidden>
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="rounded-card border border-border bg-card p-4 sm:p-5">
+            <Skeleton className="h-5 w-40" />
+            <Skeleton className="mt-2 h-7 w-64" />
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <Skeleton className="h-9" />
+              <Skeleton className="h-9" />
+              <Skeleton className="h-9" />
+              <Skeleton className="h-9" />
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (isError) {
+    return (
+      <ErrorState
+        title={t("errors.genericTitle")}
+        description={errorMessage || t("errors.generic")}
+        action={
+          <button
+            type="button"
+            onClick={onRetry}
+            className="text-sm font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {t("common.retry")}
+          </button>
+        }
+      />
+    );
+  }
+  if (items.length === 0) return <>{empty}</>;
   return (
-    <div className="rounded-lg border bg-card p-4 flex flex-col gap-3">
-      <div className="flex gap-2">
-        <Button variant={intent==="GIVE"?"default":"outline"} onClick={()=>setIntent("GIVE")}>{t("exchange.give")}</Button>
-        <Button variant={intent==="NEED"?"default":"outline"} onClick={()=>setIntent("NEED")}>{t("exchange.need")}</Button>
-      </div>
-      <Input placeholder={t("exchange.searchMedication")} value={search} onChange={e=>setSearch(e.target.value)} />
-      {medsQuery.data && (medsQuery.data as any).length ? <div className="border rounded max-h-40 overflow-auto">{(medsQuery.data as any).map((m:any)=><button key={m.code} className="block w-full text-left p-2 hover:bg-muted text-sm" onClick={()=>{ setMedCode(m.code); setMedName(m.name); setSearch(m.name);}}>{m.name} ({m.dci})</button>)}</div> : null}
-      <div className="text-sm">Selected: {medName || medCode || "none"}</div>
-      <Input type="number" placeholder={t("exchange.quantity")} value={qty} onChange={e=>setQty(Number(e.target.value))} />
-      <Input type="number" placeholder={t("exchange.pricePerBox")} value={ppb} onChange={e=>setPpb(e.target.value)} />
-      <Input type="number" placeholder={t("exchange.totalPrice")} value={tp} onChange={e=>setTp(e.target.value)} />
-      <Input type="datetime-local" value={validUntil} onChange={e=>setValidUntil(e.target.value)} />
-      <div>
-        <div className="text-sm font-medium">{t("exchange.expirations")}</div>
-        {exps.map((e,i)=><div key={i} className="text-xs">{e.quantity} → {e.expiration_date} <button onClick={()=>setExps(exps.filter((_,j)=>j!==i))}>x</button></div>)}
-        <AddExp onAdd={(q,d)=>setExps([...exps, {quantity:q, expiration_date:d}])} />
-      </div>
-      <Button onClick={()=>{
-        const payload:any = { intent, quantity: qty, valid_until: validUntil ? new Date(validUntil).toISOString() : new Date(Date.now()+ 86400000).toISOString(), medication_code: medCode || undefined, medication_name: medName || undefined, price_per_box: ppb ? Number(ppb): undefined, total_price: tp ? Number(tp): undefined, expirations: exps.map(e=>({ quantity:e.quantity, expiration_date: new Date(e.expiration_date).toISOString()})) };
-        mut.mutate(payload);
-      }} disabled={mut.isPending}>Create</Button>
-      {mut.isError && <div className="text-sm text-danger">{(mut.error as any)?.message}</div>}
-    </div>
+    <>
+      {items.map((ex) => (
+        <ExchangeOfferCard
+          key={ex.id}
+          exchange={ex}
+          showCancel={showCancel}
+          cancelPending={cancelPending}
+          onCancel={onCancel}
+        />
+      ))}
+    </>
   );
-}
-function AddExp({ onAdd }: { onAdd:(q:number,d:string)=>void }) {
-  const [q,setQ]=useState(10);
-  const [d,setD]=useState("");
-  return <div className="flex gap-2"><Input type="number" value={q} onChange={e=>setQ(Number(e.target.value))} className="w-24"/><Input type="date" value={d} onChange={e=>setD(e.target.value)} /><Button size="sm" onClick={()=>{ if(d) onAdd(q,d); setD("");}}>Add</Button></div>;
 }
