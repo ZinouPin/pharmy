@@ -1,11 +1,15 @@
-import { type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
+import { Phone } from "lucide-react";
 
 import { Brand } from "@/components/layout/brand";
 import { LanguageToggle } from "@/components/layout/language-toggle";
 import { Button } from "@/components/ui/button";
 import { Container } from "@/components/layout/container";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { useI18n } from "@/i18n";
+
+const RECLAMATION_PHONES = ["0549427466", "0674558798"];
 
 /**
  * PublicLayout — for unauthenticated marketing/auth pages. Minimal chrome: a
@@ -14,6 +18,7 @@ import { useI18n } from "@/i18n";
 export function PublicLayout({ children }: { children?: ReactNode }) {
   const { t } = useI18n();
   const { pathname } = useLocation();
+  const [reclamationOpen, setReclamationOpen] = useState(false);
   const logoClass = pathname === "/"
     ? "shrink-0 [&_img]:h-12 sm:[&_img]:h-20"
     : pathname === "/login"
@@ -54,9 +59,39 @@ export function PublicLayout({ children }: { children?: ReactNode }) {
             <Link to="/terms" className="font-medium text-primary hover:underline">
               {t("legal.footerLink")}
             </Link>
+            <span className="hidden sm:inline" aria-hidden>
+              ·
+            </span>
+            <button
+              type="button"
+              onClick={() => setReclamationOpen(true)}
+              className="font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {t("legal.reclamationLink")}
+            </button>
           </div>
         </Container>
       </footer>
+      <Dialog open={reclamationOpen} onOpenChange={setReclamationOpen}>
+        <DialogContent
+          title={t("legal.reclamationTitle")}
+          description={t("legal.reclamationBody")}
+        >
+          <div className="flex flex-col gap-2">
+            {RECLAMATION_PHONES.map((phone) => (
+              <a
+                key={phone}
+                href={`tel:${phone}`}
+                dir="ltr"
+                className="inline-flex items-center gap-2 rounded-input border border-border px-3 py-2 text-sm font-medium text-foreground transition-colors hover:border-primary/50 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Phone className="h-4 w-4 text-primary" aria-hidden />
+                {phone}
+              </a>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

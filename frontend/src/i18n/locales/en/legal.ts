@@ -12,4 +12,7 @@ export const legal = {
     checkbox: "I have read and agree to the Terms and Privacy Policy (Articles 1–107).",
   },
   footerLink: "Privacy & Policy",
+  reclamationLink: "Reclamation",
+  reclamationTitle: "Reclamation",
+  reclamationBody: "To file a complaint, call us on one of these numbers:",
 } as const;
