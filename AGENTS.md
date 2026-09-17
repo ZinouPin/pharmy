@@ -891,6 +891,28 @@ The test suite hides this: the `client` fixture overrides `get_db` to yield the 
 - **Pitfall — when adding a new key family**: if the new key is designed as a prefix (e.g. `["admin", "users"]` cascading to every `["admin", "users", *]`), document the prefix-ness in `keys.ts` and use `exact: false` in every invalidation. Don't rely on the React Query default — it will silently no-op.
 - **Pitfall — `crossTab.test.ts` `setQueryData` on inactive queries**: the existing test infrastructure uses `setQueryData` to populate the cache. React Query's `state.isInvalidated` only flips for ACTIVE observers (queries with at least one `useQuery` subscriber). To assert the cascade semantically, the test now ALSO calls `invalidateQueries` itself and inspects `getQueryCache().find(...).state.isInvalidated` directly. The spy assertion is the authoritative check; the cache inspection is the demonstration that `exact: false` actually does what the contract says.
 
+## Real-time sync: commit-before-notify + targeted invalidation
+
+**Problem**: SSE notification events arrived BEFORE the backend committed the DB transaction. The refetch triggered by `invalidateQueries` read stale data (no new response row yet), so the patient's detail page showed an empty responses list even after a pharmacist responded.
+
+**Fix (2-part)**:
+
+1. **Commit-before-notify reorder** in 6 service methods (`respond_to_request`, `accept_response`, `confirm_fulfillment`, `undo_fulfillment`, `cancel_acceptance`, `expire_requests`): the `db.commit()` now runs BEFORE `notification_bus.publish()`. The SSE event only fires after the row is durable in the DB, so the refetch always reads the committed data. The audit row is written via savepoint BEFORE the commit, so it's committed atomically with the business data.
+
+2. **Targeted invalidation** in `useNotificationStream.handleNotification`: when the SSE frame carries `data.request_id`, `invalidateRequestCaches` invalidates ONLY the exact keys for that request (`keys.requests.detail(id)`, `keys.requests.responses(id)`, `keys.requests.mine()`, `keys.requests.history("patient")`, `keys.dashboard.patient()`). This avoids invalidating unrelated requests' caches (e.g. event for request A doesn't refetch request B). Frames without a request id fall back to the broader `invalidateRelatedQueries`.
+
+**Backend changes**:
+- `notifications.py`: SSE payload now includes `data: { request_id }` on request-lifecycle events
+- `notification.py` model: new nullable `data` column (JSON)
+- `medication_request_service.py`, `pharmacy_response_service.py`, `notification_service.py`: commit-before-notify reorder
+- Migration `f6a7b8c9d0e1_add_data_to_notifications.py`: adds `data` column
+
+**Frontend changes**:
+- `useNotificationStream.ts`: `invalidateRequestCaches` function with targeted exact-key invalidation + `asRequestId` UUID guard
+- `useNotificationStream.test.tsx`: tests for targeted invalidation and the gap-toast counter
+
+**Test invariant**: The `request-detail-sync.test.tsx` test uses `data-testid="response-pharmacy-block"` (from `request-responses.tsx`) to assert the new row renders, NOT `getByText("Pharmacie X")` — the pharmacy name is rendered inside a label span (`{t("patient.detail.pharmacyNameLabel")}: {r.pharmacy_name}`) so exact text matching fails. The test mocks `mockMyRequestResponses` with `.mockResolvedValueOnce({ responses: [] })` then `.mockResolvedValue({ responses: [YES_RESPONSE] })` so the second call (the refetch) returns the new row.
+
 ## `response_count` on patient list/detail (batched, no N+1)
 
 - **`MedicationRequestRead.response_count: int = 0`** carries the live COUNT(*) of pharmacy_responses (YES + NO) for a request. Defaulted (wire-stable additive). Populated on `GET /requests/me`, `GET /requests/history`, and `GET /requests/{id}`.
