@@ -100,6 +100,41 @@ def test_get_patient_profile_requires_patient_role(client, db_session):
     assert r.status_code == 403, r.text
 
 
+def test_get_patient_profile_reads_db_when_auth_cache_hits(client, db_session, monkeypatch):
+    """Regression: the auth dependency returns a cached/transient User on a
+    Redis auth-info cache hit, and that cached object's
+    ``default_wilaya_code`` is ALWAYS None (the cached dict carries only
+    token_version/status/role/phone/name). The GET must reload from the DB,
+    or every cache hit shows "not set" right after a successful save.
+    """
+    create, login = _helpers(client, db_session)
+    create("patient", "auto-")
+    h = login(_lookup_phone(db_session, "patient"))
+    # Persist a saved wilaya.
+    r = client.put(
+        "/me/patient-profile", headers=h, json={"default_wilaya_code": "19"}
+    )
+    assert r.status_code == 200, r.text
+
+    # Simulate a warm Redis auth cache: get_user_auth returns a cached dict
+    # WITHOUT default_wilaya_code (mirroring _build_cached_user's fields).
+    import app.api.deps as deps_mod
+
+    fake_cached = {
+        "token_version": 0,
+        "status": "active",
+        "role": "patient",
+        "phone": _lookup_phone(db_session, "patient"),
+        "name": "Patient",
+    }
+    monkeypatch.setattr(deps_mod.cache, "get_user_auth", lambda uid: fake_cached)
+
+    r2 = client.get("/me/patient-profile", headers=h)
+    assert r2.status_code == 200, r2.text
+    # MUST read the DB value, not the cached user's None.
+    assert r2.json() == {"default_wilaya_code": "19"}
+
+
 # -----------------------------------------------------------------------
 # PUT /me/patient-profile
 # -----------------------------------------------------------------------

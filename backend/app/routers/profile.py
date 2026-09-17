@@ -56,11 +56,25 @@ _NO_STORE = {"Cache-Control": "no-store"}
 # -----------------------------------------------------------------------
 @router.get("/patient-profile")
 def get_patient_profile(
+    db: Session = Depends(get_db),
     patient: User = Depends(get_current_patient),
 ) -> JSONResponse:
     """Return the patient's saved default wilaya (or ``null``)."""
+    # Reload from DB — the auth dependency may return a cached/transient
+    # User (Redis auth-info cache) whose ``default_wilaya_code`` is always
+    # None (the cached dict carries only token_version/status/role/phone/
+    # name, never the profile fields). Reading the cached object here made
+    # every cache hit return "not set" right after a successful save.
+    # Same defensive reload as the PUT below.
+    repo = UserRepository(db)
+    db_user = repo.get_by_id(str(patient.id))
+    if db_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found.",
+        )
     payload = PatientProfileRead(
-        default_wilaya_code=patient.default_wilaya_code
+        default_wilaya_code=db_user.default_wilaya_code
     ).model_dump()
     return JSONResponse(content=payload, headers=_NO_STORE)
 
