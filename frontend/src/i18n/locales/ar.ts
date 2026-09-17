@@ -521,6 +521,7 @@ export const dictionary: Dictionary = {
       passwordPlaceholder: "••••••••",
       noAccount: "ليس لديك حساب؟",
       signUp: "التسجيل",
+      rememberMe: "تذكرني",
       invalidCredentials: "رقم الهاتف أو كلمة المرور غير صحيحة",
       showPassword: "إظهار كلمة المرور",
       hidePassword: "إخفاء كلمة المرور",

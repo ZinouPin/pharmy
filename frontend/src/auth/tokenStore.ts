@@ -13,8 +13,25 @@
 
 const STORAGE_KEY = "pharmy.token";
 
+/**
+ * Remember-me choice hint (NOT a secret — just "1"/"0"). Tells the boot
+ * sequence whether attempting a silent refresh is worthwhile. The actual
+ * session lives in the HttpOnly refresh cookie; this flag merely avoids a
+ * doomed refresh POST for users who chose session-only login (or never
+ * logged in). Cleared on logout and whenever the session proves dead.
+ */
+const REMEMBER_KEY = "pharmy.remember";
+
 function isBrowser(): boolean {
   return typeof window !== "undefined" && typeof window.sessionStorage !== "undefined";
+}
+
+function isLocalStorageAvailable(): boolean {
+  try {
+    return typeof window !== "undefined" && typeof window.localStorage !== "undefined";
+  } catch {
+    return false;
+  }
 }
 
 /** Subscribe to cross-tab token changes (storage events are per-window/tab
@@ -49,5 +66,36 @@ export const tokenStore = {
     return () => {
       listeners.delete(listener);
     };
+  },
+
+  /** Last Remember-me choice ("1"/"0"), or null if never chosen. */
+  getRememberChoice(): boolean | null {
+    if (!isLocalStorageAvailable()) return null;
+    try {
+      const raw = window.localStorage.getItem(REMEMBER_KEY);
+      if (raw === "1") return true;
+      if (raw === "0") return false;
+      return null;
+    } catch {
+      return null;
+    }
+  },
+
+  setRememberChoice(remember: boolean): void {
+    if (!isLocalStorageAvailable()) return;
+    try {
+      window.localStorage.setItem(REMEMBER_KEY, remember ? "1" : "0");
+    } catch {
+      /* best-effort: choice hint must never break auth */
+    }
+  },
+
+  clearRememberChoice(): void {
+    if (!isLocalStorageAvailable()) return;
+    try {
+      window.localStorage.removeItem(REMEMBER_KEY);
+    } catch {
+      /* best-effort */
+    }
   },
 } as const;

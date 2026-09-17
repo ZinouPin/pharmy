@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { ArrowRight, Lock, Phone, Timer } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
@@ -14,6 +15,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Brand } from "@/components/layout/brand";
 import { Container } from "@/components/layout/container";
 import { useAuth, LoginError } from "@/auth";
+import { tokenStore } from "@/auth/tokenStore";
 import { ROLE_HOME } from "@/lib/domain";
 import { useLockout } from "@/hooks/useLockout";
 import { useI18n } from "@/i18n";
@@ -21,6 +23,7 @@ import { useI18n } from "@/i18n";
 const schema = z.object({
   phone: z.string().min(1, "auth.validation.phoneRequired").regex(/^0\d{9}$/, "auth.validation.phoneInvalid"),
   password: z.string().min(1, "auth.validation.passwordRequired"),
+  remember: z.boolean(),
 });
 type FormValues = z.infer<typeof schema>;
 
@@ -56,7 +59,8 @@ export function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { phone: "", password: "" },
+    // Pre-check from the last choice; default ON for first-time visitors.
+    defaultValues: { phone: "", password: "", remember: tokenStore.getRememberChoice() ?? true },
   });
 
   // Translate a validation message key that zod stored on the field error.
@@ -64,7 +68,7 @@ export function LoginPage() {
 
   const onSubmit = async (values: FormValues) => {
     try {
-      const user = await login(values.phone, values.password);
+      const user = await login(values.phone, values.password, values.remember);
       navigate(from ?? ROLE_HOME[user.role], { replace: true });
     } catch (err) {
       if (err instanceof LoginError) {
@@ -178,6 +182,11 @@ export function LoginPage() {
                     />
                   )}
                 </Field>
+
+                <label className="flex cursor-pointer items-center gap-2.5 text-sm text-foreground">
+                  <Checkbox disabled={lockout.locked} {...register("remember")} />
+                  <span>{t("auth.login.rememberMe")}</span>
+                </label>
 
                 <Button
                   type="submit"

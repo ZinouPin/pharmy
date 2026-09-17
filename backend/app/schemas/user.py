@@ -39,6 +39,10 @@ class UserRegister(BaseModel):
 class UserLogin(BaseModel):
     phone: str = Field(..., min_length=1, max_length=32)
     password: str = Field(..., min_length=1, max_length=255)
+    # Remember-me: True (default) persists the refresh cookie for
+    # REFRESH_TOKEN_EXPIRE_DAYS; False issues a session cookie that dies
+    # with the browser. Never a password — only cookie persistence.
+    remember: bool = True
 
     @field_validator("phone")
     @classmethod

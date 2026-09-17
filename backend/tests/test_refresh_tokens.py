@@ -639,3 +639,63 @@ def test_refresh_rate_limit_keys_by_ip(monkeypatch):
     # Different IP: independent window.
     # (No exception expected — different key.)
     RefreshRateLimiter.check("ip-B")
+
+
+# ------------------------------------------------------------------
+# Remember-me: persistent vs session refresh cookie
+# ------------------------------------------------------------------
+
+def _set_cookie_header(response) -> str:
+    return response.headers.get("set-cookie", "")
+
+
+def test_login_default_is_persistent_cookie(client):
+    """Omitting `remember` preserves the historical behavior (Max-Age set)."""
+    phone = _register_patient(client)
+    r = client.post("/auth/login", json={"phone": phone, "password": "SuperSecret1"})
+    assert r.status_code == 200, r.text
+    header = _set_cookie_header(r).lower()
+    assert "httponly" in header
+    assert "max-age=" in header
+
+
+def test_login_remember_true_sets_persistent_cookie(client):
+    phone = _register_patient(client)
+    r = client.post(
+        "/auth/login",
+        json={"phone": phone, "password": "SuperSecret1", "remember": True},
+    )
+    assert r.status_code == 200, r.text
+    assert "max-age=" in _set_cookie_header(r).lower()
+
+
+def test_login_remember_false_sets_session_cookie(client):
+    """Remember OFF: cookie without Max-Age/Expires dies with the browser."""
+    phone = _register_patient(client)
+    r = client.post(
+        "/auth/login",
+        json={"phone": phone, "password": "SuperSecret1", "remember": False},
+    )
+    assert r.status_code == 200, r.text
+    header = _set_cookie_header(r).lower()
+    assert "httponly" in header  # still HttpOnly
+    assert "max-age=" not in header
+    assert "expires=" not in header
+
+
+def test_session_cookie_still_refreshes_within_session(client):
+    """The session cookie is a fully valid refresh token while it lives."""
+    phone = _register_patient(client)
+    r = client.post(
+        "/auth/login",
+        json={"phone": phone, "password": "SuperSecret1", "remember": False},
+    )
+    assert r.status_code == 200, r.text
+    cookie_val = _cookie_value(r.cookies)
+    assert cookie_val is not None
+    r2 = client.post(
+        "/auth/refresh",
+        cookies={settings.REFRESH_COOKIE_NAME: cookie_val},
+    )
+    assert r2.status_code == 200, r2.text
+    assert "access_token" in r2.json()

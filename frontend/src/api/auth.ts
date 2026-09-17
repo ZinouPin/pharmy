@@ -67,12 +67,16 @@ export const authApi = {
     });
   },
 
-  /** POST /auth/login — JSON {phone,password} -> {access_token}. */
-  login(phone: string, password: string): Promise<TokenResponse> {
+  /**
+   * POST /auth/login — JSON {phone,password,remember} -> {access_token}.
+   * `remember=false` issues a session-only refresh cookie (dies with the
+   * browser); `true` (default) persists it per REFRESH_TOKEN_EXPIRE_DAYS.
+   */
+  login(phone: string, password: string, remember = true): Promise<TokenResponse> {
     return http<TokenResponse>({
       method: "POST",
       url: "/auth/login",
-      data: { phone, password },
+      data: { phone, password, remember },
     });
   },
 

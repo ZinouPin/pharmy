@@ -6,6 +6,7 @@ import { z } from "zod";
 import { Lock, Phone, ShieldAlert } from "lucide-react";
 
 import { sessionExpiry } from "@/auth/sessionExpiry";
+import { tokenStore } from "@/auth/tokenStore";
 import { useAuth, LoginError } from "@/auth";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
@@ -65,7 +66,13 @@ export function SessionExpiredDialog() {
   const onSubmit = async (values: FormValues) => {
     setRootError(null);
     try {
-      const user = await login(values.phone, values.password);
+      // Preserve the original Remember-me choice (session-only logins
+      // must not be silently upgraded to persistent on re-login).
+      const user = await login(
+        values.phone,
+        values.password,
+        tokenStore.getRememberChoice() ?? true,
+      );
       const { returnTo } = sessionExpiry.get();
       close();
       // Return the user to where they were — or their role home as a fallback.

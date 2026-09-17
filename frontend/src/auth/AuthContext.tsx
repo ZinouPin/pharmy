@@ -25,7 +25,7 @@ import {
 } from "react";
 
 import { authApi } from "@/api";
-import { toHttpError, type HttpError } from "@/api/client";
+import { toHttpError, trySilentRefresh, type HttpError } from "@/api/client";
 import { tokenStore } from "@/auth/tokenStore";
 import { resolveCurrentUser } from "@/auth/resolveCurrentUser";
 import type { AuthUser, UserRole, UserStatus } from "@/types/domain";
@@ -81,8 +81,10 @@ export interface AuthContextValue extends AuthState {
   /** Current user's status, or null when anonymous/loading. */
   status: UserStatus | null;
   /** Authenticate with phone/password; returns the user on success.
-   *  Throws LoginError on any rejection (401/423/403/503/etc). */
-  login: (phone: string, password: string) => Promise<AuthUser>;
+   *  `remember=false` issues a session-only refresh cookie (dies with the
+   *  browser); `true` (default) persists it per server policy. Throws
+   *  LoginError on any rejection (401/423/403/503/etc). */
+  login: (phone: string, password: string, remember?: boolean) => Promise<AuthUser>;
   /** Clear the local session and revoke the current refresh session on the server. */
   logout: () => Promise<void>;
   /** Server-side logout-all: bumps token_version, then clears locally. */
@@ -97,8 +99,10 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>(() => {
-    // If there is no token at boot, skip straight to anonymous (no flash).
-    return tokenStore.get()
+    // Boot through "loading" whenever a session might exist: a cached
+    // access token (same-tab reload) OR a remembered choice (the HttpOnly
+    // refresh cookie may survive a restart). Otherwise anonymous, no flash.
+    return tokenStore.get() || tokenStore.getRememberChoice()
       ? { phase: "loading", user: null }
       : { phase: "anonymous", user: null };
   });
@@ -122,6 +126,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clearSession = useCallback(() => {
     tokenStore.clear();
+    tokenStore.clearRememberChoice();
     clearRoleHint();
     if (mounted.current) setState({ phase: "anonymous", user: null });
   }, []);
@@ -130,12 +135,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const bootstrap = useCallback(async () => {
     if (bootstrapping.current) return;
     bootstrapping.current = true;
-    const token = tokenStore.get();
-    if (!token) {
-      bootstrapping.current = false;
-      return;
-    }
     try {
+      let token = tokenStore.get();
+      if (!token) {
+        // No cached access token (fresh tab / restarted browser). If the
+        // user chose Remember-me, the HttpOnly refresh cookie may still be
+        // alive — try a single silent refresh before giving up.
+        if (!tokenStore.getRememberChoice()) {
+          if (mounted.current) setState({ phase: "anonymous", user: null });
+          return;
+        }
+        token = await trySilentRefresh();
+        if (!token) {
+          // No usable cookie (expired/revoked/cleared) — stay logged out
+          // and drop the stale hint so we don't retry every boot.
+          clearSession();
+          return;
+        }
+      }
       const result = await resolveCurrentUser(token);
       if (mounted.current && result.ok) {
         setState({ phase: "authed", user: result.user });
@@ -152,7 +169,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Boot once on mount (and when the token appears/clears externally).
   useEffect(() => {
-    if (tokenStore.get()) void bootstrap();
+    if (tokenStore.get() || tokenStore.getRememberChoice()) void bootstrap();
     const unsubscribe = tokenStore.subscribe((token) => {
       if (!token && state.phase === "authed") clearSession();
     });
@@ -163,15 +180,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   /* ------------------------------------------------- public actions */
 
   const login = useCallback(
-    async (phone: string, password: string): Promise<AuthUser> => {
+    async (phone: string, password: string, remember = true): Promise<AuthUser> => {
       // 1) Obtain a token. Map auth-specific failures precisely.
       let access_token: string;
       try {
-        const tokenRes = await authApi.login(phone, password);
+        const tokenRes = await authApi.login(phone, password, remember);
         access_token = tokenRes.access_token;
       } catch (err) {
         throw mapLoginError(err);
       }
+      // Record the persistence choice (non-sensitive hint only) so boot
+      // knows whether a silent refresh is worthwhile.
+      tokenStore.setRememberChoice(remember);
       // 2) Resolve role/status from the token.
       const result = await resolveCurrentUser(access_token, phone);
       if (!result.ok) {

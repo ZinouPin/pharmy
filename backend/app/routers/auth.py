@@ -29,9 +29,17 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 _PHONE_REGEX = re.compile(r"^0\d{9}$")
 
 
-def _set_refresh_cookie(response: Response, raw_token: str) -> None:
-    """Set the HttpOnly refresh token cookie on the response."""
-    max_age = settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400
+def _set_refresh_cookie(
+    response: Response, raw_token: str, *, persistent: bool = True
+) -> None:
+    """Set the HttpOnly refresh token cookie on the response.
+
+    ``persistent=True`` (default) sets Max-Age so the session survives
+    browser restarts (Remember-me ON). ``False`` omits Max-Age, making it
+    a session cookie that dies with the browser (Remember-me OFF). The
+    server-side session expiry is identical either way.
+    """
+    max_age = settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400 if persistent else None
     secure = settings.REFRESH_COOKIE_SECURE and settings.ENVIRONMENT != "development"
     response.set_cookie(
         key=settings.REFRESH_COOKIE_NAME,
@@ -150,7 +158,7 @@ def login(
     # security impact.
     ua = (request.headers.get("user-agent") or "")[:512]
     raw_refresh, _ = refresh_svc.issue_session(user, user_agent=ua)
-    _set_refresh_cookie(response, raw_refresh)
+    _set_refresh_cookie(response, raw_refresh, persistent=credentials.remember)
     db.commit()
 
     return Token(access_token=access_token, token_type="bearer")

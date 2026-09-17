@@ -9,6 +9,7 @@ export const auth = {
     passwordPlaceholder: "••••••••",
     noAccount: "Don't have an account?",
     signUp: "Sign up",
+    rememberMe: "Remember me",
     invalidCredentials: "Phone or password is incorrect",
     showPassword: "Show password",
     hidePassword: "Hide password",

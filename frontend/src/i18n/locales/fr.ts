@@ -523,6 +523,7 @@ export const dictionary: Dictionary = {
       passwordPlaceholder: "••••••••",
       noAccount: "Vous n'avez pas de compte ?",
       signUp: "S'inscrire",
+      rememberMe: "Se souvenir de moi",
       invalidCredentials: "Numéro de téléphone ou mot de passe incorrect",
       showPassword: "Afficher le mot de passe",
       hidePassword: "Masquer le mot de passe",

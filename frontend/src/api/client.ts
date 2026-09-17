@@ -145,6 +145,15 @@ async function attemptRefresh(): Promise<string | null> {
   return refreshPromise;
 }
 
+/**
+ * Public wrapper for the boot sequence: try to mint an access token from
+ * the HttpOnly refresh cookie (Remember-me ON). Resolves with the token,
+ * or null when there is no usable cookie. Never throws.
+ */
+export function trySilentRefresh(): Promise<string | null> {
+  return attemptRefresh();
+}
+
 /* ------------------------------------------------- request interceptor */
 
 api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
