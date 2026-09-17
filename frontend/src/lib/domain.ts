@@ -148,11 +148,9 @@ export const ROLE_NAV: Record<UserRole, NavItem[]> = {
     { labelKey: "nav.home", to: "/patient/dashboard", icon: "home" },
     { labelKey: "nav.new", to: "/patient/request/new", icon: "plus" },
     { labelKey: "nav.history", to: "/patient/requests", icon: "history" },
-    { labelKey: "nav.inbox", to: "/patient/notifications", icon: "bell", badgeKey: "unread" },
-    { labelKey: "nav.profile", to: "/patient/profile", icon: "settings" },
-    // Last on purpose: the mobile bottom bar renders slice(0, 5), so
-    // appending keeps every existing mobile tab in place.
     { labelKey: "nav.openServices", to: "/patient/open-services", icon: "building" },
+    { labelKey: "nav.profile", to: "/patient/profile", icon: "settings" },
+    { labelKey: "nav.inbox", to: "/patient/notifications", icon: "bell", badgeKey: "unread" },
   ],
   pharmacist: [
     { labelKey: "nav.feed", to: "/pharmacist/feed", icon: "feed" },
