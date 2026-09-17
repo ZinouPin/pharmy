@@ -28,7 +28,8 @@ export function usePatientProfile(role: UserRole | null | undefined) {
     queryKey: keys.profile.patient(),
     queryFn: () => profileApi.getPatientProfile(),
     enabled: role === "patient",
-    staleTime: 60_000,
+    staleTime: 0,
+    refetchOnMount: true,
   });
 }
 
@@ -38,6 +39,7 @@ export function useUpdatePatientProfile() {
     mutationFn: (input: PatientProfileUpdate) => profileApi.updatePatientProfile(input),
     onSuccess: (data) => {
       queryClient.setQueryData(keys.profile.patient(), data);
+      void queryClient.invalidateQueries({ queryKey: keys.profile.patient() });
       bus.emit([keys.profile.all]);
     },
     onError: (error: HttpError) => {
@@ -55,13 +57,9 @@ export function usePharmacistProfile(
   return useQuery({
     queryKey: keys.profile.pharmacist(),
     queryFn: () => profileApi.getPharmacistProfile(),
-    // Only APPROVED pharmacists can hit /me/pharmacist-profile — the endpoint
-    // 403s for pending/rejected/suspended pharmacists. Routing deliberately
-    // keeps /pharmacist/profile reachable for gated pharmacists (so they have
-    // somewhere to land), so without this status gate the page would fire a
-    // doomed 403 query on every mount for a non-approved pharmacist.
     enabled: role === "pharmacist" && status === "approved",
-    staleTime: 60_000,
+    staleTime: 0,
+    refetchOnMount: true,
   });
 }
 
@@ -71,6 +69,7 @@ export function useUpdatePharmacistProfile() {
     mutationFn: (input: PharmacistProfileUpdate) => profileApi.updatePharmacistProfile(input),
     onSuccess: (data) => {
       queryClient.setQueryData(keys.profile.pharmacist(), data);
+      void queryClient.invalidateQueries({ queryKey: keys.profile.pharmacist() });
       // Changing the targeted wilayas re-scopes the feed, analytics, and
       // notifications — invalidate everything that depends on the
       // pharmacist's view of requests.
