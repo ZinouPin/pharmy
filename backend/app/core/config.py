@@ -129,6 +129,19 @@ class Settings(BaseSettings):
     # Contact URL included in the VAPID JWT `sub` claim (RFC 8292 requires a
     # URL or mailto: so a push service can contact the operator).
     VAPID_SUBJECT: str = "mailto:admin@example.com"
+
+    # --- Native push (Android FCM; Windows WNS stubbed) ---
+    # Path to a Firebase service-account JSON file (server-side ONLY, e.g.
+    # mounted secret or host path). Empty = native push disabled entirely
+    # (device registration still works; fan-out becomes a no-op). The
+    # project_id is read from the JSON itself — no separate env var.
+    # The file must never be committed and never exposed to clients.
+    FCM_CREDENTIALS_FILE: str = ""
+    # Windows Push Notification Services credentials for the future WNS
+    # sender. Empty = windows pushes are skipped (see
+    # app/core/native_push.py::send_wns). Server-side ONLY.
+    WNS_PACKAGE_SID: str = ""
+    WNS_CLIENT_SECRET: str = ""
     # Run the data-retention cleanup job every N seconds. 0 disables.
     SCHEDULER_CLEANUP_INTERVAL_SECONDS: int = 86400  # daily
     # --- Prescription image retention (Phase F9.2) ---

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Pharmy</string>
+    <string name="title_activity_main">Pharmy</string>
+    <string name="package_name">com.pharmy.app</string>
+    <string name="custom_url_scheme">com.pharmy.app</string>
+</resources>

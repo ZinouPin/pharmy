@@ -37,6 +37,7 @@ from app.routers import (
     medication_requests,
     meta,
     my_requests,
+    devices,
     notifications,
     pharmacy_responses,
     profile,
@@ -405,6 +406,7 @@ app.include_router(dashboard.router)
 app.include_router(analytics.router)
 app.include_router(notifications.router)
 app.include_router(push.router)
+app.include_router(devices.router)
 app.include_router(maintenance.router)
 app.include_router(meta.router)
 app.include_router(profile.router)

@@ -27,6 +27,18 @@ self.addEventListener("activate", (event) => {
 // sound. Dedup: when a Pharmy tab is visibly open, the foreground SSE path
 // already toasted + beeped, so the push is skipped (clients.visibilityState
 // check) instead of double-notifying.
+//
+// Custom sound — INVESTIGATED 2026-09-09, NOT possible, do NOT add a `sound`
+// option here: the WHATWG Notifications spec (`NotificationOptions`) has no
+// `sound` member — `silent` (null = platform conventions) is the only
+// sound-related control — and Chrome implements exactly that. Google's own
+// web.dev docs state "no browser has support for this option", and a
+// `sound:` key passed to showNotification() is silently ignored (unknown
+// dictionary members never throw). So the background toast ALWAYS uses the
+// OS/browser notification sound; Pharmy's notification.mp3 plays ONLY via
+// the foreground page (SSE path in notificationsDesktop.ts + lib/sound.ts).
+// Playing audio from this worker (Audio/hidden page/autoplay hacks) is
+// unreliable by design (no DOM, throttled/frozen context) — never attempt it.
 self.addEventListener("push", (event) => {
   let data = {};
   try {

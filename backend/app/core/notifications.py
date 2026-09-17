@@ -288,6 +288,23 @@ class InAppProvider:
         except Exception as exc:  # noqa: BLE001 — best-effort
             logger.warning("Web Push fan-out failed: %s", exc)
 
+        # Native fan-out (Android FCM / Windows WNS): the server delivers
+        # to EVERY registered destination; foreground suppression is each
+        # client's job (SW visible-tab skip; native shell in-app render).
+        # Best-effort: failures never affect the in-app row.
+        try:
+            from app.services.native_push_service import NativePushService
+
+            NativePushService(self._db).push_to_user(
+                str(payload.recipient_id),
+                str(created.id),
+                created.type,
+                created.title,
+                created.message,
+            )
+        except Exception as exc:  # noqa: BLE001 — best-effort
+            logger.warning("Native push fan-out failed: %s", exc)
+
         return NotificationResult(
             delivered=True, provider=self.name, notification=created
         )

@@ -11,6 +11,7 @@ import { sessionExpiry } from "@/auth/sessionExpiry";
 import { configureHttp, type HttpError } from "@/api/client";
 import { createQueryClient } from "@/lib/queryClient";
 import { useCrossTabInvalidator } from "@/lib/crossTab";
+import { useNativePush } from "@/hooks/useNativePush";
 import { useNotificationStream } from "@/hooks/useNotificationStream";
 import { useWebPushSubscription } from "@/hooks/useWebPushSubscription";
 import { InstallPromptBridge } from "@/components/pwa/InstallPrompt";
@@ -82,6 +83,7 @@ function AppShell() {
         <HttpHandlersSetup />
         <CrossTabInvalidator />
         <NotificationStreamBridge />
+        <NativePushBridge />
         <WebPushBridge />
         <TermsGate />
         <NotificationPermissionGate />
@@ -128,6 +130,16 @@ function CrossTabInvalidator() {
  */
 function NotificationStreamBridge() {
   useNotificationStream();
+  return null;
+}
+
+/**
+ * Native push bridge (Android FCM via Capacitor). Complete no-op on the
+ * web; inside the native shell it registers the FCM token (POST /devices),
+ * renders foreground pushes in-app, and routes notification taps.
+ */
+function NativePushBridge() {
+  useNativePush();
   return null;
 }
 

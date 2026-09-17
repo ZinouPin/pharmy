@@ -1,0 +1,28 @@
+<!-- Pharmy Windows toast template (custom audio).
+  Mechanism: Windows App SDK / WinRT toast XML supports an <audio> element
+  with an ms-appx:/// URI pointing at a packaged sound file. There is NO
+  browser involved on this path — the OS plays the file.
+
+  Requirements (all operator-side, unverified in this repo):
+  1. A packaged Windows app identity (MSIX, or sparse package for an
+     unpackaged WebView2 app) with a Start-menu shortcut carrying the
+     app's AppUserModelID — toasts without an identity do not persist.
+  2. notification.mp3 packaged as Content at the path below
+     (source of truth: frontend/src/assets/sounds/notification.mp3).
+  3. For background/closed-app delivery: WNS (Windows Push Notification
+     Services) channel registration → POST the registration URI to
+     /devices {platform:"windows"} → backend WNS sender (currently a
+     stub; needs WNS_PACKAGE_SID/WNS_CLIENT_SECRET wiring).
+
+  {TITLE} / {BODY} / {DEEPLINK} are substituted per notification.
+  The deep link reuses the server-computed `url` (same-origin SPA path).
+-->
+<toast launch="{DEEPLINK}" displayTimestamp="{TIMESTAMP}">
+  <visual>
+    <binding template="ToastGeneric">
+      <text>{TITLE}</text>
+      <text>{BODY}</text>
+    </binding>
+  </visual>
+  <audio src="ms-appx:///Assets/Sounds/notification.mp3" loop="false"/>
+</toast>

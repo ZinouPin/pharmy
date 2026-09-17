@@ -38,6 +38,7 @@ EXPECTED_ONDELETE = {
     ("notifications", "user_id"): "CASCADE",
     ("refresh_sessions", "user_id"): "CASCADE",
     ("push_subscriptions", "user_id"): "CASCADE",
+    ("device_tokens", "user_id"): "CASCADE",
     # SET NULL — preserve history when the referenced row is removed.
     ("medication_requests", "accepted_response_id"): "SET NULL",
     ("medication_requests", "fulfilled_by_response_id"): "SET NULL",
