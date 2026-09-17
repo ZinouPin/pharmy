@@ -539,6 +539,8 @@ export const dictionary: Dictionary = {
       haveAccount: "لديك حساب بالفعل؟",
       areYouPharmacy: "هل أنت صيدلية؟",
       registerPharmacist: "التسجيل كصيدلي",
+      termsConsentPrefix: "أوافق على",
+      termsConsentLink: "سياسة الخصوصية",
     },
     registerPharmacist: {
       ...en.auth.registerPharmacist,
@@ -586,6 +588,7 @@ export const dictionary: Dictionary = {
       confirmRequired: "قم بتأكيد كلمة المرور",
       fieldRequired: "هذا الحقل مطلوب",
       fileRequired: "ارفع مستند إثبات",
+      termsRequired: "يجب الموافقة على سياسة الخصوصية للتسجيل",
     },
     lockout: {
       ...en.auth.lockout,

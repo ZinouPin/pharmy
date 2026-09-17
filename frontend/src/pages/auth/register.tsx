@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
+import { TermsConsent } from "@/components/auth/TermsConsent";
 import { Card, CardContent } from "@/components/ui/card";
 import { Brand } from "@/components/layout/brand";
 import { Container } from "@/components/layout/container";
@@ -17,6 +18,7 @@ import { authApi } from "@/api";
 import { toHttpError } from "@/api/client";
 import { useAuth } from "@/auth";
 import { ROLE_HOME } from "@/lib/domain";
+import { writeTermsAccepted } from "@/lib/termsConsent";
 import { useI18n } from "@/i18n";
 
 // Mirrors backend UserRegister._validate_password (uppercase + lowercase +
@@ -34,6 +36,7 @@ export const schema = z
       .regex(/[a-z]/, "auth.validation.passwordLowercase")
       .regex(/\d/, "auth.validation.passwordDigit"),
     confirm: z.string().min(1, "auth.validation.confirmRequired"),
+    terms: z.string().refine((v) => v === "agree", "auth.validation.termsRequired"),
   })
   .refine((d) => d.password === d.confirm, {
     message: "auth.validation.passwordMismatch",
@@ -57,7 +60,7 @@ export function RegisterPage() {
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { name: "", phone: "", password: "", confirm: "" },
+    defaultValues: { name: "", phone: "", password: "", confirm: "", terms: "" },
   });
 
   const tr = (key: string | undefined): string | undefined => (key ? t(key) : undefined);
@@ -70,6 +73,9 @@ export function RegisterPage() {
         password: values.password,
         role: "patient",
       });
+      // Consent collected by the "I agree" radio above; persist it so no
+      // other surface re-prompts (localStorage only, same key as before).
+      writeTermsAccepted();
       // Auto-login the new patient (the registration endpoint returns status
       // active, so login resolves cleanly to a patient user).
       try {
@@ -238,6 +244,11 @@ export function RegisterPage() {
                 />
               )}
             </Field>
+
+            <TermsConsent
+              error={tr(errors.terms?.message)}
+              inputProps={register("terms")}
+            />
 
             <Button type="submit" block loading={isSubmitting} rightIcon={<ArrowRight className="h-4 w-4" />}>
               {t("auth.register.submit")}

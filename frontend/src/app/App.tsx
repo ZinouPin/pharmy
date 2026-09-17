@@ -16,7 +16,6 @@ import { useNotificationStream } from "@/hooks/useNotificationStream";
 import { useWebPushSubscription } from "@/hooks/useWebPushSubscription";
 import { InstallPromptBridge } from "@/components/pwa/InstallPrompt";
 import { NotificationPermissionGate } from "@/components/notifications/NotificationPermissionGate";
-import { TermsGate } from "@/components/legal/TermsGate";
 import { ErrorBoundary } from "@/components/feedback/error-boundary";
 import { I18nProvider, useI18n } from "@/i18n";
 import { ThemeProvider } from "@/theme";
@@ -85,7 +84,6 @@ function AppShell() {
         <NotificationStreamBridge />
         <NativePushBridge />
         <WebPushBridge />
-        <TermsGate />
         <NotificationPermissionGate />
         <InstallPromptBridge />
         <RouterProvider router={router} />

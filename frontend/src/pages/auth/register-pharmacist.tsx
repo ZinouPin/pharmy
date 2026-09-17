@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { TermsConsent } from "@/components/auth/TermsConsent";
 import { Brand } from "@/components/layout/brand";
 import { Container } from "@/components/layout/container";
 import { Card, CardContent } from "@/components/ui/card";
@@ -28,12 +29,13 @@ import { authApi } from "@/api";
 import { useAuth } from "@/auth";
 import { toHttpError } from "@/api/client";
 import { mapUploadError } from "@/lib/uploadErrors";
+import { writeTermsAccepted } from "@/lib/termsConsent";
 import { useI18n } from "@/i18n";
 import { WilayaMultiSelect } from "@/components/ui/wilaya-multi-select";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
-const schema = z
+export const pharmacistSchema = z
   .object({
     name: z.string().min(1, "auth.validation.nameRequired").max(100, "auth.validation.nameTooLong"),
     phone: z.string().min(1, "auth.validation.phoneRequired").regex(/^0\d{9}$/, "auth.validation.phoneInvalid"),
@@ -55,12 +57,13 @@ const schema = z
       .custom<File | undefined>((v) => v instanceof File, "auth.validation.fileRequired")
       .refine((f) => f && f.size > 0, "auth.validation.fileRequired")
       .refine((f) => !f || f.size <= MAX_FILE_BYTES, "auth.registerPharmacist.fileTooLarge"),
+    terms: z.string().refine((v) => v === "agree", "auth.validation.termsRequired"),
   })
   .refine((d) => d.password === d.confirm, {
     message: "auth.validation.passwordMismatch",
     path: ["confirm"],
   });
-type FormValues = z.infer<typeof schema>;
+type FormValues = z.infer<typeof pharmacistSchema>;
 
 const ACCEPTED = ["image/png", "image/jpeg", "image/jpg", "application/pdf"];
 
@@ -93,7 +96,7 @@ export function RegisterPharmacistPage() {
     setError,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
-    resolver: zodResolver(schema),
+    resolver: zodResolver(pharmacistSchema),
     defaultValues: {
       name: "",
       phone: "",
@@ -102,6 +105,7 @@ export function RegisterPharmacistPage() {
       pharmacy_name: "",
       pharmacy_address: "",
       wilaya_codes: [],
+      terms: "",
     },
   });
 
@@ -137,6 +141,9 @@ export function RegisterPharmacistPage() {
         wilaya_codes: values.wilaya_codes,
         proof_document: values.proof_document,
       });
+      // Consent collected by the "I agree" radio below; persist it so no
+      // other surface re-prompts (localStorage only, same key as before).
+      writeTermsAccepted();
       // Auto-login -> status pending -> lands on the pending gate.
       try {
         await login(values.phone, values.password);
@@ -359,6 +366,11 @@ export function RegisterPharmacistPage() {
                 </Field>
               </CardContent>
             </Card>
+
+            <TermsConsent
+              error={tr(errors.terms?.message)}
+              inputProps={register("terms")}
+            />
 
             <Button
               type="submit"

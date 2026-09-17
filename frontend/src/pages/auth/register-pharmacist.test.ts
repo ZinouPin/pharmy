@@ -1,0 +1,29 @@
+import { describe, it, expect } from "vitest";
+
+import { pharmacistSchema } from "@/pages/auth/register-pharmacist";
+
+const validFile = new File(["proof"], "proof.png", { type: "image/png" });
+
+const valid = {
+  name: "Pharmacist",
+  phone: "0612345678",
+  password: "Password1",
+  confirm: "Password1",
+  pharmacy_name: "Pharmacie Centrale",
+  pharmacy_address: "123 Main St",
+  wilaya_codes: ["16"],
+  proof_document: validFile,
+  terms: "agree",
+};
+
+describe("pharmacist register schema (terms consent)", () => {
+  it("accepts a complete application with Privacy & Policy consent", () => {
+    expect(pharmacistSchema.safeParse(valid).success).toBe(true);
+  });
+
+  it("rejects an application without Privacy & Policy consent", () => {
+    const { terms: _omitted, ...withoutTerms } = valid;
+    expect(pharmacistSchema.safeParse(withoutTerms).success).toBe(false);
+    expect(pharmacistSchema.safeParse({ ...valid, terms: "" }).success).toBe(false);
+  });
+});

@@ -33,7 +33,7 @@ export const Radio = forwardRef<HTMLInputElement, RadioProps>(function Radio(
       <span
         aria-hidden
         className={cn(
-          "flex h-5 w-5 items-center justify-center rounded-badge border-2 border-input bg-card transition-colors duration-fast ease-standard",
+          "flex h-5 w-5 items-center justify-center rounded-badge border-2 border-muted-foreground/50 bg-card shadow-sm transition-colors duration-fast ease-standard",
           "peer-checked:border-primary",
           "peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background",
           // Inner dot, shown only when the peer is checked.

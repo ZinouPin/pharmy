@@ -7,6 +7,7 @@ const valid = {
   phone: "0612345678",
   password: "Password1",
   confirm: "Password1",
+  terms: "agree",
 };
 
 describe("register schema (password complexity + fields)", () => {
@@ -40,5 +41,16 @@ describe("register schema (password complexity + fields)", () => {
 
   it("rejects an empty name", () => {
     expect(schema.safeParse({ ...valid, name: "" }).success).toBe(false);
+  });
+
+  it("rejects registration without Privacy & Policy consent", () => {
+    const { terms: _omitted, ...withoutTerms } = valid;
+    expect(schema.safeParse(withoutTerms).success).toBe(false);
+    expect(schema.safeParse({ ...valid, terms: "" }).success).toBe(false);
+    expect(schema.safeParse({ ...valid, terms: "disagree" }).success).toBe(false);
+  });
+
+  it("accepts registration with Privacy & Policy consent", () => {
+    expect(schema.safeParse({ ...valid, terms: "agree" }).success).toBe(true);
   });
 });

@@ -28,6 +28,8 @@ export const auth = {
     haveAccount: "Already have an account?",
     areYouPharmacy: "Are you a pharmacy?",
     registerPharmacist: "Register as a pharmacist",
+    termsConsentPrefix: "I agree to the",
+    termsConsentLink: "Privacy & Policy",
   },
   registerPharmacist: {
     title: "Pharmacist registration",
@@ -74,6 +76,7 @@ export const auth = {
     confirmRequired: "Confirm your password",
     fieldRequired: "This field is required",
     fileRequired: "Upload a proof document",
+    termsRequired: "You must accept the Privacy & Policy to register",
   },
   lockout: {
     title: "Too many failed attempts",
