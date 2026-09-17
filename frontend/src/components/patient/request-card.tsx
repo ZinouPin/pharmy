@@ -70,16 +70,31 @@ export const RequestCard = memo(function RequestCard({
   // transaction and must be preserved.
   const canDelete = onDelete && (request.status === "active" || request.status === "expired");
 
+  const hasResponses = Boolean(responseCount && responseCount > 0);
+
   return (
-    <Card className="transition-colors hover:border-primary/40 focus-within:border-primary/40">
-      <CardContent className="p-4">
+    <Card className="group animate-fade-in transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md focus-within:border-primary/40">
+      <CardContent className="p-4 sm:p-5">
         <div className="flex items-stretch gap-2">
           <Link
             to={`/patient/request/${request.id}`}
             className="flex flex-1 flex-col gap-3 focus-visible:outline-none"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex min-w-0 flex-col gap-1">
+            <div className="flex items-start gap-3">
+              <span
+                aria-hidden
+                className={cn(
+                  "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+                  isActive ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground",
+                )}
+              >
+                {request.request_type === "medication" ? (
+                  <Pill className="h-5 w-5" />
+                ) : (
+                  <FileText className="h-5 w-5" />
+                )}
+              </span>
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
                 {fullRx ? (
                   <span
                     className="inline-flex w-fit items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-sm font-semibold text-primary"
@@ -89,7 +104,7 @@ export const RequestCard = memo(function RequestCard({
                     {t("patient.myRequests.fullPrescription")}
                   </span>
                 ) : (
-                  <span className="line-clamp-2 text-sm font-semibold text-foreground">
+                  <span className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">
                     {typedDescription}
                   </span>
                 )}
@@ -97,23 +112,17 @@ export const RequestCard = memo(function RequestCard({
                   {t("patient.requestCard.created", { date: formatDate(request.created_at) })}
                 </span>
               </div>
-              <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+              <span
+                aria-hidden
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground transition-colors group-hover:bg-primary group-hover:text-primary-foreground"
+              >
+                <ChevronRight className="h-4 w-4 rtl:rotate-180" />
+              </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <RequestStatusPill status={inReview ? "active" : request.status} />
               <RequestTypeBadge requestType={request.request_type} />
-              {isActive ? (
-                <Countdown expiresAt={request.expires_at} className="text-xs" />
-              ) : (
-                <span className="text-xs text-muted-foreground">
-                  {request.status === "expired" ||
-                  request.status === "fulfilled" ||
-                  request.status === "pending_fulfillment"
-                    ? formatDate(request.expires_at)
-                    : null}
-                </span>
-              )}
               {request.with_chifa ? (
                 <span
                   className={cn(
@@ -141,12 +150,24 @@ export const RequestCard = memo(function RequestCard({
                   {t("patient.myRequests.medicationSpecified")}
                 </span>
               ) : null}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/60 pt-3 text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                {isActive ? (
+                  <Countdown expiresAt={request.expires_at} className="text-xs" />
+                ) : request.status === "expired" ||
+                  request.status === "fulfilled" ||
+                  request.status === "pending_fulfillment" ? (
+                  formatDate(request.expires_at)
+                ) : null}
+              </span>
               {request.wilaya_codes.length > 0 ? (
                 <span
-                  className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+                  className="inline-flex items-center gap-1"
                   title={t("patient.requestCard.diffusedTo", { wilayas: formatWilayaCodes(wilayas, request.wilaya_codes) })}
                 >
-                  <MapPin className="h-3 w-3" aria-hidden />
+                  <MapPin className="h-3 w-3 shrink-0" aria-hidden />
                   {request.wilaya_codes.length === 1
                     ? formatWilayaCodes(wilayas, request.wilaya_codes)
                     : t("patient.requestCard.wilayaCount", { count: String(request.wilaya_codes.length) })}
@@ -154,11 +175,12 @@ export const RequestCard = memo(function RequestCard({
               ) : null}
               <span
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground",
+                  "inline-flex items-center gap-1 font-medium",
+                  hasResponses ? "text-primary" : "text-muted-foreground",
                 )}
               >
-                <MessageSquare className="h-3 w-3" aria-hidden />
-                {responseCount && responseCount > 0
+                <MessageSquare className="h-3 w-3 shrink-0" aria-hidden />
+                {hasResponses
                   ? responseCount === 1
                     ? t("patient.requestCard.oneResponse")
                     : t("patient.requestCard.responses", { count: String(responseCount) })

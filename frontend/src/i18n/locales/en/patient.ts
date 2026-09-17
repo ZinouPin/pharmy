@@ -136,6 +136,7 @@ export const patient = {
     emptyFulfilledTitle: "No fulfilled requests yet",
     emptyExpiredTitle: "No expired requests",
     noResults: "No requests match your search.",
+    showingCount: "Showing {count}",
     newRequest: "New request",
     fullPrescription: "Full prescription",
     medicationSpecified: "Medication specified",

@@ -12,6 +12,7 @@ export const pharmacist = {
     applyFilters: "Apply",
     clearFilters: "Clear",
     loadMore: "Load more",
+    showingCount: "Showing {count}",
     noResults: "No requests match your filters.",
     emptyTitle: "No active requests",
     emptyBody: "New prescription requests from patients will appear here.",

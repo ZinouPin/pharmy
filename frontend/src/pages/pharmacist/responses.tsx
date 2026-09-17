@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { Card, CardContent } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { RequestStatusPill } from "@/components/ui/status-pill";
 import { usePharmacistHistory } from "@/hooks/usePharmacistFeed";
@@ -69,10 +70,10 @@ export function PharmacistResponsesPage() {
     return c;
   }, [items]);
 
-  const tabs: { key: Tab; label: string; count: number }[] = [
-    { key: "all", label: t("pharmacist.responses.tabAll"), count: counts.all },
-    { key: "YES", label: t("pharmacist.responses.tabAvailable"), count: counts.YES },
-    { key: "NO", label: t("pharmacist.responses.tabNotAvailable"), count: counts.NO },
+  const tabs: { key: Tab; label: string; count: number; icon: typeof History }[] = [
+    { key: "all", label: t("pharmacist.responses.tabAll"), count: counts.all, icon: History },
+    { key: "YES", label: t("pharmacist.responses.tabAvailable"), count: counts.YES, icon: CheckCircle2 },
+    { key: "NO", label: t("pharmacist.responses.tabNotAvailable"), count: counts.NO, icon: XCircle },
   ];
 
   return (
@@ -82,38 +83,45 @@ export function PharmacistResponsesPage() {
         description={t("pharmacist.responses.subtitle")}
       />
 
-      {/* Tabs */}
+      {/* Tabs double as KPI tiles — icon + label + live count per group. */}
       <div
         role="tablist"
         aria-label="Response status"
-        className="flex w-full gap-1 rounded-lg border border-border bg-card p-1"
+        className="grid w-full grid-cols-3 gap-2"
       >
-        {tabs.map((tb) => (
-          <button
-            key={tb.key}
-            role="tab"
-            type="button"
-            aria-selected={tab === tb.key}
-            onClick={() => setTab(tb.key)}
-            className={cn(
-              "flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium transition-colors",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              tab === tb.key
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground",
-            )}
-          >
-            {tb.label}
-            <span
+        {tabs.map((tb) => {
+          const selected = tab === tb.key;
+          const Icon = tb.icon;
+          return (
+            <button
+              key={tb.key}
+              role="tab"
+              type="button"
+              aria-selected={selected}
+              onClick={() => setTab(tb.key)}
               className={cn(
-                "rounded-full px-1.5 text-xs tabular-nums",
-                tab === tb.key ? "bg-primary-foreground/20" : "bg-muted",
+                "flex flex-col items-center gap-1 rounded-card border px-3 py-3 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                selected
+                  ? "border-primary/50 bg-primary/5 shadow-sm"
+                  : "border-border bg-card hover:border-primary/30 hover:shadow-sm",
               )}
             >
-              {tb.count}
-            </span>
-          </button>
-        ))}
+              <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                <Icon
+                  className={cn(
+                    "h-4 w-4",
+                    tb.key === "YES" ? "text-success" : tb.key === "NO" ? "text-danger" : "text-muted-foreground",
+                  )}
+                  aria-hidden
+                />
+                {tb.label}
+              </span>
+              <span className="text-2xl font-bold tabular-nums leading-none text-foreground">
+                {tb.count}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Search + sort */}
@@ -152,7 +160,7 @@ export function PharmacistResponsesPage() {
       {/* Body */}
       <div aria-live="polite">
         {history.isLoading ? (
-          <div className="py-12 text-center text-sm text-muted-foreground">{t("common.loading")}</div>
+          <HistorySkeleton />
         ) : history.isError ? (
           <ErrorState
             description={toHttpError(history.error).message || t("errors.generic")}
@@ -196,26 +204,50 @@ function HistoryRow({ item }: { item: PharmacistHistoryItem }) {
 
   return (
     <li>
-      <Card className="transition-colors hover:border-primary/40 focus-within:border-primary/40">
-        <CardContent className="p-4">
+      <Card className="group animate-fade-in transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md focus-within:border-primary/40">
+        <CardContent className="p-4 sm:p-5">
           <Link
             to={`/pharmacist/request/${item.id}`}
             className="flex flex-col gap-3 focus-visible:outline-none"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex min-w-0 flex-col gap-1">
-                <span className="line-clamp-2 text-sm font-semibold text-foreground">
+            <div className="flex items-start gap-3">
+              <span
+                aria-hidden
+                className={cn(
+                  "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+                  item.responseStatus === "YES"
+                    ? "bg-success/15 text-success"
+                    : item.responseStatus === "NO"
+                      ? "bg-danger/10 text-danger"
+                      : "bg-muted text-muted-foreground",
+                )}
+              >
+                {item.responseStatus === "YES" ? (
+                  <CheckCircle2 className="h-5 w-5" />
+                ) : item.responseStatus === "NO" ? (
+                  <XCircle className="h-5 w-5" />
+                ) : (
+                  <History className="h-5 w-5" />
+                )}
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">
                   {description}
                 </span>
                 <span className="font-mono text-xs text-muted-foreground">#{shortId}</span>
-              </div>
-              <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+              </span>
+              <span
+                aria-hidden
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground transition-colors group-hover:bg-primary group-hover:text-primary-foreground"
+              >
+                <ChevronRight className="h-4 w-4 rtl:rotate-180" />
+              </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
               <RequestStatusPill status={item.status} />
               <ResponseBadge status={item.responseStatus} />
-              <span className="text-xs text-muted-foreground">
+              <span className="ms-auto text-xs text-muted-foreground">
                 {item.responseCreatedAt
                   ? t("pharmacist.responses.respondedAt", { when: formatRelative(item.responseCreatedAt) })
                   : t("pharmacist.responses.statusUnknown")}
@@ -225,6 +257,29 @@ function HistoryRow({ item }: { item: PharmacistHistoryItem }) {
         </CardContent>
       </Card>
     </li>
+  );
+}
+
+function HistorySkeleton() {
+  return (
+    <div className="flex flex-col gap-3" aria-hidden data-testid="history-skeleton">
+      {Array.from({ length: 4 }).map((_, i) => (
+        <div key={i} className="rounded-card border border-border bg-card p-4 sm:p-5">
+          <div className="flex items-start gap-3">
+            <Skeleton className="h-10 w-10 shrink-0 rounded-xl" />
+            <div className="flex flex-1 flex-col gap-2">
+              <Skeleton className="h-4 w-2/3" />
+              <Skeleton className="h-3 w-1/4" />
+            </div>
+            <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
+          </div>
+          <div className="mt-3 flex gap-2 border-t border-border/60 pt-3">
+            <Skeleton className="h-5 w-16 rounded-full" />
+            <Skeleton className="h-5 w-20 rounded-full" />
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 

@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { RequestCard } from "@/components/patient/request-card";
 import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
@@ -93,11 +94,11 @@ export function PatientRequestsPage() {
         }
       />
 
-      {/* Tabs */}
+      {/* Tabs (sticky so long lists keep their context). */}
       <div
         role="tablist"
         aria-label={t("patient.detail.requestStatus")}
-        className="flex w-full gap-1 rounded-lg border border-border bg-card p-1"
+        className="sticky top-2 z-sticky flex w-full gap-1 rounded-card border border-border bg-card p-1 shadow-sm"
       >
         {tabs.map((tb) => (
           <button
@@ -154,7 +155,7 @@ export function PatientRequestsPage() {
 
       {/* Body */}
       {loading ? (
-        <div className="py-12 text-center text-sm text-muted-foreground">{t("common.loading")}</div>
+        <RequestsSkeleton />
       ) : error ? (
         <EmptyState
           icon={History}
@@ -188,6 +189,11 @@ export function PatientRequestsPage() {
         />
       ) : (
         <div className="flex flex-col gap-3">
+          {filtered.length > 0 ? (
+            <p className="text-xs text-muted-foreground" aria-live="polite">
+              {t("patient.myRequests.showingCount", { count: filtered.length })}
+            </p>
+          ) : null}
           {filtered.map((r) => (
             <RequestCard
               key={r.id}
@@ -218,6 +224,29 @@ export function PatientRequestsPage() {
         }}
         loading={deleteReq.isPending}
       />
+    </div>
+  );
+}
+
+function RequestsSkeleton() {
+  return (
+    <div className="flex flex-col gap-3" aria-hidden data-testid="requests-skeleton">
+      {Array.from({ length: 4 }).map((_, i) => (
+        <div key={i} className="rounded-card border border-border bg-card p-4 sm:p-5">
+          <div className="flex items-start gap-3">
+            <Skeleton className="h-10 w-10 shrink-0 rounded-xl" />
+            <div className="flex flex-1 flex-col gap-2">
+              <Skeleton className="h-4 w-2/3" />
+              <Skeleton className="h-3 w-1/4" />
+            </div>
+            <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
+          </div>
+          <div className="mt-3 flex gap-2 border-t border-border/60 pt-3">
+            <Skeleton className="h-5 w-16 rounded-full" />
+            <Skeleton className="h-5 w-20 rounded-full" />
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

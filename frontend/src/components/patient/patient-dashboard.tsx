@@ -3,6 +3,7 @@ import {
   Activity,
   Bell,
   CheckCircle2,
+  ChevronRight,
   Clock,
   History,
   Inbox,
@@ -113,23 +114,25 @@ export function PatientDashboardView({ stats }: PatientDashboardViewProps) {
       ) : null}
 
       {/* Stat cards */}
-      <section aria-label="Request summary" className="grid grid-cols-3 gap-3">
+      <section aria-label="Request summary" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {statCards.map((s) => (
-          <Card key={s.key}>
-            <CardContent className="flex flex-col gap-3 p-5">
+          <Card key={s.key} className="animate-fade-in transition-shadow hover:shadow-md">
+            <CardContent className="flex items-center gap-4 p-5">
               <span
                 className={cn(
-                  "flex h-16 w-full items-center justify-center rounded-xl",
+                  "flex h-12 w-12 shrink-0 items-center justify-center rounded-xl",
                   s.ring,
                 )}
               >
-                <s.icon className={cn("h-8 w-8", s.tone)} aria-hidden />
+                <s.icon className={cn("h-6 w-6", s.tone)} aria-hidden />
               </span>
-              <span className="text-3xl font-bold tabular-nums leading-none sm:text-4xl">
-                {s.value}
-              </span>
-              <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                {s.label}
+              <span className="flex min-w-0 flex-col">
+                <span className="text-3xl font-bold tabular-nums leading-none">
+                  {s.value}
+                </span>
+                <span className="mt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  {s.label}
+                </span>
               </span>
             </CardContent>
           </Card>
@@ -142,22 +145,21 @@ export function PatientDashboardView({ stats }: PatientDashboardViewProps) {
           <Link
             key={a.to}
             to={a.to}
-            className="group flex items-center gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:border-primary/50 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            className="group flex items-center gap-3 rounded-card border border-border bg-card p-4 transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-50 text-primary">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
               <a.icon className="h-5 w-5" aria-hidden />
             </span>
-            <span className="flex flex-col">
+            <span className="flex min-w-0 flex-1 flex-col">
               <span className="text-sm font-semibold text-foreground">{a.label}</span>
-              <span className="text-xs text-muted-foreground">{a.description}</span>
+              <span className="truncate text-xs text-muted-foreground">{a.description}</span>
             </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5" aria-hidden />
           </Link>
         ))}
       </section>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <RecentNotifications />
-      </div>
+      <RecentNotifications />
     </div>
   );
 }
@@ -172,10 +174,15 @@ function RecentNotifications() {
   const markRead = useMarkRead();
 
   return (
-    <Card className="lg:col-span-2">
+    <Card>
       <CardContent className="flex flex-col gap-3 p-5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold text-foreground">{t("patient.dashboard.recentNotifications")}</h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
+            <span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Bell className="h-4 w-4" />
+            </span>
+            {t("patient.dashboard.recentNotifications")}
+          </h2>
           <Button asChild variant="ghost" size="sm">
             <Link to="/patient/notifications">{t("patient.dashboard.viewAll")}</Link>
           </Button>

@@ -71,6 +71,26 @@ describe("PharmacistResponsesPage", () => {
     expect(screen.getByText(/no responses yet/i)).toBeInTheDocument();
   });
 
+  it("renders KPI tiles with live counts per tab", () => {
+    historyState.data = [
+      item({ id: "r1", responseStatus: "YES" }),
+      item({ id: "r2", responseStatus: "NO" }),
+      item({ id: "r3", responseStatus: null }),
+    ];
+    renderPage();
+    // Tabs double as KPI tiles: label + big count each.
+    expect(screen.getByRole("tab", { name: /^all/i })).toHaveTextContent("3");
+    expect(screen.getByRole("tab", { name: /^available/i })).toHaveTextContent("1");
+    expect(screen.getByRole("tab", { name: /^not available/i })).toHaveTextContent("1");
+  });
+
+  it("shows card skeletons while loading", () => {
+    historyState.isLoading = true;
+    renderPage();
+    expect(screen.getByTestId("history-skeleton")).toBeInTheDocument();
+    expect(screen.queryByText(/no responses yet/i)).toBeNull();
+  });
+
   it("renders rows grouped and filterable by tab", () => {
     historyState.data = [
       item({ id: "r1", description: "Amox", responseStatus: "YES" }),

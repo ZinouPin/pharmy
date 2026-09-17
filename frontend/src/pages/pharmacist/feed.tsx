@@ -105,7 +105,7 @@ export function PharmacistFeedPage() {
       <div
         role="radiogroup"
         aria-label={t("pharmacist.feed.typeFilterLabel")}
-        className="inline-flex w-fit rounded-md border border-border bg-card p-1"
+        className="inline-flex w-fit rounded-xl border border-border bg-card p-1 shadow-sm"
       >
         {TYPE_OPTIONS.map((o) => {
           const selected = type === o.value;
@@ -124,10 +124,10 @@ export function PharmacistFeedPage() {
                 }));
               }}
               className={cn(
-                "rounded px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "rounded-lg px-4 py-1.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 selected
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:text-foreground",
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
               )}
             >
               {t(o.labelKey)}
@@ -137,7 +137,7 @@ export function PharmacistFeedPage() {
       </div>
 
       {/* Search + filters */}
-      <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
+      <div className="flex flex-col gap-4 rounded-card border border-border bg-card p-4 shadow-sm sm:p-5">
         {/* w-full on the wrapper so the Input's flex container spans the
             full available width — without it the wrapper shrinks to its
             content (icon + input) and the search bar would be narrow. */}
@@ -155,8 +155,8 @@ export function PharmacistFeedPage() {
           startIcon={<Search className="h-5 w-5" />}
         />
 
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
             <span>{t("pharmacist.feed.statusFilterLabel")}</span>
             <Select
               value={status}
@@ -171,7 +171,7 @@ export function PharmacistFeedPage() {
             </Select>
           </label>
 
-          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+          <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
             <span>{t("pharmacist.feed.afterLabel")}</span>
             <Input
               type="date"
@@ -181,7 +181,7 @@ export function PharmacistFeedPage() {
             />
           </label>
 
-          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+          <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
             <span>{t("pharmacist.feed.beforeLabel")}</span>
             <Input
               type="date"
@@ -192,8 +192,8 @@ export function PharmacistFeedPage() {
           </label>
         </div>
 
-        <div className="flex gap-2">
-          <Button size="lg" onClick={applyFilters}>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Button size="lg" onClick={applyFilters} className="sm:w-auto">
             {t("pharmacist.feed.applyFilters")}
           </Button>
           {hasFilters ? (
@@ -228,6 +228,9 @@ export function PharmacistFeedPage() {
           />
         ) : (
           <>
+            <p className="text-xs text-muted-foreground" aria-live="polite">
+              {t("pharmacist.feed.showingCount", { count: feed.items.length })}
+            </p>
             {feed.items.map((item) => (
               <FeedItemWithResponse key={item.id} request={item} />
             ))}
@@ -259,11 +262,22 @@ function FeedItemWithResponse({ request }: { request: PharmacistRequestView }) {
 
 function FeedSkeleton() {
   return (
-    <div className={cn("flex flex-col gap-3")}>
+    <div className={cn("flex flex-col gap-3")} aria-hidden data-testid="feed-skeleton">
       {Array.from({ length: 4 }).map((_, i) => (
-        <div key={i} className="rounded-lg border border-border bg-card p-4">
-          <Skeleton className="h-4 w-2/3" />
-          <Skeleton className="mt-3 h-3 w-1/3" />
+        <div key={i} className="rounded-card border border-border bg-card p-4 sm:p-5">
+          <div className="flex items-start gap-3">
+            <Skeleton className="h-10 w-10 shrink-0 rounded-xl" />
+            <div className="flex flex-1 flex-col gap-2">
+              <Skeleton className="h-4 w-3/4" />
+              <Skeleton className="h-3 w-1/4" />
+            </div>
+            <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
+          </div>
+          <div className="mt-3 flex gap-2 border-t border-border/60 pt-3">
+            <Skeleton className="h-5 w-16 rounded-full" />
+            <Skeleton className="h-5 w-20 rounded-full" />
+            <Skeleton className="h-5 w-24 rounded-full" />
+          </div>
         </div>
       ))}
     </div>

@@ -86,6 +86,25 @@ describe("PatientRequestsPage — pending_fulfillment visibility", () => {
     expect(screen.getByText("Pending fulfilment")).toBeInTheDocument();
   });
 
+  it("shows card skeletons while loading", () => {
+    mUseMyRequests.mockReturnValue({ data: [], isLoading: true });
+    mUsePatientHistory.mockReturnValue({ data: [], isLoading: true });
+
+    renderPage();
+
+    expect(screen.getByTestId("requests-skeleton")).toBeInTheDocument();
+  });
+
+  it("shows a result count when requests are listed", () => {
+    const active = makeRequest({ status: "active" });
+    mUseMyRequests.mockReturnValue({ data: [active], isLoading: false });
+    mUsePatientHistory.mockReturnValue({ data: [], isLoading: false });
+
+    renderPage();
+
+    expect(screen.getByText(/showing 1/i)).toBeInTheDocument();
+  });
+
   it("shows only pending_fulfillment requests in the active tab when none are active", () => {
     const pending = makeRequest({
       status: "pending_fulfillment",

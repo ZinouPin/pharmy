@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { Link } from "react-router-dom";
-import { ChevronRight, CreditCard, FileText, Phone as PhoneIcon } from "lucide-react";
+import { ChevronRight, CreditCard, FileText, Phone as PhoneIcon, Pill } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import { formatRelative } from "@/lib/time";
@@ -37,37 +37,56 @@ export const FeedItem = memo(function FeedItem({ request, myResponse }: FeedItem
   const isActive = request.status === "active";
 
   return (
-    <Card className="transition-colors hover:border-primary/40 focus-within:border-primary/40">
-      <CardContent className="p-4">
+    <Card className="group animate-fade-in transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md focus-within:border-primary/40">
+      <CardContent className="p-4 sm:p-5">
         <Link
           to={`/pharmacist/request/${request.id}`}
           className="flex flex-col gap-3 focus-visible:outline-none"
         >
-          <div className="flex items-start justify-between gap-3">
-            {isFullRx ? (
-              <span
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-sm font-semibold text-primary"
-                data-testid="feed-item-full-prescription"
-              >
-                <FileText className="h-4 w-4" aria-hidden />
-                {t("pharmacist.feedItem.fullPrescription")}
+          <div className="flex items-start gap-3">
+            <span
+              aria-hidden
+              className={cn(
+                "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+                isActive ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground",
+              )}
+            >
+              {isFullRx ? <FileText className="h-5 w-5" /> : <Pill className="h-5 w-5" />}
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col gap-1">
+              {isFullRx ? (
+                <span
+                  className="inline-flex w-fit items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-sm font-semibold text-primary"
+                  data-testid="feed-item-full-prescription"
+                >
+                  <FileText className="h-4 w-4" aria-hidden />
+                  {t("pharmacist.feedItem.fullPrescription")}
+                </span>
+              ) : (
+                <span className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">
+                  {description}
+                </span>
+              )}
+              <span className="text-xs text-muted-foreground">
+                {t("pharmacist.feedItem.posted", { relativeTime: formatRelative(request.createdAt) })}
               </span>
-            ) : (
-              <span className="line-clamp-2 min-w-0 text-sm font-semibold text-foreground">
-                {description}
-              </span>
-            )}
-            <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+            </span>
+            <span
+              aria-hidden
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground transition-colors group-hover:bg-primary group-hover:text-primary-foreground"
+            >
+              <ChevronRight className="h-4 w-4 rtl:rotate-180" />
+            </span>
           </div>
 
           {request.patientPhone ? (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <PhoneIcon className="h-3 w-3 shrink-0" aria-hidden />
-              <span>{request.patientPhone}</span>
+              <span dir="ltr">{request.patientPhone}</span>
             </div>
           ) : null}
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
             <RequestStatusPill status={request.status} />
             <RequestTypeBadge requestType={request.requestType} />
             {isActive ? (
@@ -88,7 +107,7 @@ export const FeedItem = memo(function FeedItem({ request, myResponse }: FeedItem
             {myResponse ? (
               <span
                 className={cn(
-                  "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
+                  "ms-auto inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
                   myResponse === "YES"
                     ? "bg-success/15 text-success"
                     : "bg-danger/10 text-danger",
@@ -98,10 +117,6 @@ export const FeedItem = memo(function FeedItem({ request, myResponse }: FeedItem
               </span>
             ) : null}
           </div>
-
-          <span className="text-xs text-muted-foreground">
-            {t("pharmacist.feedItem.posted", { relativeTime: formatRelative(request.createdAt) })}
-          </span>
         </Link>
       </CardContent>
     </Card>

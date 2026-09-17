@@ -75,8 +75,15 @@ describe("PharmacistFeedPage", () => {
     renderPage();
     // Skeletons are aria-hidden; assert the loading region + absence of cards.
     expect(screen.getByText(/request feed/i)).toBeInTheDocument();
+    expect(screen.getByTestId("feed-skeleton")).toBeInTheDocument();
     // No request descriptions rendered yet.
     expect(screen.queryByText("Amoxicillin")).toBeNull();
+  });
+
+  it("shows a result count on success", () => {
+    feedState.items = [view({ id: "req-1" }), view({ id: "req-2", description: "Insulin" })];
+    renderPage();
+    expect(screen.getByText(/showing 2/i)).toBeInTheDocument();
   });
 
   it("shows an empty state when there are no active requests", () => {
