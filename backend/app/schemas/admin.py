@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 def _split_csv_codes(v: object) -> list[str]:
@@ -102,6 +102,11 @@ class PharmacyAdminRead(BaseModel):
     status: str
     phone_perk_granted: bool
     navigation_perk_granted: bool
+    # Admin-controlled GPS coordinates. Independent from the
+    # pharmacist-entered ``pharmacy_address``; NULL means "no GPS".
+    # Admin-only surface — never added to patient/pharmacist schemas.
+    gps_latitude: float | None = None
+    gps_longitude: float | None = None
     created_at: datetime
 
     @field_validator("wilaya_codes", mode="before")
@@ -125,6 +130,23 @@ class PharmacyPerkResponse(BaseModel):
     user_id: uuid.UUID
     phone_perk_granted: bool
     navigation_perk_granted: bool
+    message: str
+
+
+class GpsLocationUpdate(BaseModel):
+    """Admin-submitted GPS coordinates. Range-validated; independent from
+    the pharmacist-entered visible address (never derived, never merged)."""
+
+    latitude: float = Field(..., ge=-90, le=90)
+    longitude: float = Field(..., ge=-180, le=180)
+
+
+class GpsLocationResponse(BaseModel):
+    """Resulting GPS state so the admin UI re-renders without a follow-up GET."""
+
+    user_id: uuid.UUID
+    gps_latitude: float | None = None
+    gps_longitude: float | None = None
     message: str
 
 

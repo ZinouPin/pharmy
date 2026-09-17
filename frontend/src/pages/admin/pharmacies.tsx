@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  Crosshair,
   MapPin,
   Navigation,
   PhoneOff,
@@ -20,6 +21,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
+import { GpsLocationDialog } from "@/features/admin/GpsLocationDialog";
 import { formatWilayaCodes, useWilayas } from "@/lib/algeria";
 import {
   useAdminPharmacies,
@@ -62,6 +64,7 @@ export function AdminPharmaciesPage() {
     type: "grant" | "revoke" | "grantNav" | "revokeNav";
     pharmacy: PharmacyAdmin;
   } | null>(null);
+  const [gpsPharmacy, setGpsPharmacy] = useState<PharmacyAdmin | null>(null);
 
   const resetOffset = useCallback(() => setOffset(0), []);
 
@@ -181,6 +184,7 @@ export function AdminPharmaciesPage() {
                     <th className="px-4 py-3 text-left font-medium text-muted-foreground">{t("admin.pharmacies.status")}</th>
                     <th className="px-4 py-3 text-left font-medium text-muted-foreground">{t("admin.pharmacies.perk")}</th>
                     <th className="px-4 py-3 text-left font-medium text-muted-foreground">{t("admin.pharmacies.navPerk")}</th>
+                    <th className="px-4 py-3 text-left font-medium text-muted-foreground">{t("admin.pharmacies.gpsColumn")}</th>
                     <th className="px-4 py-3 text-right font-medium text-muted-foreground">{t("admin.users.actions")}</th>
                   </tr>
                 </thead>
@@ -227,7 +231,28 @@ export function AdminPharmaciesPage() {
                           </Badge>
                         </td>
                         <td className="px-4 py-3">
+                          {p.gps_latitude !== null && p.gps_longitude !== null ? (
+                            <span className="font-mono text-xs text-foreground">
+                              {p.gps_latitude.toFixed(4)}, {p.gps_longitude.toFixed(4)}
+                            </span>
+                          ) : (
+                            <span className="text-xs italic text-muted-foreground">
+                              {t("admin.pharmacies.gpsUnset")}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
                           <div className="flex flex-wrap items-center justify-end gap-1">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`${t("admin.pharmacies.gpsSetAction")}: ${p.pharmacy_name}`}
+                              disabled={p.status !== "approved"}
+                              onClick={() => setGpsPharmacy(p)}
+                            >
+                              <Crosshair className="h-4 w-4 text-primary" aria-hidden />
+                              <span className="ml-1">{t("admin.pharmacies.gpsSetAction")}</span>
+                            </Button>
                             {p.phone_perk_granted ? (
                               <Button
                                 variant="ghost"
@@ -359,6 +384,9 @@ export function AdminPharmaciesPage() {
         loading={revokeNav.isPending}
         onConfirm={confirmAction}
       />
+
+      {/* Admin GPS editor (map picker lazy-loads Leaflet on open) */}
+      <GpsLocationDialog pharmacy={gpsPharmacy} onClose={() => setGpsPharmacy(null)} />
     </div>
   );
 }

@@ -83,6 +83,8 @@ class PharmacyPerkService:
                 status=user.status,
                 phone_perk_granted=profile.phone_perk_granted,
                 navigation_perk_granted=profile.navigation_perk_granted,
+                gps_latitude=profile.gps_latitude,
+                gps_longitude=profile.gps_longitude,
                 created_at=user.created_at,
             )
             for user, profile in rows

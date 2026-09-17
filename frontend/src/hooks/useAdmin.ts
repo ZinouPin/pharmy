@@ -451,6 +451,62 @@ export function useRevokeNavigationPerk() {
   });
 }
 
+/* ------------------------------------------------ GPS location */
+
+/** Set a pharmacy's admin GPS coordinates (server-validated ranges). */
+export function useSetGpsLocation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ userId, latitude, longitude }: { userId: string; latitude: number; longitude: number }) =>
+      adminApi.setGpsLocation(userId, latitude, longitude),
+    onSuccess: (res) => {
+      // Patch the row in place so the table re-renders without refetch.
+      queryClient.setQueryData<PharmacyAdmin[]>(
+        keys.admin.pharmacies(),
+        (old) =>
+          old?.map((p) =>
+            p.user_id === res.user_id
+              ? { ...p, gps_latitude: res.gps_latitude, gps_longitude: res.gps_longitude }
+              : p,
+          ) ?? [],
+      );
+      toast.success("GPS location saved.");
+    },
+    onError: () => {
+      toast.error("Couldn't save the GPS location.");
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.admin.pharmacies() });
+    },
+  });
+}
+
+/** Clear a pharmacy's admin GPS coordinates back to NULL. */
+export function useClearGpsLocation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) => adminApi.clearGpsLocation(userId),
+    onSuccess: (res) => {
+      queryClient.setQueryData<PharmacyAdmin[]>(
+        keys.admin.pharmacies(),
+        (old) =>
+          old?.map((p) =>
+            p.user_id === res.user_id
+              ? { ...p, gps_latitude: null, gps_longitude: null }
+              : p,
+          ) ?? [],
+      );
+      toast.success("GPS location cleared.");
+    },
+    onError: () => {
+      toast.error("Couldn't clear the GPS location.");
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.admin.pharmacies() });
+    },
+  });
+}
+
 /* ----------------------------------- client-side search filter */
 
 /**

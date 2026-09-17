@@ -627,6 +627,10 @@ export interface PharmacyAdmin {
    *  a navigation icon on the response card and Google Maps directions
    *  auto-open on accept. Admin-managed; defaults to False. */
   navigation_perk_granted: boolean;
+  /** Admin-controlled GPS coordinates. Independent from the
+   *  pharmacist-entered pharmacy_address; null means "no GPS". */
+  gps_latitude: number | null;
+  gps_longitude: number | null;
   created_at: string;
 }
 
@@ -634,6 +638,13 @@ export interface PharmacyPerkResponse {
   user_id: string;
   phone_perk_granted: boolean;
   navigation_perk_granted: boolean;
+  message: string;
+}
+
+export interface GpsLocationResponse {
+  user_id: string;
+  gps_latitude: number | null;
+  gps_longitude: number | null;
   message: string;
 }
 

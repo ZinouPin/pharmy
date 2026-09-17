@@ -25,6 +25,10 @@ export default {
       16: "64px",
       20: "80px",
       24: "96px",
+      // 256px (32×8) for fixed-height surfaces like map containers and
+      // tall skeletons. Several existing h-64/w-64 usages rendered at
+      // auto height before this key existed (invisible map containers).
+      64: "256px",
     },
     screens: {
       sm: "640px",

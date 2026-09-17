@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Uuid, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
@@ -48,6 +48,15 @@ class PharmacistProfile(Base):
     navigation_perk_granted: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=func.false()
     )
+    # Admin-controlled GPS location — the AUTHORITATIVE coordinate source
+    # for any geographic use. Completely independent from the
+    # pharmacist-entered ``pharmacy_address`` (human-readable, patient
+    # facing): neither is derived from the other, and editing one never
+    # touches the other. NULL for all pre-feature rows until an admin sets
+    # it via the admin GPS endpoint; NULL means "no GPS" (never fall back
+    # to geocoding the visible address).
+    gps_latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    gps_longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

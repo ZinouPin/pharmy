@@ -1370,6 +1370,15 @@ Repeat for the subprocess PIDs (parent + reload watcher + any orphaned children)
 - Upgrade to 0.57+ (after the fix lands — check the release notes)
 - Use `watchfiles.run_process` with explicit `python` path
 
+## Pharmacy location split: visible address vs admin GPS (added 2026-09-17)
+
+- **There is NO GPS functionality in the codebase** (verified by exhaustive grep: no lat/lng columns, no haversine, no map dep, no geocoding). Navigation is a Google Maps URL built from the free-text `pharmacy_address`. The admin GPS columns are therefore the authoritative coordinate source *by construction* for future geo features — nothing was migrated.
+- **Two independent homes**: `pharmacist_profiles.pharmacy_address` (String(300), pharmacist-managed via registration + `PUT /me/pharmacist-profile`, patient-facing on YES responses) vs `gps_latitude`/`gps_longitude` (nullable Float, migration `y3z4a5b6c7`, admin-only, NULL = no GPS). Neither derives from the other; edits never cross. No geocoding anywhere, ever.
+- **Backend**: `PharmacyGpsService` (`set`/`clear`, audit `gps_location_set`/`gps_location_cleared`, dashboard-stats bust, same commit pattern as perks) behind `PUT/DELETE /admin/pharmacies/{user_id}/gps-location` (`get_current_admin`, Pydantic ge/le ranges). GPS rides on `GET /admin/pharmacies` items only — patient/exchange/pharmacist schemas untouched. `PUT /me/pharmacist-profile` uses a strict 2-field schema so extra GPS keys are ignored (pinned by test).
+- **Frontend**: GPS column + Set-GPS action on `/admin/pharmacies`; `GpsLocationDialog` (visible address read-only + explicit ≠ note) with lazy `GpsMapPicker` (Leaflet 1.9 + OSM, click/drag + numeric inputs, `MainActivity`-free). Leaflet ships as its own async chunk (~150KB, `GpsMapPicker-*.js` + CSS); `infra/nginx/security-headers.conf` `img-src` gained `https://*.tile.openstreetmap.org` (required or prod map is blank). i18n keys en-only (`admin.pharmacies.gps*`).
+- **Tailwind spacing scale is closed (load-bearing).** `tailwind.config.js` `spacing` is an explicit allowlist — any class outside it (e.g. `h-64`) silently generates NO CSS. Symptom: the GPS map rendered into a 0px container (invisible, no error). Fix was adding `64: "256px"` to the scale. Before using a new spacing class, check it exists in the scale; pre-existing dead `h-64`/`w-64` usages elsewhere rendered collapsed until this key was added.
+- **Tests**: `tests/test_pharmacy_gps.py` (12: NULL defaults, set/update/clear, 422s, 403/401s, 404/400s, both-direction independence, PUT-smuggle immunity, patient no-leak, audit rows); `GpsLocationDialog.test.tsx` (6, Leaflet stubbed — real map needs manual QA).
+
 ## Web Push background notifications (added 2026-09-09)
 
 - **There was NO Web Push before this change** — only foreground SSE + in-page `Audio` (`notification.mp3`) + `Notifications API` via `showDesktopNotification`. SSE dies with the page and `Audio` cannot play backgrounded, so minimised-Chrome / backgrounded-phone / closed-tab delivery was architecturally impossible. The fix ADDS a Web Push path; the SSE/foreground behaviour is byte-identical.

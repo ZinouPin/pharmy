@@ -21,12 +21,15 @@ from app.services.admin_service import AdminService
 from app.services.audit_log_service import AuditLogService
 from app.services.maintenance_service import MaintenanceService
 from app.services.pharmacy_perk_service import PharmacyPerkService
+from app.services.pharmacy_gps_service import PharmacyGpsService
 from app.schemas.admin import (
     AdminPhotoPurgeAllResponse,
     AdminPhotoPurgeImpact,
     AdminPhotoPurgeRequest,
     AdminPhotoPurgeStaleResponse,
     AdminPhotoPreviewResponse,
+    GpsLocationResponse,
+    GpsLocationUpdate,
     PharmacyAdminRead,
     PharmacyPerkResponse,
 )
@@ -361,6 +364,61 @@ def admin_revoke_navigation_perk(
             if not profile.navigation_perk_granted
             else "Navigation perk revoked."
         ),
+    )
+
+
+# --- admin GPS location (independent from the visible address) ---
+
+
+@router.put(
+    "/pharmacies/{user_id}/gps-location",
+    response_model=GpsLocationResponse,
+)
+def admin_set_gps_location(
+    user_id: str,
+    payload: GpsLocationUpdate,
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+) -> GpsLocationResponse:
+    """Set a pharmacy's admin GPS coordinates (admin only).
+
+    The coordinates are stored independently from the
+    pharmacist-entered ``pharmacy_address``: setting them never touches
+    the visible address, and NULL (never set / cleared) means "no GPS" —
+    the visible address is never geocoded as a fallback.
+    """
+    user, profile = PharmacyGpsService(db).set_gps_location(
+        user_id,
+        actor=admin,
+        latitude=payload.latitude,
+        longitude=payload.longitude,
+    )
+    return GpsLocationResponse(
+        user_id=user.id,
+        gps_latitude=profile.gps_latitude,
+        gps_longitude=profile.gps_longitude,
+        message="GPS location set.",
+    )
+
+
+@router.delete(
+    "/pharmacies/{user_id}/gps-location",
+    response_model=GpsLocationResponse,
+)
+def admin_clear_gps_location(
+    user_id: str,
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+) -> GpsLocationResponse:
+    """Clear a pharmacy's admin GPS coordinates back to NULL (admin only)."""
+    user, profile = PharmacyGpsService(db).clear_gps_location(
+        user_id, actor=admin
+    )
+    return GpsLocationResponse(
+        user_id=user.id,
+        gps_latitude=profile.gps_latitude,
+        gps_longitude=profile.gps_longitude,
+        message="GPS location cleared.",
     )
 
 

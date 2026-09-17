@@ -23,6 +23,7 @@ import type {
   PendingPharmacist,
   PharmacyAdmin,
   PharmacyPerkResponse,
+  GpsLocationResponse,
   UserDeleteResponse,
   UserRole,
   UserStatus,
@@ -187,6 +188,23 @@ export const adminApi = {
     return http<PharmacyPerkResponse>({
       method: "DELETE",
       url: `/admin/pharmacies/${userId}/navigation-perk`,
+    });
+  },
+
+  /** PUT /admin/pharmacies/{id}/gps-location — admin-only GPS coordinates. */
+  setGpsLocation(userId: string, latitude: number, longitude: number): Promise<GpsLocationResponse> {
+    return http<GpsLocationResponse>({
+      method: "PUT",
+      url: `/admin/pharmacies/${userId}/gps-location`,
+      data: { latitude, longitude },
+    });
+  },
+
+  /** DELETE /admin/pharmacies/{id}/gps-location — clear back to NULL. */
+  clearGpsLocation(userId: string): Promise<GpsLocationResponse> {
+    return http<GpsLocationResponse>({
+      method: "DELETE",
+      url: `/admin/pharmacies/${userId}/gps-location`,
     });
   },
 } as const;
