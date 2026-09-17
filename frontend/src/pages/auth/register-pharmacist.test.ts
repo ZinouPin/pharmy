@@ -26,4 +26,25 @@ describe("pharmacist register schema (terms consent)", () => {
     expect(pharmacistSchema.safeParse(withoutTerms).success).toBe(false);
     expect(pharmacistSchema.safeParse({ ...valid, terms: "" }).success).toBe(false);
   });
+
+  it("accepts exactly 7 characters", () => {
+    expect(
+      pharmacistSchema.safeParse({ ...valid, password: "abcdefg", confirm: "abcdefg" }).success,
+    ).toBe(true);
+  });
+
+  it("rejects 6 characters", () => {
+    expect(
+      pharmacistSchema.safeParse({ ...valid, password: "abcdef", confirm: "abcdef" }).success,
+    ).toBe(false);
+  });
+
+  it("accepts lowercase-only and numbers-only passwords", () => {
+    expect(
+      pharmacistSchema.safeParse({ ...valid, password: "password", confirm: "password" }).success,
+    ).toBe(true);
+    expect(
+      pharmacistSchema.safeParse({ ...valid, password: "1234567", confirm: "1234567" }).success,
+    ).toBe(true);
+  });
 });

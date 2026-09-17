@@ -10,25 +10,45 @@ const valid = {
   terms: "agree",
 };
 
-describe("register schema (password complexity + fields)", () => {
-  it("accepts a strong password that meets every rule", () => {
+describe("register schema (password length-only policy + fields)", () => {
+  it("accepts a password that meets every rule", () => {
     expect(schema.safeParse(valid).success).toBe(true);
   });
 
-  it("rejects a password shorter than 8 characters", () => {
-    expect(schema.safeParse({ ...valid, password: "Ab1", confirm: "Ab1" }).success).toBe(false);
+  it("accepts exactly 7 characters", () => {
+    expect(schema.safeParse({ ...valid, password: "abcdefg", confirm: "abcdefg" }).success).toBe(true);
   });
 
-  it("rejects a password without an uppercase letter", () => {
-    expect(schema.safeParse({ ...valid, password: "password1", confirm: "password1" }).success).toBe(false);
+  it("rejects 6 characters", () => {
+    expect(schema.safeParse({ ...valid, password: "abcdef", confirm: "abcdef" }).success).toBe(false);
   });
 
-  it("rejects a password without a lowercase letter", () => {
-    expect(schema.safeParse({ ...valid, password: "PASSWORD1", confirm: "PASSWORD1" }).success).toBe(false);
+  it("rejects 3 characters", () => {
+    expect(schema.safeParse({ ...valid, password: "abc", confirm: "abc" }).success).toBe(false);
   });
 
-  it("rejects a password without a digit", () => {
-    expect(schema.safeParse({ ...valid, password: "Password", confirm: "Password" }).success).toBe(false);
+  it("accepts lowercase-only passwords", () => {
+    expect(schema.safeParse({ ...valid, password: "password", confirm: "password" }).success).toBe(true);
+  });
+
+  it("accepts passwords without an uppercase letter", () => {
+    expect(schema.safeParse({ ...valid, password: "password1", confirm: "password1" }).success).toBe(true);
+  });
+
+  it("accepts passwords without a digit", () => {
+    expect(schema.safeParse({ ...valid, password: "Password", confirm: "Password" }).success).toBe(true);
+  });
+
+  it("accepts numbers-only passwords of 7+ characters", () => {
+    expect(schema.safeParse({ ...valid, password: "1234567", confirm: "1234567" }).success).toBe(true);
+  });
+
+  it("rejects numbers-only passwords shorter than 7 characters", () => {
+    expect(schema.safeParse({ ...valid, password: "123456", confirm: "123456" }).success).toBe(false);
+  });
+
+  it("accepts passwords with symbols", () => {
+    expect(schema.safeParse({ ...valid, password: "bonjour!", confirm: "bonjour!" }).success).toBe(true);
   });
 
   it("rejects mismatched confirm password", () => {

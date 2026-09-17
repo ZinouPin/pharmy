@@ -41,11 +41,8 @@ export const pharmacistSchema = z
     phone: z.string().min(1, "auth.validation.phoneRequired").regex(/^0\d{9}$/, "auth.validation.phoneInvalid"),
     password: z
       .string()
-      .min(8, "auth.validation.passwordMin")
-      .max(255)
-      .regex(/[A-Z]/, "auth.validation.passwordUppercase")
-      .regex(/[a-z]/, "auth.validation.passwordLowercase")
-      .regex(/\d/, "auth.validation.passwordDigit"),
+      .min(7, "auth.validation.passwordMin")
+      .max(255),
     confirm: z.string().min(1, "auth.validation.confirmRequired"),
     pharmacy_name: z.string().min(1, "auth.validation.fieldRequired").max(200),
     pharmacy_address: z.string().min(1, "auth.validation.fieldRequired").max(300),

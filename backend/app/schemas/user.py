@@ -10,11 +10,15 @@ _PHONE_REGEX = re.compile(r"^0\d{9}$")
 
 
 class UserRegister(BaseModel):
-    """Payload for POST /auth/register (patient)."""
+    """Payload for POST /auth/register (patient).
+
+    Password policy: length only (7–255 chars). No composition rules
+    (no required uppercase / lowercase / digit) by product decision.
+    """
 
     name: str = Field(..., min_length=1, max_length=100)
     phone: str = Field(..., min_length=7, max_length=32)
-    password: str = Field(..., min_length=8, max_length=255)
+    password: str = Field(..., min_length=7, max_length=255)
     role: Literal["patient", "pharmacist"]
 
     @field_validator("phone")
@@ -22,17 +26,6 @@ class UserRegister(BaseModel):
     def _validate_phone(cls, v: str) -> str:
         if not _PHONE_REGEX.match(v):
             raise ValueError("phone must be in 0XXXXXXXXX format.")
-        return v
-
-    @field_validator("password")
-    @classmethod
-    def _validate_password(cls, v: str) -> str:
-        if not re.search(r"[A-Z]", v):
-            raise ValueError("password must contain at least one uppercase letter.")
-        if not re.search(r"[a-z]", v):
-            raise ValueError("password must contain at least one lowercase letter.")
-        if not re.search(r"\d", v):
-            raise ValueError("password must contain at least one digit.")
         return v
 
 

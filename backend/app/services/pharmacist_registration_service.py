@@ -42,7 +42,7 @@ NAME_MAX = 100
 PHONE_MAX = 32
 PHARMACY_NAME_MAX = 200
 PHARMACY_ADDRESS_MAX = 300
-PASSWORD_MIN = 8
+PASSWORD_MIN = 7
 PASSWORD_MAX = 255
 # Max wilaya codes a pharmacist can subscribe to. Algeria has 69; we cap
 # well above that to allow neighbouring-country extensions later but

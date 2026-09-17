@@ -9,9 +9,9 @@ Usage:
     python -m scripts.reset_password --phone 0900000001 --password "NewPass1"
     python -m scripts.reset_password --phone 0900000001 --generate
 
-When ``--generate`` is used, a random 16-char password meeting the app's
-strength rules (uppercase + lowercase + digit) is printed to stdout. The
-operator copies it and delivers it out of band.
+When ``--generate`` is used, a random 16-char password (exceeding the
+app's length-only strength rule) is printed to stdout. The operator
+copies it and delivers it out of band.
 
 Supports Docker secrets bootstrap (same as ``create_admin.py``): the script
 reads ``/run/secrets/postgres_password`` and ``/run/secrets/jwt_secret``
@@ -32,8 +32,8 @@ print(f"[reset-password] {_SCRIPT_VERSION}", file=sys.stderr)
 
 _PHONE_REGEX = re.compile(r"^0\d{9}$")
 
-# Password rules matching app/schemas/user.py RegisterRequest.
-_PASSWORD_MIN_LENGTH = 8
+# Password rules matching app/schemas/user.py RegisterRequest (length only).
+_PASSWORD_MIN_LENGTH = 7
 _PASSWORD_MAX_LENGTH = 255
 
 
@@ -88,24 +88,6 @@ def _validate_password(password: str) -> None:
             file=sys.stderr,
         )
         sys.exit(2)
-    if not re.search(r"[A-Z]", password):
-        print(
-            "[error] Password must contain at least one uppercase letter.",
-            file=sys.stderr,
-        )
-        sys.exit(2)
-    if not re.search(r"[a-z]", password):
-        print(
-            "[error] Password must contain at least one lowercase letter.",
-            file=sys.stderr,
-        )
-        sys.exit(2)
-    if not re.search(r"\d", password):
-        print(
-            "[error] Password must contain at least one digit.",
-            file=sys.stderr,
-        )
-        sys.exit(2)
 
 
 def _generate_password() -> str:
@@ -125,7 +107,7 @@ def main() -> int:
     parser.add_argument("--phone", help="Phone number of the user (0XXXXXXXXX)")
     parser.add_argument(
         "--password",
-        help="New password (min 8 chars, uppercase + lowercase + digit). "
+        help="New password (min 7 chars). "
         "Mutually exclusive with --generate. If omitted and --generate "
         "is not set, prompts interactively.",
     )

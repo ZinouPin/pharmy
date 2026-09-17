@@ -21,8 +21,8 @@ import { ROLE_HOME } from "@/lib/domain";
 import { writeTermsAccepted } from "@/lib/termsConsent";
 import { useI18n } from "@/i18n";
 
-// Mirrors backend UserRegister._validate_password (uppercase + lowercase +
-// digit). Kept in sync so a weak password is blocked client-side instead of
+// Mirrors backend UserRegister password policy (length only: 7–255).
+// Kept in sync so a short password is blocked client-side instead of
 // surfacing as a 422 with an unhelpful generic toast.
 export const schema = z
   .object({
@@ -30,11 +30,8 @@ export const schema = z
     phone: z.string().min(1, "auth.validation.phoneRequired").regex(/^0\d{9}$/, "auth.validation.phoneInvalid"),
     password: z
       .string()
-      .min(8, "auth.validation.passwordMin")
-      .max(255)
-      .regex(/[A-Z]/, "auth.validation.passwordUppercase")
-      .regex(/[a-z]/, "auth.validation.passwordLowercase")
-      .regex(/\d/, "auth.validation.passwordDigit"),
+      .min(7, "auth.validation.passwordMin")
+      .max(255),
     confirm: z.string().min(1, "auth.validation.confirmRequired"),
     terms: z.string().refine((v) => v === "agree", "auth.validation.termsRequired"),
   })

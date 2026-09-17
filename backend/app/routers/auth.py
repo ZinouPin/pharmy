@@ -96,7 +96,7 @@ def register_pharmacist(
     request: Request,
     name: str = Form(..., max_length=100),
     phone: str = Form(..., min_length=7, max_length=32),
-    password: str = Form(..., min_length=8, max_length=255),
+    password: str = Form(..., min_length=7, max_length=255),
     pharmacy_name: str = Form(..., max_length=200),
     pharmacy_address: str = Form(..., max_length=300),
     wilaya_codes: list[str] = Form(..., min_length=1),
