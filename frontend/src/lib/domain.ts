@@ -116,12 +116,20 @@ export type NavLabelKey =
   | "nav.users"
   | "nav.audit"
   | "nav.photos"
-  | "nav.openServices";
+  | "nav.openServices"
+  | "nav.openServicesShort";
 
 /** Ordered navigation item — consumed by layout nav renderers (sidebar, mobile tab bar). */
 export interface NavItem {
   /** i18n key to resolve the display label (use t(item.labelKey)). */
   labelKey: NavLabelKey;
+  /**
+   * Optional short label for the cramped mobile bottom tab bar (5 × ~64px
+   * tabs at 320px). The sidebar and aria-labels always use `labelKey`;
+   * only `MobileNavItem` in app-shell.tsx reads this. Keep translations
+   * short (single word) so the tab never wraps to two lines.
+   */
+  shortLabelKey?: NavLabelKey;
   to: string;
   icon:
     | "home"
@@ -148,7 +156,7 @@ export const ROLE_NAV: Record<UserRole, NavItem[]> = {
     { labelKey: "nav.home", to: "/patient/dashboard", icon: "home" },
     { labelKey: "nav.new", to: "/patient/request/new", icon: "plus" },
     { labelKey: "nav.history", to: "/patient/requests", icon: "history" },
-    { labelKey: "nav.openServices", to: "/patient/open-services", icon: "building" },
+    { labelKey: "nav.openServices", shortLabelKey: "nav.openServicesShort", to: "/patient/open-services", icon: "building" },
     { labelKey: "nav.profile", to: "/patient/profile", icon: "settings" },
     { labelKey: "nav.inbox", to: "/patient/notifications", icon: "bell", badgeKey: "unread" },
   ],

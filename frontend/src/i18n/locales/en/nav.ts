@@ -23,4 +23,5 @@ export const nav = {
   openMenu: "Open navigation menu",
   menuSection: "Menu",
   openServices: "Open Services",
+  openServicesShort: "Services",
 } as const;

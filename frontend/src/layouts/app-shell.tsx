@@ -153,11 +153,15 @@ function MobileNavItem({
   item,
   badge,
 }: {
-  item: { labelKey: string; to: string; icon: Parameters<typeof NavIcon>[0]["name"] };
+  item: { labelKey: string; shortLabelKey?: string; to: string; icon: Parameters<typeof NavIcon>[0]["name"] };
   badge: number | null;
 }) {
   const { t } = useI18n();
   const label = t(item.labelKey);
+  // Cramped 5-tab bar (~64px per tab at 320px): prefer the short label when
+  // the nav item provides one. The aria-label keeps the full string so
+  // screen readers and the desktop sidebar are unaffected.
+  const visibleLabel = item.shortLabelKey ? t(item.shortLabelKey) : label;
 
   return (
     <NavLink
@@ -165,7 +169,7 @@ function MobileNavItem({
       end={item.to === "/admin"}
       className={({ isActive }) =>
         cn(
-          "relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors duration-fast ease-standard",
+          "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors duration-fast ease-standard",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           isActive ? "text-primary" : "text-muted-foreground",
         )
@@ -189,7 +193,7 @@ function MobileNavItem({
               </span>
             ) : null}
           </span>
-          <span>{label}</span>
+          <span className="max-w-full truncate whitespace-nowrap px-1">{visibleLabel}</span>
         </>
       )}
     </NavLink>
