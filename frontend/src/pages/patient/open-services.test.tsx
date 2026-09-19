@@ -22,6 +22,8 @@ vi.mock("@/hooks/useOpenServices", () => ({
     isLoading: false,
   }),
   usePatientLocation: () => ({ status: "idle", coords: null, request: vi.fn() }),
+  // The entry card lazily fetches weekly hours only when expanded.
+  usePatientEntrySchedule: () => ({ data: undefined, isLoading: false }),
 }));
 
 vi.mock("@/lib/algeria", async (importOriginal) => {
@@ -67,6 +69,14 @@ const DENTIST: OpenEntryPatient = {
   wilaya_code: "16",
   distance_km: null,
   directions_url: "https://www.google.com/maps/dir/?api=1&destination=5+Rue",
+  is_currently_open: true,
+  closes_at: "18:00",
+  closes_soon: false,
+  next_opening_time: null,
+  next_opening_weekday: null,
+  next_opening_today: false,
+  next_opening_tomorrow: false,
+  closure_reason: null,
 };
 
 function renderPage() {

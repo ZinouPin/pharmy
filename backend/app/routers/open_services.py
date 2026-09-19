@@ -8,7 +8,8 @@ entries (dentist/doctor/clinic) with the same sorting contract.
 Both return 200 with fresh arrays on every call (no ETag/304 — the
 payload varies per patient location and live presence state, same
 rationale as ``/notifications``). No coordinates or internal IDs on
-the wire.
+the wire. Schedule state travels as Algiers wall-clock ``HH:MM``
+strings evaluated server-side per request.
 """
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
@@ -16,7 +17,11 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_patient
 from app.database.session import get_db
 from app.models.user import User
-from app.schemas.open_services import OpenEntryPatientRead, OpenPharmacyRead
+from app.schemas.open_services import (
+    OpenEntryPatientRead,
+    OpenPharmacyRead,
+    PatientScheduleRead,
+)
 from app.services.open_services_service import OpenServicesService
 
 router = APIRouter(prefix="/open-services", tags=["open-services"])
@@ -64,3 +69,14 @@ def list_open_entries(
         limit=limit,
         offset=offset,
     )
+
+
+@router.get("/entries/{entry_id}/schedule", response_model=PatientScheduleRead)
+def get_entry_schedule(
+    entry_id: str,
+    db: Session = Depends(get_db),
+    _patient: User = Depends(get_current_patient),
+) -> PatientScheduleRead:
+    """Public weekly hours for one entry (the "View hours" expander).
+    Deactivated rows 404 — the patient list never links them here."""
+    return OpenServicesService(db).get_entry_schedule_patient(entry_id)

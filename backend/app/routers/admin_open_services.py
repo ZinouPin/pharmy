@@ -1,10 +1,12 @@
-"""Admin Open Services console (entry CRUD + availability).
+"""Admin Open Services console (entry CRUD + availability + schedules).
 
 Full management for dentists/doctors/clinics: create, edit (address
 and GPS independently — sending one never touches the other), open
-toggle, and soft-disable. Pharmacy GPS stays on the existing
+toggle, soft-disable, weekly operating schedules, and date exceptions
+(holidays / temporary closures). Pharmacy GPS stays on the existing
 ``/admin/pharmacies/{user_id}/gps-location`` endpoints — this router
-does not duplicate pharmacy administration.
+does not duplicate pharmacy administration, and pharmacies NEVER get
+schedules (presence + manual flag only).
 """
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
@@ -16,6 +18,10 @@ from app.schemas.open_services import (
     OpenEntryAdminRead,
     OpenEntryCreate,
     OpenEntryUpdate,
+    ScheduleExceptionCreate,
+    ScheduleExceptionRead,
+    WeeklyScheduleRead,
+    WeeklyScheduleUpdate,
 )
 from app.services.open_services_service import OpenServicesService
 
@@ -66,3 +72,61 @@ def admin_disable_entry(
 ) -> OpenEntryAdminRead:
     """Soft-delete an entry: inactive + closed (admin only)."""
     return OpenServicesService(db).disable_entry(entry_id, actor=admin)
+
+
+@router.get("/entries/{entry_id}/schedule", response_model=WeeklyScheduleRead)
+def admin_get_schedule(
+    entry_id: str,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_current_admin),
+) -> WeeklyScheduleRead:
+    """Full weekly schedule + exception rows for the editor (admin only)."""
+    return OpenServicesService(db).get_schedule_admin(entry_id)
+
+
+@router.put("/entries/{entry_id}/schedule", response_model=WeeklyScheduleRead)
+def admin_replace_schedule(
+    entry_id: str,
+    payload: WeeklyScheduleUpdate,
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+) -> WeeklyScheduleRead:
+    """Replace the whole week (admin only). Validated all-or-nothing;
+    the activation flag is never touched by schedule saves."""
+    return OpenServicesService(db).replace_schedule(
+        entry_id, payload, actor=admin
+    )
+
+
+@router.post(
+    "/entries/{entry_id}/exceptions",
+    response_model=ScheduleExceptionRead,
+    status_code=201,
+)
+def admin_add_exception(
+    entry_id: str,
+    payload: ScheduleExceptionCreate,
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+) -> ScheduleExceptionRead:
+    """Close one date — holiday or temporary closure (admin only).
+    Weekly rows are untouched; the closure expires by date on its own."""
+    return OpenServicesService(db).add_exception(
+        entry_id, payload, actor=admin
+    )
+
+
+@router.delete(
+    "/entries/{entry_id}/exceptions/{exception_id}",
+    response_model=ScheduleExceptionRead,
+)
+def admin_delete_exception(
+    entry_id: str,
+    exception_id: str,
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+) -> ScheduleExceptionRead:
+    """Remove a closed-date override so the schedule resumes (admin only)."""
+    return OpenServicesService(db).delete_exception(
+        entry_id, exception_id, actor=admin
+    )

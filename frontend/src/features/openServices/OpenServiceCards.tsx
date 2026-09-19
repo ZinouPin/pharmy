@@ -1,9 +1,19 @@
-import { MapPin, Navigation, Phone, Route } from "lucide-react";
+import { useState } from "react";
+import { ChevronDown, Clock, MapPin, Navigation, Phone, Route } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { OpenEntryPatient, OpenPharmacy } from "@/api/openServices";
+import { usePatientEntrySchedule } from "@/hooks/useOpenServices";
 import { useI18n } from "@/i18n";
+import {
+  WEEKDAYS_MON_FIRST,
+  isClosingSoonLocal,
+  useScheduleTick,
+  weekdayName,
+} from "@/features/openServices/scheduleDisplay";
 
 /**
  * Patient directory cards (Open Services). Render name / phone /
@@ -60,6 +70,130 @@ export function OpenPharmacyCard({ pharmacy }: { pharmacy: OpenPharmacy }) {
   );
 }
 
+/**
+ * Effective schedule status for one entry (dentist/doctor/clinic only —
+ * pharmacy cards keep the presence badge and never render this).
+ *
+ * The badge reflects the BACKEND verdict (`is_currently_open`). The
+ * "closes soon" label may additionally flip on via the shared 30s
+ * presentation tick when the Algiers wall-clock enters the last 60
+ * minutes — it never flips open→closed (server stays authoritative).
+ */
+function EntryScheduleStatus({ entry }: { entry: OpenEntryPatient }) {
+  const { t, locale } = useI18n();
+  useScheduleTick();
+  const soon =
+    entry.closes_soon ||
+    (entry.is_currently_open &&
+      isClosingSoonLocal(entry.closes_at, new Date()));
+
+  let detail: string | null = null;
+  if (entry.is_currently_open) {
+    if (entry.closes_at) {
+      detail = soon
+        ? t("openServices.closesSoon", { time: entry.closes_at })
+        : t("openServices.closesAt", { time: entry.closes_at });
+    }
+  } else if (entry.closure_reason === "closure") {
+    detail = t("openServices.temporarilyClosed");
+  } else if (entry.closure_reason === "holiday") {
+    detail = t("openServices.holidayClosed");
+  } else if (entry.next_opening_time) {
+    if (entry.next_opening_today) {
+      detail = t("openServices.opensTodayAt", { time: entry.next_opening_time });
+    } else if (entry.next_opening_tomorrow) {
+      detail = t("openServices.opensTomorrowAt", { time: entry.next_opening_time });
+    } else if (entry.next_opening_weekday !== null) {
+      detail = t("openServices.opensDayAt", {
+        day: weekdayName(entry.next_opening_weekday, locale),
+        time: entry.next_opening_time,
+      });
+    }
+  } else {
+    detail = t("openServices.noScheduledHours");
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {entry.is_currently_open ? (
+        <Badge tone="success">{t("openServices.open")}</Badge>
+      ) : (
+        <Badge tone="neutral">{t("openServices.closed")}</Badge>
+      )}
+      {detail ? (
+        <span
+          className={
+            soon
+              ? "inline-flex items-center gap-1 text-xs font-semibold text-warning"
+              : "inline-flex items-center gap-1 text-xs font-medium text-muted-foreground"
+          }
+        >
+          <Clock className="h-3.5 w-3.5" aria-hidden />
+          <span dir="ltr">{detail}</span>
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/** "View hours" expander — weekly periods only (fetched lazily). */
+function EntryHoursExpander({ entryId }: { entryId: string }) {
+  const { t, locale } = useI18n();
+  const [expanded, setExpanded] = useState(false);
+  const schedule = usePatientEntrySchedule(entryId, expanded);
+  const periodsByDay = new Map<number, { opens: string; closes: string }[]>();
+  for (const p of schedule.data?.periods ?? []) {
+    const list = periodsByDay.get(p.weekday) ?? [];
+    list.push({ opens: p.opens, closes: p.closes });
+    periodsByDay.set(p.weekday, list);
+  }
+  return (
+    <div className="border-t border-border/60 pt-3">
+      <Button
+        type="button"
+        variant="link"
+        size="sm"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((v) => !v)}
+        className="h-auto p-0 text-xs"
+      >
+        <ChevronDown
+          className={`h-3.5 w-3.5 transition-transform ${expanded ? "rotate-180" : ""}`}
+          aria-hidden
+        />
+        {expanded ? t("openServices.hideHours") : t("openServices.viewHours")}
+      </Button>
+      {expanded ? (
+        <div className="mt-2 flex flex-col gap-1" aria-live="polite">
+          {schedule.isLoading ? (
+            <Skeleton className="h-20 w-full" />
+          ) : (
+            WEEKDAYS_MON_FIRST.map((weekday) => {
+              const list = periodsByDay.get(weekday) ?? [];
+              return (
+                <div key={weekday} className="flex items-baseline justify-between gap-3 text-xs">
+                  <span className="font-medium text-foreground">
+                    {weekdayName(weekday, locale)}
+                  </span>
+                  {list.length > 0 ? (
+                    <span dir="ltr" className="text-muted-foreground">
+                      {list.map((p) => `${p.opens} – ${p.closes}`).join(" · ")}
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground">
+                      {t("openServices.closed")}
+                    </span>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function OpenEntryCard({ entry }: { entry: OpenEntryPatient }) {
   const { t } = useI18n();
   const kindLabel =
@@ -84,9 +218,9 @@ export function OpenEntryCard({ entry }: { entry: OpenEntryPatient }) {
             <Badge tone="primary" variant="outline">
               {kindLabel}
             </Badge>
-            <Badge tone="success">{t("openServices.open")}</Badge>
           </div>
         </div>
+        <EntryScheduleStatus entry={entry} />
         {entry.specialty ? (
           <p className="text-sm font-medium text-foreground">{entry.specialty}</p>
         ) : null}
@@ -105,6 +239,7 @@ export function OpenEntryCard({ entry }: { entry: OpenEntryPatient }) {
           <MapPin className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <span>{entry.address}</span>
         </p>
+        <EntryHoursExpander entryId={entry.id} />
         <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
           {entry.distance_km !== null ? (
             <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">

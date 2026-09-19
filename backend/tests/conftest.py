@@ -77,6 +77,7 @@ import app.models.upload_attempt  # noqa: E402, F401
 import app.models.refresh_session  # noqa: E402, F401
 import app.models.exchange  # noqa: E402, F401
 import app.models.open_service_entry  # noqa: E402, F401
+import app.models.open_service_schedule  # noqa: E402, F401
 
 from app.main import app  # noqa: E402
 

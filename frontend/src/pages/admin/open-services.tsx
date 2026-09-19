@@ -1,5 +1,5 @@
 import { Suspense, lazy, useMemo, useState } from "react";
-import { MapPin, Pencil, Plus, Power, PowerOff } from "lucide-react";
+import { Clock, MapPin, Pencil, Plus, Power, PowerOff } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import type { GpsPoint } from "@/features/admin/GpsMapPicker";
+import { OpenServiceScheduleDialog } from "@/features/admin/OpenServiceScheduleDialog";
 import {
   useAdminOpenEntries,
   useDisableOpenEntry,
@@ -51,6 +52,7 @@ export function AdminOpenServicesPage() {
   const [tab, setTab] = useState<Tab>("dentist");
   const [editing, setEditing] = useState<OpenEntryAdmin | "new" | null>(null);
   const [disabling, setDisabling] = useState<OpenEntryAdmin | null>(null);
+  const [scheduling, setScheduling] = useState<OpenEntryAdmin | null>(null);
   const disable = useDisableOpenEntry();
 
   const entriesQuery = useAdminOpenEntries({ kind: tab });
@@ -131,6 +133,7 @@ export function AdminOpenServicesPage() {
               entry={e}
               onEdit={() => setEditing(e)}
               onDisable={() => setDisabling(e)}
+              onSchedule={() => setScheduling(e)}
             />
           ))
         )}
@@ -143,6 +146,14 @@ export function AdminOpenServicesPage() {
         open={editing !== null}
         onClose={() => setEditing(null)}
       />
+      {scheduling ? (
+        <OpenServiceScheduleDialog
+          key={scheduling.id}
+          entry={scheduling}
+          open
+          onClose={() => setScheduling(null)}
+        />
+      ) : null}
       <ConfirmDialog
         open={disabling !== null}
         onOpenChange={(o) => {
@@ -169,10 +180,12 @@ function EntryRow({
   entry,
   onEdit,
   onDisable,
+  onSchedule,
 }: {
   entry: OpenEntryAdmin;
   onEdit: () => void;
   onDisable: () => void;
+  onSchedule: () => void;
 }) {
   const { t } = useI18n();
   const save = useSaveOpenEntry();
@@ -227,6 +240,9 @@ function EntryRow({
           </button>
           <Button size="sm" variant="outline" onClick={onEdit} leftIcon={<Pencil className="h-3.5 w-3.5" aria-hidden />}>
             {t("openServices.adminEdit")}
+          </Button>
+          <Button size="sm" variant="outline" onClick={onSchedule} leftIcon={<Clock className="h-3.5 w-3.5" aria-hidden />}>
+            {t("openServices.hoursTitle")}
           </Button>
           <Button size="sm" variant="ghost" onClick={onDisable} leftIcon={<PowerOff className="h-3.5 w-3.5" aria-hidden />}>
             {t("openServices.adminDelete")}

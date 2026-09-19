@@ -44,6 +44,8 @@ EXPECTED_ONDELETE = {
     ("exchange_lines", "exchange_id"): "CASCADE",
     ("exchange_offers", "exchange_id"): "CASCADE",
     ("exchange_offers", "creator_id"): "CASCADE",
+    ("open_service_weekly_periods", "entry_id"): "CASCADE",
+    ("open_service_schedule_exceptions", "entry_id"): "CASCADE",
     # SET NULL — preserve history when the referenced row is removed.
     ("medication_requests", "accepted_response_id"): "SET NULL",
     ("medication_requests", "fulfilled_by_response_id"): "SET NULL",

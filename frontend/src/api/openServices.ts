@@ -19,7 +19,27 @@ export interface OpenPharmacy {
 
 export type OpenEntryKind = "dentist" | "doctor" | "clinic";
 
-export interface OpenEntryPatient {
+/**
+ * Evaluated schedule state (Africa/Algiers wall-clock). Present on every
+ * patient entry row; pharmacies never carry these fields.
+ */
+export interface OpenEntryScheduleState {
+  is_currently_open: boolean;
+  /** "HH:MM" Algiers time of the active period's end, when open. */
+  closes_at: string | null;
+  /** Open with ≤ 60 minutes remaining in the active period. */
+  closes_soon: boolean;
+  /** "HH:MM" Algiers time of the next period start, when closed. */
+  next_opening_time: string | null;
+  /** 0=Monday … 6=Sunday. */
+  next_opening_weekday: number | null;
+  next_opening_today: boolean;
+  next_opening_tomorrow: boolean;
+  /** 'holiday' | 'closure' when closed by a schedule exception. */
+  closure_reason: "holiday" | "closure" | null;
+}
+
+export interface OpenEntryPatient extends OpenEntryScheduleState {
   id: string;
   kind: OpenEntryKind;
   name: string;
@@ -33,7 +53,32 @@ export interface OpenEntryPatient {
   directions_url: string | null;
 }
 
-export interface OpenEntryAdmin extends OpenEntryPatient {
+/** One weekly opening interval (wall-clock Africa/Algiers "HH:MM"). */
+export interface WeeklyPeriod {
+  /** 0=Monday … 6=Sunday. */
+  weekday: number;
+  opens: string;
+  closes: string;
+}
+
+export interface ScheduleException {
+  id: string;
+  /** ISO date (Algiers calendar day). Row presence = closed all day. */
+  date: string;
+  reason: "holiday" | "closure";
+}
+
+export interface WeeklySchedule {
+  periods: WeeklyPeriod[];
+  exceptions: ScheduleException[];
+}
+
+export interface PatientSchedule {
+  periods: WeeklyPeriod[];
+}
+
+export interface OpenEntryAdmin
+  extends Omit<OpenEntryPatient, keyof OpenEntryScheduleState> {
   gps_latitude: number | null;
   gps_longitude: number | null;
   is_open: boolean;
@@ -111,6 +156,11 @@ export const openServicesApi = {
         ...locationParams(filters),
       },
     }),
+  entrySchedule: (id: string) =>
+    http<PatientSchedule>({
+      url: `/open-services/entries/${id}/schedule`,
+      method: "GET",
+    }),
 };
 
 export const adminOpenServicesApi = {
@@ -126,4 +176,23 @@ export const adminOpenServicesApi = {
     http<OpenEntryAdmin>({ url: `/admin/open-services/entries/${id}`, method: "PATCH", data: payload }),
   disableEntry: (id: string) =>
     http<OpenEntryAdmin>({ url: `/admin/open-services/entries/${id}`, method: "DELETE" }),
+  getSchedule: (id: string) =>
+    http<WeeklySchedule>({ url: `/admin/open-services/entries/${id}/schedule`, method: "GET" }),
+  replaceSchedule: (id: string, periods: WeeklyPeriod[]) =>
+    http<WeeklySchedule>({
+      url: `/admin/open-services/entries/${id}/schedule`,
+      method: "PUT",
+      data: { periods },
+    }),
+  addException: (id: string, payload: { date: string; reason: "holiday" | "closure" }) =>
+    http<ScheduleException>({
+      url: `/admin/open-services/entries/${id}/exceptions`,
+      method: "POST",
+      data: payload,
+    }),
+  deleteException: (entryId: string, exceptionId: string) =>
+    http<ScheduleException>({
+      url: `/admin/open-services/entries/${entryId}/exceptions/${exceptionId}`,
+      method: "DELETE",
+    }),
 };

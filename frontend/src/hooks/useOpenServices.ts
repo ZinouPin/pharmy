@@ -17,6 +17,7 @@ import {
   type OpenEntryFilters,
   type OpenEntryKind,
   type OpenPharmacyFilters,
+  type WeeklyPeriod,
 } from "@/api/openServices";
 import type { HttpError } from "@/api/client";
 import { useI18n } from "@/i18n";
@@ -95,6 +96,91 @@ export function useDisableOpenEntry() {
     },
     onError: (error: HttpError) => {
       toast.error(error.message || t("openServices.adminSaveError"));
+    },
+  });
+}
+
+/* ------------------------- schedules (entries only) ------------------------- */
+
+function invalidateOpenServices(queryClient: ReturnType<typeof useQueryClient>) {
+  // Same prefix cascade as entry mutations (exact: false contract):
+  // refreshes patient lists + admin rows + schedule views on this tab,
+  // and the cross-tab bus replays it to sibling tabs.
+  void queryClient.invalidateQueries({
+    queryKey: keys.openServices.all,
+    exact: false,
+  });
+}
+
+export function useAdminOpenSchedule(entryId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.openServices.adminSchedule(entryId),
+    queryFn: () => adminOpenServicesApi.getSchedule(entryId),
+    enabled,
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function usePatientEntrySchedule(entryId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.openServices.entrySchedule(entryId),
+    queryFn: () => openServicesApi.entrySchedule(entryId),
+    enabled,
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useSaveOpenSchedule() {
+  const { t } = useI18n();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, periods }: { id: string; periods: WeeklyPeriod[] }) =>
+      adminOpenServicesApi.replaceSchedule(id, periods),
+    onSuccess: () => {
+      invalidateOpenServices(queryClient);
+      toast.success(t("openServices.scheduleSaved"));
+    },
+    onError: (error: HttpError) => {
+      toast.error(error.message || t("openServices.scheduleSaveError"));
+    },
+  });
+}
+
+export function useAddOpenException() {
+  const { t } = useI18n();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      date,
+      reason,
+    }: {
+      id: string;
+      date: string;
+      reason: "holiday" | "closure";
+    }) => adminOpenServicesApi.addException(id, { date, reason }),
+    onSuccess: () => {
+      invalidateOpenServices(queryClient);
+      toast.success(t("openServices.exceptionAdded"));
+    },
+    onError: (error: HttpError) => {
+      toast.error(error.message || t("openServices.scheduleSaveError"));
+    },
+  });
+}
+
+export function useDeleteOpenException() {
+  const { t } = useI18n();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ entryId, exceptionId }: { entryId: string; exceptionId: string }) =>
+      adminOpenServicesApi.deleteException(entryId, exceptionId),
+    onSuccess: () => {
+      invalidateOpenServices(queryClient);
+      toast.success(t("openServices.exceptionRemoved"));
+    },
+    onError: (error: HttpError) => {
+      toast.error(error.message || t("openServices.scheduleSaveError"));
     },
   });
 }

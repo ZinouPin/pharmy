@@ -123,6 +123,10 @@ export const keys = {
     }) => ["open-services", "entries", filters] as const,
     adminEntries: (filters: { kind?: string; wilaya?: string }) =>
       ["open-services", "admin", "entries", filters] as const,
+    entrySchedule: (id: string) =>
+      ["open-services", "entries", id, "schedule"] as const,
+    adminSchedule: (id: string) =>
+      ["open-services", "admin", "entries", id, "schedule"] as const,
   },
 
   /* admin */
