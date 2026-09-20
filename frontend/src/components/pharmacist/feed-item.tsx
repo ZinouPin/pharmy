@@ -61,9 +61,9 @@ export const FeedItem = memo(function FeedItem({ request, myResponse }: FeedItem
           <RequestBanner
             icon={
               isFullRx ? (
-                <FileText className="h-8 w-8" aria-hidden />
+                <FileText className="h-6 w-6" aria-hidden />
               ) : (
-                <Pill className="h-8 w-8" aria-hidden />
+                <Pill className="h-6 w-6" aria-hidden />
               )
             }
             isNew={isNew}
