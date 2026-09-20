@@ -103,6 +103,25 @@ export function algiersTodayISO(now: Date = new Date()): string {
   }).format(now);
 }
 
+const WEEKDAY_SHORT_TO_MON_FIRST: Record<string, number> = {
+  Mon: 0,
+  Tue: 1,
+  Wed: 2,
+  Thu: 3,
+  Fri: 4,
+  Sat: 5,
+  Sun: 6,
+};
+
+/** Current weekday in Africa/Algiers (Monday=0 … Sunday=6). */
+export function algiersWeekday(now: Date = new Date()): number {
+  const short = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Africa/Algiers",
+    weekday: "short",
+  }).format(now);
+  return WEEKDAY_SHORT_TO_MON_FIRST[short] ?? 0;
+}
+
 /** Monday=0 … Sunday=6 → localized long weekday name. */
 export function weekdayName(weekday: number, locale: string): string {
   // 2026-09-21 is a Monday; Algeria has no DST, so a fixed reference

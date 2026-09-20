@@ -10,6 +10,7 @@ import { usePatientEntrySchedule } from "@/hooks/useOpenServices";
 import { useI18n } from "@/i18n";
 import {
   WEEKDAYS_MON_FIRST,
+  algiersWeekday,
   isClosingSoonLocal,
   useScheduleTick,
   weekdayName,
@@ -157,6 +158,10 @@ function EntryHoursExpander({ entryId }: { entryId: string }) {
   const { t, locale } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const schedule = usePatientEntrySchedule(entryId, expanded);
+  // Re-render on the shared presentation tick so the today-highlight
+  // flips at midnight without refetching.
+  useScheduleTick();
+  const todayWeekday = algiersWeekday(new Date());
   const periodsByDay = new Map<number, { opens: string; closes: string }[]>();
   for (const p of schedule.data?.periods ?? []) {
     const list = periodsByDay.get(p.weekday) ?? [];
@@ -180,23 +185,51 @@ function EntryHoursExpander({ entryId }: { entryId: string }) {
         {expanded ? t("openServices.hideHours") : t("openServices.viewHours")}
       </Button>
       {expanded ? (
-        <div className="mt-2 flex flex-col gap-1" aria-live="polite">
+        <div
+          className="mt-2 flex flex-col gap-0.5 rounded-input bg-muted/40 p-2"
+          aria-live="polite"
+        >
           {schedule.isLoading ? (
             <Skeleton className="h-20 w-full" />
           ) : (
             WEEKDAYS_MON_FIRST.map((weekday) => {
               const list = periodsByDay.get(weekday) ?? [];
+              const isToday = weekday === todayWeekday;
               return (
-                <div key={weekday} className="flex items-baseline justify-between gap-3 text-xs">
-                  <span className="font-medium text-foreground">
+                <div
+                  key={weekday}
+                  data-today={isToday || undefined}
+                  className={cn(
+                    "flex items-baseline justify-between gap-3 rounded px-2 py-1 text-xs",
+                    isToday && "bg-primary/10",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1.5 font-semibold",
+                      isToday ? "text-primary" : "text-foreground",
+                    )}
+                  >
+                    {isToday ? (
+                      <span
+                        aria-hidden
+                        className="h-1.5 w-1.5 rounded-full bg-primary"
+                      />
+                    ) : null}
                     {weekdayName(weekday, locale)}
                   </span>
                   {list.length > 0 ? (
-                    <span dir="ltr" className="text-muted-foreground">
+                    <span
+                      dir="ltr"
+                      className={cn(
+                        "font-semibold",
+                        isToday ? "text-primary" : "text-foreground",
+                      )}
+                    >
                       {list.map((p) => `${p.opens} – ${p.closes}`).join(" · ")}
                     </span>
                   ) : (
-                    <span className="text-muted-foreground">
+                    <span className="font-medium text-muted-foreground">
                       {t("openServices.closed")}
                     </span>
                   )}

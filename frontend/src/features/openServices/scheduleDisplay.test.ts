@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 
 import {
   WEEKDAYS_MON_FIRST,
+  algiersWeekday,
   isClosingSoonLocal,
   weekdayName,
 } from "@/features/openServices/scheduleDisplay";
@@ -55,5 +56,19 @@ describe("weekdayName", () => {
 
   it("covers a full Monday-first week", () => {
     expect(WEEKDAYS_MON_FIRST).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  });
+});
+
+describe("algiersWeekday", () => {
+  it("maps Monday and Sunday in Algiers time", () => {
+    // Mon 2026-09-21 13:00 Algiers.
+    expect(algiersWeekday(new Date("2026-09-21T12:00:00Z"))).toBe(0);
+    // Sun 2026-09-27 13:00 Algiers.
+    expect(algiersWeekday(new Date("2026-09-27T12:00:00Z"))).toBe(6);
+  });
+
+  it("resolves midnight edges in Algiers, not UTC", () => {
+    // 23:30 UTC Monday = 00:30 Tuesday in Algiers.
+    expect(algiersWeekday(new Date("2026-09-21T23:30:00Z"))).toBe(1);
   });
 });

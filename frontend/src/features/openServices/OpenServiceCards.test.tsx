@@ -119,11 +119,15 @@ describe("OpenEntryCard schedule status", () => {
         { weekday: 0, opens: "14:00", closes: "18:00" },
       ],
     });
-    renderCard(entry({ is_currently_open: true, closes_at: "18:00" }));
+    const { container } = renderCard(entry({ is_currently_open: true, closes_at: "18:00" }));
     expect(screen.queryByText("Monday")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /view hours/i }));
     expect(screen.getByText("Monday")).toBeInTheDocument();
     expect(screen.getByText("08:00 – 12:00 · 14:00 – 18:00")).toBeInTheDocument();
     expect(screen.getByText("Tuesday")).toBeInTheDocument();
+    // Today's row is highlighted inside the hours panel.
+    const todayRow = container.querySelector("[data-today]");
+    expect(todayRow).not.toBeNull();
+    expect(todayRow?.className).toMatch(/bg-primary\/10/);
   });
 });
