@@ -118,7 +118,7 @@ function EntryScheduleStatus({ entry }: { entry: OpenEntryPatient }) {
     <div
       role="status"
       className={cn(
-        "flex items-center gap-2 rounded-input px-3 py-2",
+        "flex items-center gap-2 rounded-input px-3 py-1.5",
         entry.is_currently_open ? "bg-success/10" : "bg-muted/60",
       )}
     >
@@ -220,14 +220,14 @@ export function OpenEntryCard({ entry }: { entry: OpenEntryPatient }) {
         : t("openServices.kindClinic");
   return (
     <Card className="group animate-fade-in transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md focus-within:border-primary/40">
-      <CardContent className="flex flex-col gap-3 p-4 sm:p-5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 flex-col gap-1">
+      <CardContent className="flex flex-col gap-2 p-3 sm:p-4">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-col">
             <h3 className="text-base font-semibold leading-snug text-foreground">
               {entry.name}
             </h3>
             {entry.clinic_name ? (
-              <p className="text-sm text-muted-foreground">{entry.clinic_name}</p>
+              <p className="text-sm leading-snug text-muted-foreground">{entry.clinic_name}</p>
             ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -241,7 +241,7 @@ export function OpenEntryCard({ entry }: { entry: OpenEntryPatient }) {
           <p className="text-sm font-medium text-foreground">{entry.specialty}</p>
         ) : null}
         {entry.description ? (
-          <p className="line-clamp-3 text-sm text-muted-foreground">{entry.description}</p>
+          <p className="line-clamp-2 text-sm text-muted-foreground">{entry.description}</p>
         ) : null}
         <a
           href={`tel:${entry.phone.replace(/\s/g, "")}`}
@@ -256,7 +256,7 @@ export function OpenEntryCard({ entry }: { entry: OpenEntryPatient }) {
           <span>{entry.address}</span>
         </p>
         <EntryHoursExpander entryId={entry.id} />
-        <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+        <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-2">
           {entry.distance_km !== null ? (
             <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
               <Route className="h-3.5 w-3.5" aria-hidden />
