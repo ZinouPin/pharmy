@@ -72,7 +72,7 @@ export function RequestBanner({
             src={FEED_ILLUSTRATION_SRC}
             alt=""
             loading="lazy"
-            className="h-16 w-20 object-contain drop-shadow-md"
+            className="h-20 w-24 object-contain drop-shadow-md"
           />
         </span>
         {chevron ? (
