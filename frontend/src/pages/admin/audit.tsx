@@ -44,7 +44,8 @@ export function AdminAuditPage() {
           l.action.toLowerCase().includes(lower) ||
           l.entity_type.toLowerCase().includes(lower) ||
           l.details?.toLowerCase().includes(lower) ||
-          l.actor_user_id?.toLowerCase().includes(lower),
+          l.actor_user_id?.toLowerCase().includes(lower) ||
+          l.actor_name?.toLowerCase().includes(lower),
       );
     }
     if (actorFilter.trim()) {
@@ -266,8 +267,23 @@ const AuditRow = memo(function AuditRow({
         <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
           {formatDateTime(log.created_at)}
         </td>
-        <td className="px-4 py-3 font-mono text-xs">
-          {log.actor_user_id ?? t("admin.audit.notAvailable")}
+        <td className="px-4 py-3">
+          {log.actor_name ? (
+            <span className="flex flex-col gap-0.5">
+              <span className="text-sm font-semibold text-foreground">
+                {log.actor_name}
+              </span>
+              {log.actor_user_id ? (
+                <span className="font-mono text-[11px] text-muted-foreground/70">
+                  {log.actor_user_id}
+                </span>
+              ) : null}
+            </span>
+          ) : (
+            <span className="font-mono text-xs">
+              {log.actor_user_id ?? t("admin.audit.notAvailable")}
+            </span>
+          )}
         </td>
         <td className="px-4 py-3">
           <Badge tone="neutral" variant="soft">{log.action}</Badge>

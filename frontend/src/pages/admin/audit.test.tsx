@@ -128,6 +128,37 @@ describe("AdminAuditPage", () => {
     expect(screen.queryByText("admin-1")).not.toBeInTheDocument();
   });
 
+  it("shows the actor name with the UUID beneath when resolved", async () => {
+    vi.mocked(adminApi.auditLogs).mockResolvedValue([
+      log({ id: "log-1", actor_user_id: "admin-1", actor_name: "Alice Admin" }),
+    ]);
+    renderPage();
+    expect(await screen.findByText("Alice Admin")).toBeInTheDocument();
+    // UUID kept as a muted sub-line (exact-filter workflow preserved).
+    expect(screen.getByText("admin-1")).toBeInTheDocument();
+  });
+
+  it("falls back to the UUID when the actor name is missing", async () => {
+    vi.mocked(adminApi.auditLogs).mockResolvedValue([
+      log({ id: "log-1", actor_user_id: "admin-1", actor_name: null }),
+    ]);
+    renderPage();
+    expect(await screen.findByText("admin-1")).toBeInTheDocument();
+  });
+
+  it("search matches actor names", async () => {
+    vi.mocked(adminApi.auditLogs).mockResolvedValue([
+      log({ id: "log-1", actor_user_id: "admin-1", actor_name: "Alice Admin" }),
+      log({ id: "log-2", actor_user_id: "admin-2", actor_name: "Bob Ops" }),
+    ]);
+    renderPage();
+    await screen.findByText("Alice Admin");
+    const search = screen.getByLabelText(/search audit logs/i);
+    fireEvent.change(search, { target: { value: "bob" } });
+    expect(screen.getByText("Bob Ops")).toBeInTheDocument();
+    expect(screen.queryByText("Alice Admin")).not.toBeInTheDocument();
+  });
+
   it("shows clear filters button when filters are active", async () => {
     vi.mocked(adminApi.auditLogs).mockResolvedValue([log()]);
     renderPage();

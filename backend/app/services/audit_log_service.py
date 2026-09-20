@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.models.audit_log import AuditLog
 from app.repositories.audit_log_repository import AuditLogRepository
+from app.repositories.user_repository import UserRepository
 from app.schemas.audit_log import AuditLogRead
 
 logger = logging.getLogger(__name__)
@@ -33,6 +34,7 @@ class AuditLogService:
     def __init__(self, db: Session) -> None:
         self.db = db
         self.repo = AuditLogRepository(db)
+        self.user_repo = UserRepository(db)
 
     def log_action_and_publish(
         self,
@@ -165,7 +167,27 @@ class AuditLogService:
 
     def get_logs(self, limit: int = 100, offset: int = 0) -> list[AuditLogRead]:
         rows = self.repo.list_logs(limit=limit, offset=offset)
-        return [AuditLogRead.model_validate(r) for r in rows]
+        # One batched actor lookup per page (never N+1) — same pattern
+        # as the admin-operations timeline materialisation.
+        actor_ids = {
+            r.actor_user_id for r in rows if r.actor_user_id is not None
+        }
+        actor_names: dict[str, str] = {}
+        if actor_ids:
+            actor_names = {
+                str(u.id): u.name
+                for u in self.user_repo.get_many_by_id(actor_ids)
+            }
+        out: list[AuditLogRead] = []
+        for r in rows:
+            dto = AuditLogRead.model_validate(r)
+            dto.actor_name = (
+                actor_names.get(str(r.actor_user_id))
+                if r.actor_user_id is not None
+                else None
+            )
+            out.append(dto)
+        return out
 
 
 def _to_uuid_or_none(value):

@@ -597,6 +597,10 @@ export type AdminUserDetail = AdminUserListItem;
 export interface AuditLog {
   id: string;
   actor_user_id: string | null;
+  /** Read-time resolved actor display name (null for system actions and
+   *  deleted actors — callers fall back to the UUID). Optional so older
+   *  cached payloads still type-check. */
+  actor_name?: string | null;
   action: string;
   entity_type: string;
   entity_id: string | null;
