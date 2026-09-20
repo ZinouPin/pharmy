@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CalendarClock, Check, Clock, FileText, RotateCcw, Timer, XCircle } from "lucide-react";
+import { ArrowLeft, CalendarClock, Check, Clock, CreditCard, FileText, Pill, RotateCcw, Timer, XCircle } from "lucide-react";
 
 import { keys } from "@/api";
 import { toHttpError } from "@/api/client";
@@ -11,9 +11,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { LoadingState } from "@/components/ui/spinner";
 import { ErrorState } from "@/components/ui/error-state";
 import { Countdown } from "@/components/ui/countdown";
-import { RequestStatusPill } from "@/components/ui/status-pill";
+import { RequestStatusPill, RequestTypeBadge } from "@/components/ui/status-pill";
 import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
 import { PrescriptionImage } from "@/components/patient/prescription-image";
+import { RequestBanner } from "@/components/pharmacist/request-banner";
 import { ResponseControls } from "@/components/pharmacist/response-controls";
 import {
   useCancelMyResponse,
@@ -178,6 +179,53 @@ export function PharmacistRequestDetailPage() {
           </Button>
         }
       />
+
+      <Card>
+        <CardContent className="p-4 sm:p-5">
+          <RequestBanner
+            icon={
+              fullRx ? (
+                <FileText className="h-6 w-6" aria-hidden />
+              ) : (
+                <Pill className="h-6 w-6" aria-hidden />
+              )
+            }
+            isNew={isActive && !existingResponse}
+            newLabel={t("pharmacist.feedItem.bannerNew")}
+            title={
+              isActive && !existingResponse
+                ? t("pharmacist.feedItem.bannerTitle")
+                : pageTitle
+            }
+            subtitle={
+              isActive && !existingResponse ? (
+                <>
+                  {t("pharmacist.feedItem.bannerSubtitlePrefix")}
+                  <span className="font-medium text-primary">
+                    {t("pharmacist.feedItem.bannerSubtitleHighlight")}
+                  </span>
+                </>
+              ) : undefined
+            }
+            chevron={false}
+            chips={
+              <>
+                <RequestStatusPill status={request.status} />
+                <RequestTypeBadge requestType={request.requestType} />
+                {isActive ? (
+                  <Countdown expiresAt={request.expiresAt} className="text-xs" />
+                ) : null}
+                {request.withChifa ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                    <CreditCard className="h-3 w-3" aria-hidden />
+                    {t("pharmacist.feedItem.withChifa")}
+                  </span>
+                ) : null}
+              </>
+            }
+          />
+        </CardContent>
+      </Card>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Left: prescription + notes */}

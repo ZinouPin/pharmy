@@ -129,10 +129,14 @@ export const pharmacist = {
   },
   feedItem: {
     fullPrescription: "Full prescription",
-    withChifa: "\u2713 Chifa",
+    withChifa: "✓ Chifa",
     youAvailable: "You: Available",
     youNotAvailable: "You: Not available",
     posted: "Posted {relativeTime}",
-    submittingResponse: "Submitting your response\u2026",
+    submittingResponse: "Submitting your response…",
+    bannerNew: "New",
+    bannerTitle: "New Medication Request",
+    bannerSubtitlePrefix: "View the request and reply to ",
+    bannerSubtitleHighlight: "connect with a new client.",
   },
 } as const;

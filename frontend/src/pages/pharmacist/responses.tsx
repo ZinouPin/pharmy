@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronRight, CheckCircle2, History, Search, XCircle } from "lucide-react";
+import { CheckCircle2, History, Search, XCircle } from "lucide-react";
 
 import { toHttpError } from "@/api/client";
 import { PageHeader } from "@/components/layout/page-header";
@@ -10,6 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { RequestStatusPill } from "@/components/ui/status-pill";
+import { RequestBanner } from "@/components/pharmacist/request-banner";
 import { usePharmacistHistory } from "@/hooks/usePharmacistFeed";
 import { formatRelative } from "@/lib/time";
 import { cn } from "@/lib/cn";
@@ -208,51 +209,38 @@ function HistoryRow({ item }: { item: PharmacistHistoryItem }) {
         <CardContent className="p-4 sm:p-5">
           <Link
             to={`/pharmacist/request/${item.id}`}
-            className="flex flex-col gap-3 focus-visible:outline-none"
+            className="flex flex-col focus-visible:outline-none"
           >
-            <div className="flex items-start gap-3">
-              <span
-                aria-hidden
-                className={cn(
-                  "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
-                  item.responseStatus === "YES"
-                    ? "bg-success/15 text-success"
-                    : item.responseStatus === "NO"
-                      ? "bg-danger/10 text-danger"
-                      : "bg-muted text-muted-foreground",
-                )}
-              >
-                {item.responseStatus === "YES" ? (
-                  <CheckCircle2 className="h-5 w-5" />
+            <RequestBanner
+              icon={
+                item.responseStatus === "YES" ? (
+                  <CheckCircle2 className="h-6 w-6" aria-hidden />
                 ) : item.responseStatus === "NO" ? (
-                  <XCircle className="h-5 w-5" />
+                  <XCircle className="h-6 w-6" aria-hidden />
                 ) : (
-                  <History className="h-5 w-5" />
-                )}
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">
-                  {description}
+                  <History className="h-6 w-6" aria-hidden />
+                )
+              }
+              isNew={false}
+              newLabel=""
+              title={<span className="line-clamp-2">{description}</span>}
+              subtitle={
+                <span className="font-mono" dir="ltr">
+                  #{shortId}
                 </span>
-                <span className="font-mono text-xs text-muted-foreground">#{shortId}</span>
-              </span>
-              <span
-                aria-hidden
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground transition-colors group-hover:bg-primary group-hover:text-primary-foreground"
-              >
-                <ChevronRight className="h-4 w-4 rtl:rotate-180" />
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
-              <RequestStatusPill status={item.status} />
-              <ResponseBadge status={item.responseStatus} />
-              <span className="ms-auto text-xs text-muted-foreground">
-                {item.responseCreatedAt
-                  ? t("pharmacist.responses.respondedAt", { when: formatRelative(item.responseCreatedAt) })
-                  : t("pharmacist.responses.statusUnknown")}
-              </span>
-            </div>
+              }
+              chips={
+                <>
+                  <RequestStatusPill status={item.status} />
+                  <ResponseBadge status={item.responseStatus} />
+                  <span className="ms-auto text-xs text-muted-foreground">
+                    {item.responseCreatedAt
+                      ? t("pharmacist.responses.respondedAt", { when: formatRelative(item.responseCreatedAt) })
+                      : t("pharmacist.responses.statusUnknown")}
+                  </span>
+                </>
+              }
+            />
           </Link>
         </CardContent>
       </Card>

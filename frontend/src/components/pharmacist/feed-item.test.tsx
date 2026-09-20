@@ -112,6 +112,46 @@ describe("FeedItem", () => {
     expect(screen.queryByTestId("feed-item-full-prescription")).not.toBeInTheDocument();
   });
 
+  it("shows the banner headline + New pill for unanswered active requests", () => {
+    render(
+      <I18nProvider>
+        <MemoryRouter>
+          <FeedItem request={view()} />
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    expect(screen.getByText("New")).toBeInTheDocument();
+    expect(screen.getByText("New Medication Request")).toBeInTheDocument();
+    expect(screen.getByText(/connect with a new client\./i)).toBeInTheDocument();
+    // The medication name still surfaces beneath the headline.
+    expect(screen.getByText("Amoxicillin 500mg")).toBeInTheDocument();
+  });
+
+  it("hides the New pill once the pharmacist has responded", () => {
+    render(
+      <I18nProvider>
+        <MemoryRouter>
+          <FeedItem request={view()} myResponse="NO" />
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    expect(screen.queryByText("New")).toBeNull();
+    expect(screen.getByText("New Medication Request")).toBeInTheDocument();
+  });
+
+  it("renders the illustration tile (decorative) on banner cards", () => {
+    const { container } = render(
+      <I18nProvider>
+        <MemoryRouter>
+          <FeedItem request={view()} />
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    const img = container.querySelector('img[src="/feed-illustration.png"]');
+    expect(img).not.toBeNull();
+    expect(img?.getAttribute("alt")).toBe("");
+  });
+
   it("respects the persisted prescription_mode='full' when description is non-empty", () => {
     render(
       <I18nProvider>
