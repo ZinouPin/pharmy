@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, Clock, MapPin, Navigation, Phone, Route } from "lucide-react";
+import { ChevronDown, MapPin, Navigation, Phone, Route } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import {
   useScheduleTick,
   weekdayName,
 } from "@/features/openServices/scheduleDisplay";
+import { cn } from "@/lib/cn";
 
 /**
  * Patient directory cards (Open Services). Render name / phone /
@@ -114,22 +115,37 @@ function EntryScheduleStatus({ entry }: { entry: OpenEntryPatient }) {
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {entry.is_currently_open ? (
-        <Badge tone="success">{t("openServices.open")}</Badge>
-      ) : (
-        <Badge tone="neutral">{t("openServices.closed")}</Badge>
+    <div
+      role="status"
+      className={cn(
+        "flex items-center gap-2 rounded-input px-3 py-2",
+        entry.is_currently_open ? "bg-success/10" : "bg-muted/60",
       )}
+    >
+      {/* Live dot — same pulsing pattern as the admin operations feed. */}
+      <span
+        aria-hidden
+        className={cn(
+          "h-2 w-2 shrink-0 rounded-full",
+          entry.is_currently_open ? "animate-pulse bg-success" : "bg-muted-foreground/60",
+        )}
+      />
+      <span
+        className={cn(
+          "text-sm font-semibold",
+          entry.is_currently_open ? "text-success" : "text-muted-foreground",
+        )}
+      >
+        {entry.is_currently_open ? t("openServices.open") : t("openServices.closed")}
+      </span>
       {detail ? (
         <span
-          className={
-            soon
-              ? "inline-flex items-center gap-1 text-xs font-semibold text-warning"
-              : "inline-flex items-center gap-1 text-xs font-medium text-muted-foreground"
-          }
+          className={cn(
+            "text-xs",
+            soon ? "font-semibold text-warning" : "font-medium text-muted-foreground",
+          )}
         >
-          <Clock className="h-3.5 w-3.5" aria-hidden />
-          <span dir="ltr">{detail}</span>
+          <span aria-hidden>·</span> <span dir="ltr">{detail}</span>
         </span>
       ) : null}
     </div>
@@ -148,7 +164,7 @@ function EntryHoursExpander({ entryId }: { entryId: string }) {
     periodsByDay.set(p.weekday, list);
   }
   return (
-    <div className="border-t border-border/60 pt-3">
+    <div>
       <Button
         type="button"
         variant="link"
@@ -203,7 +219,7 @@ export function OpenEntryCard({ entry }: { entry: OpenEntryPatient }) {
         ? t("openServices.kindDoctor")
         : t("openServices.kindClinic");
   return (
-    <Card className="animate-fade-in transition-shadow hover:shadow-md">
+    <Card className="group animate-fade-in transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md focus-within:border-primary/40">
       <CardContent className="flex flex-col gap-3 p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-1">
