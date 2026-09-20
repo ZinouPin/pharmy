@@ -194,7 +194,9 @@ export function PharmacistRequestDetailPage() {
             newLabel={t("pharmacist.feedItem.bannerNew")}
             title={
               isActive && !existingResponse
-                ? t("pharmacist.feedItem.bannerTitle")
+                ? fullRx
+                  ? t("pharmacist.feedItem.bannerTitlePrescription")
+                  : t("pharmacist.feedItem.bannerTitle")
                 : pageTitle
             }
             subtitle={

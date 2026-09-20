@@ -136,6 +136,7 @@ export const pharmacist = {
     submittingResponse: "Submitting your response…",
     bannerNew: "New",
     bannerTitle: "New Medication Request",
+    bannerTitlePrescription: "New Prescription Request",
     bannerSubtitlePrefix: "View the request and reply to ",
     bannerSubtitleHighlight: "connect with a new client.",
   },

@@ -127,6 +127,20 @@ describe("FeedItem", () => {
     expect(screen.getByText("Amoxicillin 500mg")).toBeInTheDocument();
   });
 
+  it("headlines full prescriptions as New Prescription Request", () => {
+    render(
+      <I18nProvider>
+        <MemoryRouter>
+          <FeedItem request={view({ description: null })} />
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    expect(screen.getByText("New Prescription Request")).toBeInTheDocument();
+    expect(
+      screen.getByTestId("feed-item-full-prescription"),
+    ).toHaveTextContent(/full prescription/i);
+  });
+
   it("hides the New pill once the pharmacist has responded", () => {
     render(
       <I18nProvider>

@@ -70,7 +70,9 @@ export const FeedItem = memo(function FeedItem({ request, myResponse }: FeedItem
             newLabel={t("pharmacist.feedItem.bannerNew")}
             title={
               isActive ? (
-                t("pharmacist.feedItem.bannerTitle")
+                isFullRx
+                  ? t("pharmacist.feedItem.bannerTitlePrescription")
+                  : t("pharmacist.feedItem.bannerTitle")
               ) : isFullRx ? (
                 <span
                   className="inline-flex w-fit items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-sm font-semibold text-primary"
