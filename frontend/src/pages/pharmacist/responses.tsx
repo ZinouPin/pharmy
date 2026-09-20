@@ -214,11 +214,11 @@ function HistoryRow({ item }: { item: PharmacistHistoryItem }) {
             <RequestBanner
               icon={
                 item.responseStatus === "YES" ? (
-                  <CheckCircle2 className="h-6 w-6" aria-hidden />
+                  <CheckCircle2 className="h-8 w-8" aria-hidden />
                 ) : item.responseStatus === "NO" ? (
-                  <XCircle className="h-6 w-6" aria-hidden />
+                  <XCircle className="h-8 w-8" aria-hidden />
                 ) : (
-                  <History className="h-6 w-6" aria-hidden />
+                  <History className="h-8 w-8" aria-hidden />
                 )
               }
               isNew={false}

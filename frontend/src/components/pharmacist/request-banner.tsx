@@ -56,7 +56,7 @@ export function RequestBanner({
               {newLabel}
             </span>
           ) : null}
-          <span className="text-lg font-bold leading-tight text-foreground sm:text-xl">
+          <span className="text-xl font-extrabold leading-tight tracking-tight text-foreground sm:text-2xl">
             {title}
           </span>
           {subtitle ? (
@@ -68,15 +68,15 @@ export function RequestBanner({
             src={FEED_ILLUSTRATION_SRC}
             alt=""
             loading="lazy"
-            className="h-20 w-24 rounded-xl bg-black object-cover"
+            className="h-24 w-24 rounded-xl bg-black object-cover"
           />
         </span>
         {chevron ? (
           <span
             aria-hidden
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground"
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground"
           >
-            <ChevronRight className="h-5 w-5 rtl:rotate-180" />
+            <ChevronRight className="h-6 w-6 rtl:rotate-180" />
           </span>
         ) : null}
       </div>

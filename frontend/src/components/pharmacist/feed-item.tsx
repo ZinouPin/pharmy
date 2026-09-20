@@ -42,11 +42,11 @@ export const FeedItem = memo(function FeedItem({ request, myResponse }: FeedItem
   const isFullRx = isFullPrescription(request);
   const isActive = request.status === "active";
   const isNew = isActive && !myResponse;
-  // Generic banner headline only for active requests with a typed
-  // medication name — full-prescription cards keep their dedicated chip
-  // (the persisted prescription_mode wins over the description
-  // heuristic, so stale legacy text never leaks as a title).
-  const showBannerTitle = isActive && !!description && !isFullRx;
+  // Active requests always headline the generic banner title. The
+  // full-prescription chip moves into the chip strip on active cards
+  // (the persisted prescription_mode still wins — stale legacy text
+  // never leaks as a title or a description line).
+  const showDescriptionLine = isActive && !!description && !isFullRx;
   const posted = t("pharmacist.feedItem.posted", {
     relativeTime: formatRelative(request.createdAt),
   });
@@ -61,15 +61,15 @@ export const FeedItem = memo(function FeedItem({ request, myResponse }: FeedItem
           <RequestBanner
             icon={
               isFullRx ? (
-                <FileText className="h-6 w-6" aria-hidden />
+                <FileText className="h-8 w-8" aria-hidden />
               ) : (
-                <Pill className="h-6 w-6" aria-hidden />
+                <Pill className="h-8 w-8" aria-hidden />
               )
             }
             isNew={isNew}
             newLabel={t("pharmacist.feedItem.bannerNew")}
             title={
-              showBannerTitle ? (
+              isActive ? (
                 t("pharmacist.feedItem.bannerTitle")
               ) : isFullRx ? (
                 <span
@@ -98,7 +98,17 @@ export const FeedItem = memo(function FeedItem({ request, myResponse }: FeedItem
             chips={
               <>
                 <RequestStatusPill status={request.status} />
-                <RequestTypeBadge requestType={request.requestType} />
+                {isActive && isFullRx ? (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
+                    data-testid="feed-item-full-prescription"
+                  >
+                    <FileText className="h-3 w-3" aria-hidden />
+                    {t("pharmacist.feedItem.fullPrescription")}
+                  </span>
+                ) : (
+                  <RequestTypeBadge requestType={request.requestType} />
+                )}
                 {isActive ? (
                   <Countdown expiresAt={request.expiresAt} className="text-xs" />
                 ) : (
@@ -132,7 +142,7 @@ export const FeedItem = memo(function FeedItem({ request, myResponse }: FeedItem
               </>
             }
           >
-            {showBannerTitle ? (
+            {showDescriptionLine ? (
               <p className="mt-2 line-clamp-2 text-sm font-medium text-foreground">
                 {description}
               </p>
