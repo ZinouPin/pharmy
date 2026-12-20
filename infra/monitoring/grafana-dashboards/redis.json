@@ -1,0 +1,49 @@
+{
+  "title": "Pharmy — Redis",
+  "uid": "pharmy-redis",
+  "tags": ["pharmy", "redis"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Redis up",
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
+      "targets": [{ "expr": "redis_up", "refId": "A" }],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "type": "value", "options": { "0": { "text": "DOWN", "color": "red" } } },
+            { "type": "value", "options": { "1": { "text": "UP", "color": "green" } } }
+          ]
+        }
+      }
+    },
+    {
+      "type": "graph",
+      "title": "Memory used (bytes)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "targets": [{ "expr": "redis_memory_used_bytes", "refId": "A" }]
+    },
+    {
+      "type": "graph",
+      "title": "Hit rate (%)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "targets": [
+        { "expr": "rate(redis_keyspace_hits_total[5m]) / (rate(redis_keyspace_hits_total[5m]) + rate(redis_keyspace_misses_total[5m])) * 100", "refId": "A" }
+      ]
+    },
+    {
+      "type": "graph",
+      "title": "Evictions / expirations (per second)",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 12 },
+      "targets": [
+        { "expr": "rate(redis_evicted_keys_total[5m])", "refId": "A", "legendFormat": "evicted" },
+        { "expr": "rate(redis_expired_keys_total[5m])", "refId": "B", "legendFormat": "expired" }
+      ]
+    }
+  ]
+}

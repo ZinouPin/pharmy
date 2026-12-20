@@ -1,0 +1,16 @@
+export const status = {
+  active: "Active",
+  approved: "Approved",
+  pending: "Pending",
+  rejected: "Rejected",
+  suspended: "Suspended",
+  fulfilled: "Fulfilled",
+  expired: "Expired",
+  cancelled: "Cancelled",
+  pendingManualReview: "Under review",
+  pendingFulfillment: "Pending fulfilment",
+  pendingFulfilment: "Pending fulfilment",
+  complianceReviewPending: "Under review",
+  yes: "Yes",
+  no: "No",
+} as const;

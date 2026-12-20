@@ -1,0 +1,45 @@
+{
+  "title": "Pharmy — Host",
+  "uid": "pharmy-host",
+  "tags": ["pharmy", "host"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "type": "graph",
+      "title": "CPU usage (%)",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 0 },
+      "targets": [
+        { "expr": "100 - (avg by(instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[5m])) * 100)", "refId": "A" }
+      ]
+    },
+    {
+      "type": "graph",
+      "title": "Memory usage (%)",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 0 },
+      "targets": [
+        { "expr": "(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100", "refId": "A" }
+      ]
+    },
+    {
+      "type": "graph",
+      "title": "Disk usage (%)",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 0 },
+      "targets": [
+        { "expr": "(1 - (node_filesystem_avail_bytes{fstype!=\"tmpfs\"} / node_filesystem_size_bytes{fstype!=\"tmpfs\"})) * 100", "refId": "A" }
+      ]
+    },
+    {
+      "type": "graph",
+      "title": "Network throughput (rx/tx, B/s)",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 8 },
+      "targets": [
+        { "expr": "rate(node_network_receive_bytes_total[5m])", "refId": "A", "legendFormat": "{{device}} rx" },
+        { "expr": "rate(node_network_transmit_bytes_total[5m])", "refId": "B", "legendFormat": "{{device}} tx" }
+      ]
+    }
+  ]
+}

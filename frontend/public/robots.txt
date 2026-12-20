@@ -1,0 +1,11 @@
+# Pharmy — robots.txt
+# All crawlers: allow everything. The app is a public marketplace; there are no
+# private crawlable surfaces (patient/pharmacist data lives behind auth + the
+# API, not in prerendered HTML). The SPA shell is the only HTML served to
+# bots; React Router renders client-side.
+#
+# Sitemap is omitted intentionally — the app has no server-rendered content
+# collection worth indexing beyond the landing page.
+
+User-agent: *
+Allow: /

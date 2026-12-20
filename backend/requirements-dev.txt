@@ -1,0 +1,6 @@
+# Dev/test-only dependencies — pinned (Phase 12 O9). Not installed in the
+# runtime image (the Dockerfile only installs requirements.txt).
+-r requirements.txt
+pytest==9.1.0
+httpx==0.28.1
+pip-audit==2.10.1

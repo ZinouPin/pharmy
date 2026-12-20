@@ -1,0 +1,25 @@
+# Pharmy — Grafana datasource provisioning (Phase F9.1 Part 8).
+#
+# The single datasource here points at the Prometheus instance
+# inside the docker network.  It is auto-loaded by Grafana at
+# boot via the ``/etc/grafana/provisioning/datasources`` volume
+# mount in docker-compose.production.yml.
+#
+# The ``isDefault: true`` flag makes this the only datasource
+# available to every dashboard panel; a panel with a different
+# datasource would need an explicit per-panel override.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: true
+    jsonData:
+      timeInterval: 15s
+      httpMethod: POST
+      # TLS / auth placeholders for future managed-Prom setups.
+      tlsAuth: false
+      tlsAuthWithCACert: false

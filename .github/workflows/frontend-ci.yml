@@ -1,0 +1,63 @@
+# Frontend CI — runs on every push / pull request to master|main.
+#
+# Steps
+#   1. Checkout repository
+#   2. Install Node 22 with npm cache
+#   3. npm ci
+#   4. TypeScript type-check (tsc -b --noEmit)
+#   5. ESLint (all .ts/.tsx files)
+#   6. Unit tests (vitest run) — 31+ test files exist
+#   7. Production build (tsc -b && vite build)
+#   8. Upload dist/ as a build artifact
+
+name: Frontend CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  frontend-ci:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Display Node and npm versions
+        run: |
+          node --version
+          npm --version
+
+      - name: Install Node 22 with npm cache
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type checking
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-build
+          path: frontend/dist/
+          retention-days: 7

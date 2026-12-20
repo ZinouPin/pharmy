@@ -1,0 +1,79 @@
+# Prometheus scrape config (Phase F8.13).
+# Loaded by the prometheus container at startup.
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  # External labels are added to every metric and every alert. They are
+  # how the alertmanager / grafana tell one deployment from another.
+  external_labels:
+    cluster: pharmy
+    environment: production
+
+# Load alert + rule files (see alerts.yml).
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+# Alertmanager target.
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - alertmanager:9093
+
+# Scrape targets. Each job has a unique name and a list of static targets.
+# Service discovery is static because the compose stack is fixed; kubernetes
+# service discovery is not used here.
+scrape_configs:
+  # Backend exposes /metrics (Prometheus client) on port 8000.
+  - job_name: backend
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - backend:8000
+        labels:
+          service: backend
+
+  # Postgres exporter.
+  - job_name: postgres
+    static_configs:
+      - targets:
+          - postgres-exporter:9187
+        labels:
+          service: postgres
+
+  # Redis exporter.
+  - job_name: redis
+    static_configs:
+      - targets:
+          - redis-exporter:9121
+        labels:
+          service: redis
+
+  # Host-level metrics (CPU, memory, disk, network).
+  - job_name: node
+    static_configs:
+      - targets:
+          - node-exporter:9100
+        labels:
+          host: pharmy-host
+
+  # Per-container metrics (CPU, memory, network, block I/O).
+  - job_name: cadvisor
+    static_configs:
+      - targets:
+          - cadvisor:8080
+        labels:
+          service: docker
+
+  # Prometheus itself.
+  - job_name: prometheus
+    static_configs:
+      - targets:
+          - localhost:9090
+
+  # Alertmanager itself.
+  - job_name: alertmanager
+    static_configs:
+      - targets:
+          - alertmanager:9093

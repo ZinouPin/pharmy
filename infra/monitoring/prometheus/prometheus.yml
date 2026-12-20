@@ -1,0 +1,98 @@
+# Pharmy — Prometheus scrape config (Phase F9.1 Part 7).
+#
+# Single job scrapes the backend /metrics endpoint.  Scrape interval
+# is 15s (per the F9.1 spec); evaluation interval is 15s.
+#
+# The ``backend`` hostname resolves to the backend service inside the
+# docker network defined in docker-compose.production.yml.  The
+# ``backend:${METRICS_PORT:-9090}`` URL is rewritten to ``/metrics``
+# in the metrics_path below.
+#
+# Reload the config on changes:
+#   docker compose kill -s SIGHUP prometheus
+# Or use a config-reload sidecar.
+
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  evaluation_interval: 15s
+  external_labels:
+    monitor: "pharmy-prometheus"
+    environment: "production"
+
+scrape_configs:
+  - job_name: "pharmy-backend"
+    metrics_path: /metrics
+    scheme: http
+    # The backend service listens on port 8000 (the FastAPI app).  The
+    # ``METRICS_PORT`` env var documents the "intended" metrics port
+    # for documentation; in this deployment the /metrics endpoint is
+    # mounted on the SAME port as the app to keep the surface small.
+    # If a future deployment moves the metrics endpoint to a separate
+    # listener, change this target to ``backend:${METRICS_PORT}``.
+    static_configs:
+      - targets:
+          - "backend:8000"
+        labels:
+          service: "pharmy-api"
+          tier: "application"
+          metrics_port: "8000"
+
+  # Prometheus itself — useful for "is the metrics pipeline working"
+  # panels and for hitting PromQL from outside the cluster.
+  - job_name: "prometheus"
+    static_configs:
+      - targets:
+          - "localhost:9090"
+
+  # P0-4 + P1-18 fix: scrape the infra exporters that drive the
+  # comprehensive alert rules (PostgresDown, RedisDown, HostHighCpu,
+  # HostHighMemory, HostDiskAlmostFull, UploadsDisk90/95/95). These
+  # services were previously only deployed via docker-compose.monitoring.yml
+  # which is documented as "opt-in" — the production stack shipped with
+  # no exporter data, so the alerts that referenced `pg_up`, `redis_up`,
+  # `node_cpu_seconds_total`, `node_filesystem_avail_bytes` had no
+  # underlying series. They are now part of the production compose.
+  - job_name: "postgres"
+    static_configs:
+      - targets:
+          - "postgres-exporter:9187"
+        labels:
+          service: "pharmy-db"
+          tier: "data"
+
+  - job_name: "redis"
+    static_configs:
+      - targets:
+          - "redis-exporter:9121"
+        labels:
+          service: "pharmy-cache"
+          tier: "data"
+
+  - job_name: "node"
+    static_configs:
+      - targets:
+          - "node-exporter:9100"
+        labels:
+          service: "pharmy-host"
+          tier: "infra"
+
+  - job_name: "cadvisor"
+    static_configs:
+      - targets:
+          - "cadvisor:8080"
+        labels:
+          service: "pharmy-containers"
+          tier: "infra"
+
+# Alertmanager integration.
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - "alertmanager:9093"
+
+# Load alert rules from a separate file so they can be updated
+# without rewriting this scrape config.
+rule_files:
+  - "/etc/prometheus/alerts.yml"

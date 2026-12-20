@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en" dir="ltr" class="h-full">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/webp" href="/logo_sm.webp" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" as="image" href="/logo-bg.webp" fetchpriority="high" />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/inter-latin-wght-normal.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/inter-latin-ext-wght-normal.woff2" crossorigin />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#10B981" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Pharmy" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta
+      name="description"
+      content="Pharmy — connect patients with pharmacies. Post a prescription, get responses from verified pharmacists."
+    />
+    <title>Pharmy</title>
+    <!--
+      Synchronous no-flash bootstrap (CSP: single sha256 in nginx security-headers.conf).
+      Runs before React to set the correct <html lang>/<html dir>, the .dark
+      class, and to hide the loading placeholder on repeat visits — all to
+      prevent flash of wrong theme / direction / placeholder on first paint.
+      Collapsed into ONE inline <script> so the CSP only needs one hash
+      (recomputing hashes for every change to ANY of the three blocks is
+      error-prone). Must mirror the STORAGE_KEY values from
+      frontend/src/i18n/index.tsx + frontend/src/components/ui/theme-toggle.tsx.
+      Falls back silently when storage APIs are unavailable (private browsing).
+    -->
+    <script>
+      (function () {
+        try {
+          var locale = localStorage.getItem("pharmy.locale.v1");
+          if (locale === "ar") {
+            document.documentElement.lang = "ar";
+            document.documentElement.dir = "rtl";
+          } else if (locale === "fr") {
+            document.documentElement.lang = "fr";
+            document.documentElement.dir = "ltr";
+          } else {
+            document.documentElement.lang = "en";
+            document.documentElement.dir = "ltr";
+          }
+        } catch (e) { /* localStorage may be unavailable — default to en/ltr. */ }
+        try {
+          var storedTheme = localStorage.getItem("pharmy-theme");
+          var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var dark = storedTheme ? storedTheme === "dark" : prefersDark;
+          if (dark) document.documentElement.classList.add("dark");
+        } catch (e) { /* localStorage may be unavailable — default to light. */ }
+        try {
+          if (sessionStorage.getItem("pharmy.loader.seen.v1") === "1") {
+            var s = document.createElement("style");
+            s.id = "pharmy-hide-placeholder";
+            s.textContent = "#pharmy-loading-screen{display:none!important}";
+            document.head.appendChild(s);
+          }
+        } catch (e) { /* sessionStorage may be blocked */ }
+      })();
+    </script>
+  </head>
+  <body class="h-full">
+    <style>
+      /* Static pre-React splash: theme-aware background matching the app token. */
+      #pharmy-loading-screen { background: #FCFDFC; }
+      html.dark #pharmy-loading-screen { background: #0C1714; }
+    </style>
+    <div id="pharmy-loading-screen" style="position:fixed;inset:0;width:100vw;height:100dvh;z-index:50;overflow:hidden;margin:0;display:flex;align-items:center;justify-content:center">
+      <img src="/logo-bg.webp" alt="" fetchpriority="high" style="width:min(60vw,340px);height:auto" />
+    </div>
+    <div id="root" class="h-full"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

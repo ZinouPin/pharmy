@@ -1,0 +1,128 @@
+# Dependabot — automatic dependency update PRs (Phase F8.16).
+#
+# We configure three ecosystems:
+#   * pip (backend)
+#   * npm  (frontend)
+#   * docker (GHCR base images)
+#   * github-actions (workflow action versions)
+#
+# Each ecosystem has its own update schedule (Mondays for app deps,
+# Tuesdays for actions) to spread the load. PRs are limited to 10 open
+# at a time; older PRs are closed when the limit is hit.
+#
+# The CI workflows (backend-ci.yml, frontend-ci.yml) MUST pass before a
+# Dependabot PR can be merged. They run automatically on every PR push.
+
+version: 2
+updates:
+  # ----- Python (backend) ------------------------------------------------
+  - package-ecosystem: "pip"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "backend"
+      - "python"
+    commit-message:
+      prefix: "deps(backend)"
+      include: "scope"
+    groups:
+      # Pin Alembic and SQLAlchemy majors together — they ship in lockstep.
+      sqlalchemy:
+        patterns:
+          - "sqlalchemy*"
+          - "alembic*"
+      # Web framework + ASGI server.
+      fastapi:
+        patterns:
+          - "fastapi"
+          - "uvicorn"
+          - "pydantic*"
+
+  # ----- npm (frontend) --------------------------------------------------
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "frontend"
+      - "javascript"
+    commit-message:
+      prefix: "deps(frontend)"
+      include: "scope"
+    groups:
+      react:
+        patterns:
+          - "react"
+          - "react-dom"
+      # Bump react-query major + minor together to avoid peer-dep mismatch.
+      tanstack:
+        patterns:
+          - "@tanstack/*"
+      radix:
+        patterns:
+          - "@radix-ui/*"
+
+  # ----- Docker base images ---------------------------------------------
+  # We don't pin a `package.json`-style file for docker; Dependabot parses
+  # the FROM lines in the Dockerfiles directly.
+  - package-ecosystem: "docker"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"
+      day: "tuesday"
+      time: "09:00"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "docker"
+      - "backend"
+  - package-ecosystem: "docker"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+      day: "tuesday"
+      time: "09:00"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "docker"
+      - "frontend"
+  # Production compose references additional base images (postgres,
+  # redis, nginx, prometheus, grafana, etc.). These live in
+  # docker-compose.production.yml, docker-compose.monitoring.yml, and
+  # infra/nginx/. Dependabot scans the compose files in the repo root.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "tuesday"
+      time: "09:00"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "docker"
+      - "infra"
+
+  # ----- GitHub Actions --------------------------------------------------
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "tuesday"
+      time: "09:00"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "github-actions"
+    commit-message:
+      prefix: "ci"
+      include: "scope"

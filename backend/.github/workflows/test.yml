@@ -1,0 +1,65 @@
+# Phase 12 O8 — runs the pytest suite on every push and PR.
+# The tests use SQLite in-memory (conftest.py), so no external services are
+# required: the job is hermetic and fast.
+name: test
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    name: pytest (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: [ "3.11", "3.12" ]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Run pytest
+        env:
+          # These are consumed at import time by the app config; provide safe
+          # test values so importing app.* (including from conftest) succeeds.
+          DATABASE_URL: "sqlite:///:memory:"
+          JWT_SECRET_KEY: "ci-test-secret-with-more-than-32-characters-of-entropy"
+          JWT_ALGORITHM: "HS256"
+          ACCESS_TOKEN_EXPIRE_MINUTES: "15"
+          UPLOAD_DIR: "_ci_uploads"
+          FRONTEND_URL: "http://localhost:3000"
+          SCHEDULER_EXPIRE_INTERVAL_SECONDS: "0"
+          SCHEDULER_CLEANUP_INTERVAL_SECONDS: "0"
+          TRUSTED_HOSTS: ""
+        run: pytest -v
+
+      - name: Upload junit on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-logs-${{ matrix.python-version }}
+          path: backend/.pytest_cache/
+          retention-days: 7
