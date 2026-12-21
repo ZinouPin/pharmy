@@ -35,7 +35,7 @@ sentry-sdk[fastapi]==2.66.1    # Error capture + performance tracing (FastAPI in
 httpx==0.28.1                   # Async HTTP client — AI provider calls (medication validation, compliance detection)
 
 # ===== Cache =====
-redis==8.0.1                   # Redis driver — cache layer, rate-limit counters
+redis==8.2.1                   # Redis driver — cache layer, rate-limit counters
 
 # ===== Media processing =====
 # Phase F8.5 Part 4 — EXIF stripping on the upload pipeline. Pillow
