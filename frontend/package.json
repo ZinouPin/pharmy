@@ -15,7 +15,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@capacitor/android": "^7.6.9",
+    "@capacitor/android": "^9.2.0",
     "@capacitor/app": "^7.1.2",
     "@capacitor/cli": "^7.6.9",
     "@capacitor/core": "^7.6.9",
