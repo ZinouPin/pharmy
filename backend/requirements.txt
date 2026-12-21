@@ -9,9 +9,9 @@ pydantic==2.13.4               # Data validation — request/response models, se
 pydantic-settings==2.14.2      # ENV-based settings class with secrets support
 
 # ===== Database =====
-SQLAlchemy==2.0.51             # ORM — models, sessions, async-query building
+SQLAlchemy==2.1.10             # ORM — models, sessions, async-query building
 psycopg[binary]==3.3.4          # Postgres driver — binary client (no C compiler needed)
-alembic==1.18.5                # Schema migrations — version-controlled DDL
+alembic==1.20.1                # Schema migrations — version-controlled DDL
 
 # ===== Auth =====
 bcrypt==5.0.0                  # Password hashing — bcrypt
